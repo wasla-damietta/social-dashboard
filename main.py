@@ -25,7 +25,7 @@ OTHERS = (
     "EA Sports,Ubisoft,Riot Games,Mobile Legends,Free Fire,Flickr,DeviantArt,Behance,"
     "Dribbble,Medium,Substack,SoundCloud,Spotify,Apple Music,Etsy,eBay,Amazon,Shopify,"
     "Upwork,Fiverr,GitHub,GitLab,Stack Overflow,Quora,Clubhouse,Mastodon,Bluesky,Tumblr,"
-    "VK,Weibo,Douyin,Likee,Bigo Live,Periscope"
+    "VK,Weibo,Douyin,Likee,Bigo Live,Periscope,Patreon"
 ).split(",")
 
 COLORS = ["#0A6CFF", "#8B2CF5", "#10A86C", "#E58A00", "#D63A5A", "#0E8FA8"]
@@ -178,6 +178,34 @@ for platform in ALL:
     FETCHERS.setdefault(platform, fetch_manual)
 
 
+# أرقام «عجائب البحر» التي يجمعها مشروع agaeb-elbahr-metrics كل ساعة
+SHARED_URL = ("https://raw.githubusercontent.com/wasla-damietta/"
+              "agaeb-elbahr-metrics/main/data/metrics.json")
+
+
+def load_shared():
+    return get_json(SHARED_URL, {})
+
+
+def merge_shared(data, accounts, stats, history, errors, hidden):
+    """يضيف أرقام الملف المشترك دون استبدال ما ربطه المستخدم بنفسه."""
+    for key, info in data.get("platforms", {}).items():
+        mine = key in accounts and not accounts[key].get("shared")
+        if key not in ALL or key in hidden or mine or info.get("followers") is None:
+            continue
+        accounts[key] = {"shared": True}
+        stats[key] = {m: info[m] for m in ("followers", "views", "likes", "comments")
+                      if info.get(m) is not None}
+        if info.get("stale"):
+            errors[key] = "تعذرت قراءة المنصة، وهذا آخر رقم معروف"
+        else:
+            errors.pop(key, None)
+    for day in data.get("history", []):
+        for key, value in day.get("followers", {}).items():
+            if value is not None and accounts.get(key, {}).get("shared"):
+                history.setdefault(day["date"], {})[key] = value
+
+
 def short(n):
     if n is None:
         return "—"
@@ -215,6 +243,7 @@ def main(page: ft.Page):
     stats = page.client_storage.get("stats") or {}
     history = page.client_storage.get("history") or {}
     errors = {}
+    hidden = page.client_storage.get("hidden") or []
     state = {"tab": 0, "popular": True, "query": "", "busy": False}
     body = ft.Column(expand=True, scroll=ft.ScrollMode.AUTO, spacing=12,
                      horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
@@ -255,7 +284,14 @@ def main(page: ft.Page):
 
         def work():
             try:
+                try:
+                    merge_shared(load_shared(), accounts, stats, history, errors, hidden)
+                    page.client_storage.set("accounts", accounts)
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    notify("تعذر تحميل أرقام عجائب البحر")
                 for key, creds in list(accounts.items()):
+                    if creds.get("shared"):
+                        continue
                     try:
                         stats[key] = FETCHERS[key](creds)
                         errors.pop(key, None)
@@ -264,7 +300,8 @@ def main(page: ft.Page):
                     except (KeyError, TypeError):
                         errors[key] = "رد غير متوقع من المنصة"
                 today = {k: d["followers"] for k, d in stats.items()
-                         if "followers" in d and k not in errors}
+                         if "followers" in d and k not in errors
+                         and not accounts.get(k, {}).get("shared")}
                 if today:
                     history.setdefault(str(date.today()), {}).update(today)
                     for old in sorted(history)[:-60]:
@@ -297,6 +334,9 @@ def main(page: ft.Page):
             refresh()
 
         def unlink(e):
+            if accounts.get(key, {}).get("shared"):
+                hidden.append(key)
+                page.client_storage.set("hidden", hidden)
             for data in (accounts, stats, errors, *history.values()):
                 data.pop(key, None)
             for name, data in (("accounts", accounts), ("stats", stats), ("history", history)):
@@ -462,6 +502,8 @@ def main(page: ft.Page):
                 data.clear()
                 page.client_storage.remove(name)
             errors.clear()
+            hidden.clear()
+            page.client_storage.remove("hidden")
             notify("تم حذف كل البيانات من الجهاز")
             render()
 
@@ -503,8 +545,7 @@ def main(page: ft.Page):
     page.navigation_bar = nav
     page.add(ft.SafeArea(ft.Container(body, padding=12, expand=True), expand=True))
     render()
-    if accounts:
-        refresh()
+    refresh()
 
 
 if __name__ == "__main__":

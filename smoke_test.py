@@ -19,14 +19,22 @@ assert app.parse_telegram('<div class="tgme_page_extra">11 234 subscribers</div>
 assert app.parse_telegram('<div class="tgme_page_extra">56 members, 3 online</div>') == 56
 assert app.last_part("https://youtube.com/@abc?si=1") == "@abc"
 
-assert len(app.ALL) == 69 and set(app.ALL) <= set(app.FETCHERS)
+assert len(app.ALL) == 70 and set(app.ALL) <= set(app.FETCHERS)
 assert app.fetch_manual({"followers": "1,200"}) == {"followers": 1200}
 
 app.FETCHERS["youtube"] = lambda creds: {"followers": 1600}
+app.load_shared = lambda: {
+    "platforms": {"tiktok": {"followers": 32, "likes": 114, "views": None},
+                  "facebook": {"followers": None}},
+    "history": [{"date": str(today), "followers": {"tiktok": 32, "facebook": None}}],
+}
 page = MagicMock()
 page.client_storage.get.side_effect = store.get
 page.run_thread.side_effect = lambda work: work()
 app.main(page)
+assert store["accounts"]["tiktok"] == {"shared": True}
+assert "facebook" not in store["accounts"]
+assert store["history"][str(today)]["tiktok"] == 32
 
 
 def walk(control):
