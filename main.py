@@ -1,129 +1,439 @@
-import random
-from datetime import datetime
+from datetime import date, timedelta
 
 import flet as ft
+import httpx
 
-# الاسم: (اللون، الأيقونة) مجمّعة حسب الفئة
-GROUPS = {
-    "تواصل": "Instagram:#E1306C:📷,Twitter/X:#1DA1F2:🐦,Facebook:#1877F2:📘,TikTok:#FE2C55:🎵,Snapchat:#FFFC00:👻,LinkedIn:#0A66C2:💼,Pinterest:#E60023:📌,Reddit:#FF4500:🤖,Threads:#9E9E9E:🧵,WhatsApp:#25D366:💬,Telegram:#26A5E4:✈️,Discord:#5865F2:🎮,WeChat:#07C160:🟢,Line:#00C300:💚,Viber:#7360F2:📞,Signal:#3A76F0:🔒",
-    "فيديو": "YouTube:#FF0000:▶️,Twitch:#9146FF:🎥,Vimeo:#1AB7EA:🎬,Dailymotion:#0066DC:📺,Kick:#53FC18:⚡,Rumble:#85C742:🟩",
-    "ألعاب": "Steam:#66C0F4:🎮,Epic Games:#BBBBBB:🕹️,PlayStation:#2E6DF6:🎯,Xbox:#107C10:🟢,Nintendo:#E60012:🍄,Roblox:#E2231A:🧱,Fortnite:#7B7BFF:🏆,Minecraft:#62B47A:⛏️,PUBG:#F2A900:🔫,Call of Duty:#9E9E9E:🎖️,Valorant:#FF4655:🎯,League of Legends:#C28F2C:⚔️,Genshin Impact:#4A90E2:✨,EA Sports:#FF4747:⚽,Ubisoft:#0070FF:🗡️,Riot Games:#D13639:🔥,Mobile Legends:#0066FF:🛡️,Free Fire:#FF6B00:💥",
-    "محتوى": "Flickr:#0063DC:🖼️,DeviantArt:#05CC47:🎨,Behance:#1769FF:🎭,Dribbble:#EA4C89:🏀,Medium:#9E9E9E:✍️,Substack:#FF6719:📰,SoundCloud:#FF5500:🎧,Spotify:#1DB954:🎵,Apple Music:#FA243C:🍎",
-    "تجارة": "Etsy:#F16521:🛍️,eBay:#E53238:🏷️,Amazon:#FF9900:📦,Shopify:#7AB55C:🛒,Upwork:#6FDA44:💼,Fiverr:#1DBF73:🎯,GitHub:#9E9E9E:🐙,GitLab:#FC6D26:🦊,Stack Overflow:#F58025:📚,Quora:#B92B27:❓",
-    "أخرى": "Clubhouse:#F0E5D8:🎙️,Mastodon:#6364FF:🐘,Bluesky:#1185FE:🦋,Tumblr:#7A8AA8:📝,VK:#0077FF:🇷🇺,Weibo:#E6162D:🇨🇳,Douyin:#9E9E9E:🎶,Likee:#FF0066:🌟,Bigo Live:#00C4FF:📡,Periscope:#40A4C4:🔭",
+BG, CARD, LINE, MUTED = "#070B2A", "#111A4A", "#26347A", "#9AA6D8"
+BLUE, CYAN, PURPLE, GREEN = "#0A6CFF", "#19D3FF", "#8B2CF5", "#22E58A"
+
+# key: (الاسم، العربي، الوصف، اللون، الحروف)
+POPULAR = {
+    "youtube": ("YouTube", "يوتيوب", "مشاركة الفيديوهات", "#FF0000", "YT"),
+    "tiktok": ("TikTok", "تيك توك", "مقاطع الفيديو القصيرة", "#16161F", "TT"),
+    "instagram": ("Instagram", "انستجرام", "صور وفيديوهات", "#D6249F", "IG"),
+    "telegram": ("Telegram", "تيليجرام", "قنوات ومجموعات", "#229ED9", "TG"),
+    "facebook": ("Facebook", "فيسبوك", "الصفحات والمجموعات", "#1877F2", "FB"),
+    "x": ("X", "إكس", "منشورات وتغريدات", "#000000", "X"),
+    "threads": ("Threads", "ثريدز", "محتوى نصي ومرئي", "#222222", "TH"),
+    "twitch": ("Twitch", "تويتش", "بثوث مباشرة", "#9146FF", "TW"),
 }
+OTHERS = ["Snapchat", "LinkedIn", "Pinterest", "Reddit", "WhatsApp", "Discord",
+          "Kick", "Vimeo", "Steam", "Spotify", "SoundCloud", "GitHub"]
 
-PLATFORMS = {}
-for category, items in GROUPS.items():
-    for item in items.split(","):
-        name, color, icon = item.split(":")
-        PLATFORMS[name] = {"color": color, "icon": icon, "category": category}
+# الحقول المطلوبة للربط الفعلي
+FIELDS = {
+    "youtube": [("key", "مفتاح YouTube Data API"), ("channel", "معرّف القناة UC… أو @الاسم")],
+    "telegram": [("token", "رمز البوت من BotFather"), ("chat", "اسم القناة @channel")],
+    "facebook": [("token", "رمز وصول الصفحة (Page Access Token)")],
+    "instagram": [("token", "رمز وصول Instagram (حساب أعمال أو صانع محتوى)")],
+}
+METRICS = [
+    ("views", "إجمالي المشاهدات", ft.Icons.VISIBILITY, ["#5B12B8", "#8B2CF5"]),
+    ("followers", "إجمالي المتابعين", ft.Icons.GROUPS, ["#06348F", "#0A6CFF"]),
+    ("likes", "إجمالي الإعجابات", ft.Icons.FAVORITE, ["#06603F", "#10A86C"]),
+    ("comments", "إجمالي التعليقات", ft.Icons.CHAT, ["#9A5200", "#E58A00"]),
+]
 
 
-def fetch_stats():
-    """بيانات تجريبية عشوائية (ليست حقيقية)."""
-    return {
-        "followers": random.randint(500, 500000),
-        "posts": random.randint(10, 5000),
-        "engagement": round(random.uniform(1.0, 12.0), 2),
-        "growth": round(random.uniform(-8, 30), 1),
-    }
+def get_json(url, params):
+    # لا نعرض الرابط في رسائل الخطأ لأنه يحتوي على المفاتيح
+    try:
+        response = httpx.get(url, params=params, timeout=20)
+    except httpx.HTTPError:
+        raise ValueError("تعذر الاتصال بالإنترنت")
+    if response.status_code != 200:
+        raise ValueError(f"رفضت المنصة الطلب ({response.status_code}). راجع البيانات")
+    return response.json()
+
+
+def fetch_youtube(c):
+    api = "https://www.googleapis.com/youtube/v3/"
+    who = c["channel"]
+    query = {"id": who} if who.startswith("UC") else {"forHandle": who}
+    items = get_json(api + "channels", {"part": "statistics,contentDetails",
+                                        "key": c["key"], **query}).get("items")
+    if not items:
+        raise ValueError("لم يتم العثور على القناة")
+    s = items[0]["statistics"]
+    data = {"views": int(s.get("viewCount", 0))}
+    if not s.get("hiddenSubscriberCount"):
+        data["followers"] = int(s.get("subscriberCount", 0))
+    # الإعجابات والتعليقات: لآخر 50 فيديو
+    try:
+        uploads = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+        videos = get_json(api + "playlistItems", {"part": "contentDetails", "maxResults": 50,
+                                                  "playlistId": uploads, "key": c["key"]})
+        ids = ",".join(v["contentDetails"]["videoId"] for v in videos["items"])
+        stats = get_json(api + "videos", {"part": "statistics", "id": ids, "key": c["key"]})
+        for field, name in (("likes", "likeCount"), ("comments", "commentCount")):
+            data[field] = sum(int(v["statistics"].get(name, 0)) for v in stats["items"])
+    except (ValueError, KeyError):
+        pass
+    return data
+
+
+def fetch_telegram(c):
+    result = get_json(f"https://api.telegram.org/bot{c['token']}/getChatMemberCount",
+                      {"chat_id": c["chat"]})
+    return {"followers": int(result["result"])}
+
+
+def fetch_facebook(c):
+    result = get_json("https://graph.facebook.com/me",
+                      {"fields": "followers_count", "access_token": c["token"]})
+    if "followers_count" not in result:
+        raise ValueError("استخدم رمز وصول صفحة وليس حساباً شخصياً")
+    return {"followers": int(result["followers_count"])}
+
+
+def fetch_instagram(c):
+    api = "https://graph.instagram.com/me"
+    me = get_json(api, {"fields": "followers_count", "access_token": c["token"]})
+    data = {"followers": int(me["followers_count"])}
+    try:  # لآخر 50 منشور
+        media = get_json(api + "/media", {"fields": "like_count,comments_count", "limit": 50,
+                                          "access_token": c["token"]})["data"]
+        data["likes"] = sum(m.get("like_count", 0) for m in media)
+        data["comments"] = sum(m.get("comments_count", 0) for m in media)
+    except (ValueError, KeyError):
+        pass
+    return data
+
+
+FETCHERS = {"youtube": fetch_youtube, "telegram": fetch_telegram,
+            "facebook": fetch_facebook, "instagram": fetch_instagram}
+
+
+def short(n):
+    if n is None:
+        return "—"
+    for size, suffix in ((1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")):
+        if n >= size:
+            return f"{n / size:.1f}{suffix}"
+    return str(n)
+
+
+def total(stats, metric):
+    values = [d[metric] for d in stats.values() if metric in d]
+    return sum(values) if values else None
+
+
+def growth(history, today):
+    """نسبة نمو المتابعين خلال 30 يوماً للمنصات الموجودة في الفترتين."""
+    since = str(today - timedelta(days=30))
+    days = sorted(d for d in history if d >= since)
+    if len(days) < 2:
+        return None
+    first, last = history[days[0]], history[days[-1]]
+    common = first.keys() & last.keys()
+    base = sum(first[k] for k in common)
+    return (sum(last[k] for k in common) - base) / base * 100 if base else None
 
 
 def main(page: ft.Page):
-    page.title = "لوحة التواصل والألعاب"
+    page.title = "عداد المنصات"
     page.theme_mode = ft.ThemeMode.DARK
     page.rtl = True
-    page.padding = 10
+    page.bgcolor = BG
+    page.padding = 0
 
-    stats = {}
-    state = {"category": "الكل", "query": ""}
+    accounts = page.client_storage.get("accounts") or {}
+    stats = page.client_storage.get("stats") or {}
+    history = page.client_storage.get("history") or {}
+    errors = {}
+    state = {"tab": 0, "popular": True, "query": "", "busy": False}
+    body = ft.Column(expand=True, scroll=ft.ScrollMode.AUTO, spacing=12,
+                     horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
 
-    summary = ft.Text(size=13)
-    updated = ft.Text(size=11, color="#888899")
-    grid = ft.GridView(expand=True, max_extent=220, child_aspect_ratio=0.95,
-                       spacing=8, run_spacing=8)
-    chips = ft.Row(scroll=ft.ScrollMode.AUTO)
+    def notify(message):
+        page.open(ft.SnackBar(ft.Text(message)))
 
-    def card(name):
-        info, data = PLATFORMS[name], stats[name]
-        up = data["growth"] >= 0
+    def box(content, **extra):
+        return ft.Container(content=content, bgcolor=CARD, border_radius=18, padding=12,
+                            border=ft.border.all(1, LINE), **extra)
+
+    def badge(key, size=46):
+        color, letters = POPULAR[key][3], POPULAR[key][4]
         return ft.Container(
-            bgcolor="#1E1E2E",
-            border_radius=16,
-            padding=12,
-            content=ft.Column(spacing=3, controls=[
-                ft.Text(f"{info['icon']} {name}", weight=ft.FontWeight.BOLD,
-                        max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
-                ft.Text(f"{data['followers']:,}", size=22,
-                        weight=ft.FontWeight.BOLD, color=info["color"]),
-                ft.Text("متابع", size=11, color="#888899"),
-                ft.Text(f"📝 {data['posts']:,}", size=12),
-                ft.Text(f"💬 {data['engagement']}%", size=12),
-                ft.Text(f"{'▲' if up else '▼'} {abs(data['growth'])}%", size=12,
-                        color="#00D26A" if up else "#FF4757"),
-            ]),
-        )
+            ft.Text(letters, weight=ft.FontWeight.BOLD, color="#FFFFFF", size=size * 0.34),
+            width=size, height=size, border_radius=size / 2, bgcolor=color,
+            alignment=ft.alignment.center, border=ft.border.all(1, "#55FFFFFF"))
+
+    def title(text, icon):
+        return ft.Row([ft.Icon(icon, color=CYAN),
+                       ft.Text(text, size=17, weight=ft.FontWeight.BOLD)])
+
+    def pairs(items):
+        rows = []
+        for i in range(0, len(items), 2):
+            cells = [ft.Container(x, expand=1) for x in items[i:i + 2]]
+            if len(cells) == 1:
+                cells.append(ft.Container(expand=1))
+            rows.append(ft.Row(cells, spacing=10))
+        return rows
+
+    # ---------- الربط والتحديث ----------
+    def refresh(e=None):
+        if state["busy"]:
+            return
+        state["busy"] = True
+        render()
+
+        def work():
+            try:
+                for key, creds in list(accounts.items()):
+                    try:
+                        stats[key] = FETCHERS[key](creds)
+                        errors.pop(key, None)
+                    except ValueError as error:
+                        errors[key] = str(error)
+                    except (KeyError, TypeError):
+                        errors[key] = "رد غير متوقع من المنصة"
+                today = {k: d["followers"] for k, d in stats.items()
+                         if "followers" in d and k not in errors}
+                if today:
+                    history.setdefault(str(date.today()), {}).update(today)
+                    for old in sorted(history)[:-60]:
+                        del history[old]
+                page.client_storage.set("stats", stats)
+                page.client_storage.set("history", history)
+            finally:
+                state["busy"] = False
+                render()
+
+        page.run_thread(work)
+
+    def connect(key):
+        if key not in FIELDS:
+            notify("الربط مع هذه المنصة غير متاح بعد")
+            return
+        saved = accounts.get(key, {})
+        inputs = {
+            name: ft.TextField(label=label, value=saved.get(name, ""),
+                               password=name in ("key", "token"),
+                               can_reveal_password=name in ("key", "token"))
+            for name, label in FIELDS[key]
+        }
+
+        def save(e):
+            creds = {name: (field.value or "").strip() for name, field in inputs.items()}
+            if not all(creds.values()):
+                notify("أكمل كل الحقول")
+                return
+            accounts[key] = creds
+            page.client_storage.set("accounts", accounts)
+            page.close(dialog)
+            refresh()
+
+        def unlink(e):
+            for data in (accounts, stats, errors, *history.values()):
+                data.pop(key, None)
+            for name, data in (("accounts", accounts), ("stats", stats), ("history", history)):
+                page.client_storage.set(name, data)
+            page.close(dialog)
+            render()
+
+        actions = [ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),
+                   ft.ElevatedButton("حفظ وربط", bgcolor=BLUE, color="#FFFFFF", on_click=save)]
+        if key in accounts:
+            actions.insert(0, ft.TextButton("فصل الحساب", on_click=unlink))
+        dialog = ft.AlertDialog(
+            title=ft.Text(f"ربط {POPULAR[key][1]}"),
+            content=ft.Column(list(inputs.values()), tight=True),
+            actions=actions)
+        page.open(dialog)
+
+    # ---------- الشاشات ----------
+    def metric_card(metric, label, icon, colors):
+        lines = [
+            ft.Icon(icon, color="#CCFFFFFF", size=28),
+            ft.Text(short(total(stats, metric)), size=28, weight=ft.FontWeight.BOLD),
+            ft.Text(label, size=12),
+        ]
+        change = growth(history, date.today()) if metric == "followers" else None
+        lines.append(ft.Text(" " if change is None else f"{change:+.1f}%",
+                             color=GREEN, weight=ft.FontWeight.BOLD))
+        return ft.Container(
+            ft.Column(lines, spacing=2, horizontal_alignment=ft.CrossAxisAlignment.CENTER),
+            border_radius=18, padding=10, border=ft.border.all(1, "#66FFFFFF"),
+            gradient=ft.LinearGradient(begin=ft.alignment.top_left,
+                                       end=ft.alignment.bottom_right, colors=colors))
+
+    def chart():
+        since = str(date.today() - timedelta(days=30))
+        days = sorted(d for d in history if d >= since)
+        if len(days) < 2:
+            return ft.Container(
+                ft.Text("يظهر الرسم بعد تسجيل أرقام يومين مختلفين", color=MUTED),
+                height=90, alignment=ft.alignment.center)
+        start = date.fromisoformat(days[0])
+        series = []
+        for key in accounts:
+            points = [ft.LineChartDataPoint((date.fromisoformat(d) - start).days, history[d][key])
+                      for d in days if key in history[d]]
+            if points:
+                color = POPULAR[key][3]
+                series.append(ft.LineChartData(data_points=points, color=color,
+                                               stroke_width=3, point=True))
+        return ft.LineChart(data_series=series, height=170, min_y=0)
+
+    def home():
+        linked = [k for k in POPULAR if k in accounts]
+        if not accounts:
+            status = "اربط حسابك الأول من الفهرس"
+        elif state["busy"]:
+            status = "جاري التحديث..."
+        elif errors:
+            status = "بعض الحسابات بها مشكلة، راجع التقارير"
+        else:
+            status = "جميع الحسابات متصلة بنجاح"
+        circles = [ft.Container(badge(k), on_click=lambda e, k=k: connect(k)) for k in linked]
+        circles.append(ft.IconButton(ft.Icons.ADD, bgcolor=CARD, on_click=lambda e: go(2)))
+        platforms = [
+            ft.Column([badge(k, 40), ft.Text(POPULAR[k][0], size=11)],
+                      horizontal_alignment=ft.CrossAxisAlignment.CENTER)
+            for k in linked
+        ] or [ft.Text("لا توجد منصات مرتبطة", color=MUTED)]
+        return [
+            ft.Row([
+                ft.IconButton(ft.Icons.REFRESH, on_click=refresh),
+                ft.Column([ft.Text("عداد المنصات", size=26, weight=ft.FontWeight.BOLD),
+                           ft.Text("Social Counter", color=MUTED)],
+                          spacing=0, horizontal_alignment=ft.CrossAxisAlignment.CENTER),
+                ft.Icon(ft.Icons.BAR_CHART, color=CYAN, size=40),
+            ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+            ft.Row([ft.Container(
+                ft.Text(status, weight=ft.FontWeight.BOLD), bgcolor="#0E4D45",
+                border_radius=20, padding=ft.padding.symmetric(8, 20))],
+                alignment=ft.MainAxisAlignment.CENTER),
+            ft.Row(circles, scroll=ft.ScrollMode.AUTO, alignment=ft.MainAxisAlignment.CENTER),
+            *pairs([metric_card(*m) for m in METRICS]),
+            box(ft.Column([title("أداء المنصات (المتابعون، آخر 30 يوم)", ft.Icons.BAR_CHART),
+                           chart()])),
+            box(ft.Column([title("المنصات المرتبطة", ft.Icons.LINK),
+                           ft.Row(platforms, scroll=ft.ScrollMode.AUTO, spacing=18)])),
+        ]
+
+    def reports():
+        items = [title("التقارير", ft.Icons.BAR_CHART)]
+        for key in POPULAR:
+            if key not in accounts:
+                continue
+            data = stats.get(key, {})
+            lines = [ft.Row([badge(key, 36), ft.Text(POPULAR[key][1], size=16)])]
+            lines += [ft.Text(f"{label}: {data[m]:,}") for m, label, *_ in METRICS if m in data]
+            if key in errors:
+                lines.append(ft.Text(errors[key], color="#FF6B7A"))
+            items.append(box(ft.Column(lines)))
+        if not accounts:
+            items.append(ft.Text("لا توجد حسابات مرتبطة بعد", color=MUTED))
+        else:
+            items.append(ft.Text("إعجابات وتعليقات يوتيوب لآخر 50 فيديو، "
+                                 "وانستجرام لآخر 50 منشور", size=11, color=MUTED))
+        return items
+
+    def platform_card(key):
+        name, arabic, about, *_ = POPULAR[key]
+        if key in accounts:
+            label = "مرتبط"
+        else:
+            label = "ربط الحساب" if key in FIELDS else "قريباً"
+        return box(ft.Column([
+            ft.Row([badge(key, 44), ft.Column([
+                ft.Text(name, weight=ft.FontWeight.BOLD), ft.Text(arabic, size=12)],
+                spacing=0, expand=True)]),
+            ft.Text(about, size=11, color=MUTED),
+            ft.ElevatedButton(label, icon=ft.Icons.LINK, color="#FFFFFF", width=200,
+                              bgcolor=BLUE if key in FIELDS else LINE,
+                              on_click=lambda e: connect(key)),
+        ], horizontal_alignment=ft.CrossAxisAlignment.CENTER))
+
+    def index():
+        cards = ft.Column(spacing=10, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
+
+        def fill():
+            q = state["query"]
+            keys = [k for k, v in POPULAR.items() if q in v[0].lower() or q in v[1]]
+            cards.controls = pairs([platform_card(k) for k in keys])
+            if not state["popular"]:
+                cards.controls += [box(ft.Text(f"{n} • قريباً", color=MUTED))
+                                   for n in OTHERS if q in n.lower()]
+
+        def search(e):
+            state["query"] = e.control.value.lower().strip()
+            fill()
+            page.update()
+
+        def mode(popular):
+            state["popular"] = popular
+            render()
+
+        def tab(text, popular):
+            return ft.ElevatedButton(
+                text, expand=True, color="#FFFFFF",
+                bgcolor=PURPLE if state["popular"] == popular else CARD,
+                on_click=lambda e: mode(popular))
+
+        fill()
+        return [
+            ft.Text("فهرس المنصات", size=24, weight=ft.FontWeight.BOLD,
+                    text_align=ft.TextAlign.CENTER),
+            ft.Row([tab("الأكثر استخداماً", True), tab("جميع المنصات", False)]),
+            ft.TextField(hint_text="بحث عن منصة...", prefix_icon=ft.Icons.SEARCH,
+                         value=state["query"], on_change=search),
+            cards,
+        ]
+
+    def settings():
+        def clear(e):
+            for name, data in (("accounts", accounts), ("stats", stats), ("history", history)):
+                data.clear()
+                page.client_storage.remove(name)
+            errors.clear()
+            notify("تم حذف كل البيانات من الجهاز")
+            render()
+
+        return [
+            title("الإعدادات", ft.Icons.SETTINGS),
+            box(ft.Text("المفاتيح تُحفظ على هذا الهاتف فقط (دون تشفير)، "
+                        "وتُرسل إلى منصتها عند التحديث.")),
+            box(ft.Text("YouTube: أنشئ مفتاح YouTube Data API v3 من console.cloud.google.com\n\n"
+                        "Telegram: أنشئ بوتاً عبر @BotFather وأضفه مشرفاً في قناتك\n\n"
+                        "Facebook وInstagram: أنشئ تطبيقاً في developers.facebook.com "
+                        "واستخرج رمز الوصول (قد تنتهي صلاحيته فتحتاج لتجديده)",
+                        selectable=True)),
+            ft.ElevatedButton("تحديث الأرقام", icon=ft.Icons.REFRESH, on_click=refresh),
+            ft.ElevatedButton("حذف كل البيانات", icon=ft.Icons.DELETE, on_click=clear),
+        ]
+
+    views = [home, reports, index, settings]
 
     def render():
-        visible = [
-            n for n, p in PLATFORMS.items()
-            if state["category"] in ("الكل", p["category"])
-            and state["query"] in n.lower()
-        ]
-        grid.controls = [card(n) for n in visible]
-
-        if visible:
-            followers = sum(stats[n]["followers"] for n in visible)
-            engagement = sum(stats[n]["engagement"] for n in visible) / len(visible)
-            top = max(visible, key=lambda n: stats[n]["followers"])
-            summary.value = (f"👥 {followers:,}   💬 {engagement:.2f}%   "
-                             f"🌐 {len(visible)}\n🏆 {top}")
-        else:
-            summary.value = "لا توجد نتائج"
-
-        chips.controls = [
-            ft.ElevatedButton(
-                c,
-                bgcolor="#7C3AED" if c == state["category"] else "#2A2A3E",
-                color="#FFFFFF",
-                on_click=lambda e, c=c: select(c),
-            )
-            for c in ["الكل", *GROUPS]
-        ]
+        body.controls = views[state["tab"]]()
+        if state["busy"]:
+            body.controls.insert(0, ft.ProgressBar(color=CYAN))
         page.update()
 
-    def select(category):
-        state["category"] = category
+    def go(tab):
+        state["tab"] = tab
+        nav.selected_index = tab
         render()
 
-    def search(e):
-        state["query"] = e.control.value.lower().strip()
-        render()
-
-    def refresh(e=None):
-        for name in PLATFORMS:
-            stats[name] = fetch_stats()
-        updated.value = f"آخر تحديث {datetime.now():%H:%M:%S} (بيانات تجريبية)"
-        render()
-
-    page.add(
-        ft.SafeArea(
-            expand=True,
-            content=ft.Column(expand=True, controls=[
-                ft.Row([
-                    ft.TextField(hint_text="🔍 بحث عن منصة...", expand=True,
-                                 on_change=search),
-                    ft.IconButton(ft.Icons.REFRESH, on_click=refresh),
-                ]),
-                chips,
-                summary,
-                updated,
-                grid,
-            ]),
-        )
-    )
-    refresh()
+    nav = ft.NavigationBar(
+        bgcolor=CARD, indicator_color=BLUE,
+        on_change=lambda e: go(e.control.selected_index),
+        destinations=[
+            ft.NavigationBarDestination(icon=ft.Icons.HOME, label="الرئيسية"),
+            ft.NavigationBarDestination(icon=ft.Icons.BAR_CHART, label="التقارير"),
+            ft.NavigationBarDestination(icon=ft.Icons.EXPLORE, label="الفهرس"),
+            ft.NavigationBarDestination(icon=ft.Icons.SETTINGS, label="الإعدادات"),
+        ])
+    page.navigation_bar = nav
+    page.add(ft.SafeArea(ft.Container(body, padding=12, expand=True), expand=True))
+    render()
+    if accounts:
+        refresh()
 
 
-ft.app(main)
+if __name__ == "__main__":
+    ft.app(main)

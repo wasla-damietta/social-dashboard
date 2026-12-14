@@ -18,6 +18,7 @@ jobs:
         with:
           flutter-version: "3.29.2"
       - run: pip install "flet[all]==0.28.3"
+      - run: python smoke_test.py
       - run: flet build apk --verbose
       - uses: actions/upload-artifact@v4
         with:

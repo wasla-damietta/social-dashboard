@@ -1,0 +1,45 @@
+"""فحص سريع: يبني كل الشاشات والنوافذ بصفحة وهمية وبيانات اختبار."""
+from datetime import date, timedelta
+from unittest.mock import MagicMock
+
+import flet as ft
+
+import main as app
+
+today = date.today()
+store = {
+    "accounts": {"youtube": {"key": "k", "channel": "@c"}},
+    "stats": {"youtube": {"followers": 1500, "views": 2_000_000, "likes": 5, "comments": 1}},
+    "history": {str(today - timedelta(days=1)): {"youtube": 1000}, str(today): {"youtube": 1500}},
+}
+assert app.short(1500) == "1.5K" and app.short(None) == "—"
+assert app.growth(store["history"], today) == 50
+
+app.FETCHERS["youtube"] = lambda creds: {"followers": 1600}
+page = MagicMock()
+page.client_storage.get.side_effect = store.get
+page.run_thread.side_effect = lambda work: work()
+app.main(page)
+
+
+def walk(control):
+    yield control
+    for child in control._get_children():
+        yield from walk(child)
+
+
+def everything():
+    return [c for root in [page.add.call_args[0][0]] for c in walk(root)]
+
+
+nav = page.navigation_bar
+for tab in range(4):
+    nav.selected_index = tab
+    nav.on_change(MagicMock(control=nav))
+    controls = everything()
+    for control in controls:
+        control.before_update()
+    if tab == 2:
+        for button in [c for c in controls if isinstance(c, ft.ElevatedButton)]:
+            button.on_click(None)
+print("smoke test ok")
