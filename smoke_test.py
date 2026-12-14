@@ -93,7 +93,8 @@ for tab in range(4):
     for control in everything():
         control.before_update()
     if tab == 2:
-        rows = [c for c in everything() if isinstance(c, ft.Container) and c.on_click]
+        next(c for c in everything() if c.data == "all").on_click(None)
+        rows = [c for c in everything() if c.data == "card"]
         assert len(rows) == len(app.ALL)
         for row in rows:
             row.on_click(None)

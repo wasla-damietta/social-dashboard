@@ -374,7 +374,7 @@ def main(page: ft.Page):
     goals = page.client_storage.get("goals") or {}
     errors = {}
     hidden = page.client_storage.get("hidden") or []
-    state = {"tab": 0, "popular": True, "query": "", "busy": False, "detail": None,
+    state = {"tab": 0, "popular": True, "query": "", "busy": False, "filter": "all", "detail": None,
              "updated": page.client_storage.get("updated")}
     mode = page.client_storage.get("mode") or ("shared" if accounts else None)
     state["mode"] = mode
@@ -394,7 +394,7 @@ def main(page: ft.Page):
         color, letters = ALL[key][3], ALL[key][4]
         return ft.Container(
             ft.Text(letters, weight=ft.FontWeight.BOLD, color="#FFFFFF", size=size * 0.34),
-            width=size, height=size, border_radius=size / 2, bgcolor=color,
+            width=size, height=size, border_radius=size * 0.3, bgcolor=color,
             alignment=ft.alignment.center, border=ft.border.all(1, "#55FFFFFF"))
 
     def title(text, icon):
@@ -535,19 +535,59 @@ def main(page: ft.Page):
         ]
 
     def metric_card(metric, label, icon, colors):
-        lines = [
-            ft.Icon(icon, color="#CCFFFFFF", size=28),
-            ft.Text(short(total(stats, metric)), size=28, weight=ft.FontWeight.BOLD),
-            ft.Text(label, size=12),
-        ]
         change = growth(history, date.today()) if metric == "followers" else None
-        lines.append(ft.Text(" " if change is None else f"{change:+.1f}%",
-                             color=GREEN, weight=ft.FontWeight.BOLD))
+        sources = [ALL[k][1] for k in accounts if metric in stats.get(k, {})]
+        if change is not None:
+            note = f"{change:+.1f}% خلال 30 يوم"
+        elif metric == "followers":
+            note = "مجموع المتابعين"
+        elif sources:
+            note = "من " + "، ".join(sources[:2]) + ("…" if len(sources) > 2 else "")
+        else:
+            note = "غير متاحة"
         return ft.Container(
-            ft.Column(lines, spacing=2, horizontal_alignment=ft.CrossAxisAlignment.CENTER),
-            border_radius=18, padding=10, border=ft.border.all(1, "#66FFFFFF"),
-            gradient=ft.LinearGradient(begin=ft.alignment.top_left,
-                                       end=ft.alignment.bottom_right, colors=colors))
+            ft.Column([
+                ft.Container(ft.Icon(icon, color="#FFFFFF", size=22), bgcolor="#33FFFFFF",
+                             border_radius=10, padding=7),
+                ft.Text("—" if total(stats, metric) is None else f"{total(stats, metric):,}",
+                        size=28, weight=ft.FontWeight.BOLD, max_lines=1),
+                ft.Text(label, size=13),
+                ft.Container(ft.Text(note, size=10, max_lines=1,
+                                     overflow=ft.TextOverflow.ELLIPSIS),
+                             bgcolor="#33000000", border_radius=10,
+                             padding=ft.padding.symmetric(4, 10)),
+            ], spacing=6),
+            height=170, border_radius=20, padding=14, border=ft.border.all(1, "#44FFFFFF"),
+            gradient=ft.LinearGradient(begin=ft.alignment.top_right,
+                                       end=ft.alignment.bottom_left, colors=colors[::-1]))
+
+    def comparison():
+        values = sorted(((stats[k]["followers"], k) for k in accounts
+                         if "followers" in stats.get(k, {})), reverse=True)[:5]
+        if not values:
+            return ft.Text("لا توجد أرقام للمقارنة بعد", color=MUTED)
+        top = max(values[0][0], 1)
+        return ft.Row([
+            ft.Column([
+                ft.Text(f"{value:,}", size=11),
+                ft.Container(width=24, height=max(8, 110 * value / top), border_radius=8,
+                             bgcolor=CYAN if k in ("x", "tiktok", "threads") else ALL[k][3]),
+                ft.Text(ALL[k][0], size=10, color=MUTED),
+            ], horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                alignment=ft.MainAxisAlignment.END, height=160)
+            for value, k in values
+        ], alignment=ft.MainAxisAlignment.SPACE_AROUND)
+
+    def dot_badge(key, size=46):
+        problem = key in errors
+        return ft.Stack([
+            badge(key, size),
+            ft.Container(
+                ft.Icon(ft.Icons.PRIORITY_HIGH if problem else ft.Icons.CHECK,
+                        size=11, color="#FFFFFF"),
+                width=16, height=16, border_radius=8, alignment=ft.alignment.center,
+                bgcolor="#E58A00" if problem else "#10A86C", left=0, bottom=0),
+        ], width=size, height=size)
 
     def chart(keys=None):
         since = str(date.today() - timedelta(days=30))
@@ -580,44 +620,63 @@ def main(page: ft.Page):
 
     def home():
         linked = [k for k in ALL if k in accounts]
-        if not accounts:
+        if not linked:
             status = "اربط حسابك الأول من الفهرس"
         elif state["busy"]:
             status = "جاري التحديث..."
-        elif errors:
-            status = "بعض الحسابات بها مشكلة، راجع التقارير"
         else:
-            status = "جميع الحسابات متصلة بنجاح"
-        circles = [ft.Container(badge(k), on_click=lambda e, k=k: show(k)) for k in linked]
+            status = f"الأرقام متزامنة · {len(linked)} منصات"
+        circles = [ft.Container(dot_badge(k), on_click=lambda e, k=k: show(k)) for k in linked]
         circles.append(ft.IconButton(ft.Icons.ADD, bgcolor=CARD, on_click=lambda e: go(2)))
+        cards = {m[0]: metric_card(*m) for m in METRICS}
+        items = [
+            ft.Row([
+                ft.Icon(ft.Icons.BAR_CHART, color=CYAN, size=34),
+                ft.Column([ft.Text("عداد المنصات", size=24, weight=ft.FontWeight.BOLD),
+                           ft.Text("عجائب البحر" if state["mode"] == "shared"
+                                   else "Social Counter", size=12, color=MUTED)],
+                          spacing=0, expand=True),
+                ft.IconButton(ft.Icons.REFRESH, on_click=refresh),
+            ]),
+            ft.Container(
+                ft.Row([ft.Icon(ft.Icons.CHECK_CIRCLE, color=GREEN, size=30),
+                        ft.Column([ft.Text(status, weight=ft.FontWeight.BOLD),
+                                   ft.Text(f"آخر تحديث: {state['updated'] or '—'}",
+                                           size=11, color=MUTED)],
+                                  spacing=0, expand=True)]),
+                bgcolor="#0C3540", border=ft.border.all(1, "#1C8C68"),
+                border_radius=22, padding=12),
+            ft.Row(circles, scroll=ft.ScrollMode.AUTO),
+            *pairs([cards["views"], cards["followers"], cards["likes"], cards["comments"]]),
+        ]
+        stale = [ALL[k][1] for k in linked if k in errors]
+        if stale:
+            items.append(box(ft.Row([
+                ft.Icon(ft.Icons.INFO, color="#FFB020", size=18),
+                ft.Text("غير مباشر: " + " · ".join(stale), size=12, color="#FFB020",
+                        expand=True)])))
+        posts = total(stats, "posts")
+        if posts is not None:
+            items.append(box(ft.Row([title("إجمالي المنشورات", ft.Icons.ARTICLE),
+                                     ft.Text(f"{posts:,}", size=20, weight=ft.FontWeight.BOLD)],
+                                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN)))
         platforms = [
-            ft.Column([badge(k, 40), ft.Text(ALL[k][0], size=11)],
+            ft.Column([dot_badge(k), ft.Text(ALL[k][0], size=11)],
                       horizontal_alignment=ft.CrossAxisAlignment.CENTER)
             for k in linked
         ] or [ft.Text("لا توجد منصات مرتبطة", color=MUTED)]
-        return [
-            ft.Row([
-                ft.IconButton(ft.Icons.REFRESH, on_click=refresh),
-                ft.Column([ft.Text("عداد المنصات", size=26, weight=ft.FontWeight.BOLD),
-                           ft.Text("عجائب البحر" if state["mode"] == "shared"
-                                   else "Social Counter", color=MUTED)],
-                          spacing=0, horizontal_alignment=ft.CrossAxisAlignment.CENTER),
-                ft.Icon(ft.Icons.BAR_CHART, color=CYAN, size=40),
-            ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
-            ft.Row([ft.Container(
-                ft.Text(status, weight=ft.FontWeight.BOLD), bgcolor="#0E4D45",
-                border_radius=20, padding=ft.padding.symmetric(8, 20))],
-                alignment=ft.MainAxisAlignment.CENTER),
-            ft.Row(circles, scroll=ft.ScrollMode.AUTO, alignment=ft.MainAxisAlignment.CENTER),
-            ft.Text(f"آخر تحديث: {state['updated'] or '—'}", size=11, color=MUTED,
-                    text_align=ft.TextAlign.CENTER),
-            metric_card(*METRICS[1]),
-            *pairs([metric_card(*m) for m in METRICS if m[0] != "followers"]),
-            box(ft.Column([title("أداء المنصات (المتابعون، آخر 30 يوم)", ft.Icons.BAR_CHART),
+        items += [
+            box(ft.Column([title("أداء المنصات", ft.Icons.BAR_CHART),
+                           ft.Text("المتابعون لكل منصة، آخر 30 يوم", size=11, color=MUTED),
                            chart()])),
+            box(ft.Column([title("مقارنة المنصات", ft.Icons.BAR_CHART), comparison(),
+                           ft.ElevatedButton("التقرير الكامل", bgcolor=LINE, color=CYAN,
+                                             on_click=lambda e: go(1))],
+                          horizontal_alignment=ft.CrossAxisAlignment.STRETCH)),
             box(ft.Column([title("المنصات المرتبطة", ft.Icons.LINK),
                            ft.Row(platforms, scroll=ft.ScrollMode.AUTO, spacing=18)])),
         ]
+        return items
 
     def reports():
         items = [title("التقارير", ft.Icons.BAR_CHART)]
@@ -716,57 +775,67 @@ def main(page: ft.Page):
 
         page.run_thread(work)
 
-    def platform_row(key):
+    def platform_card(key):
         name, arabic = ALL[key][0], ALL[key][1]
-        value = stats.get(key, {}).get("followers")
-        if key in accounts:
-            note = "مرتبط" if value is None else f"{value:,} متابع"
-        else:
-            note = "ربط تلقائي" if key in AUTO else "إضافة يدوية"
-        if arabic != name:
-            note = f"{arabic} • {note}"
-        return box(ft.Row([
-            badge(key, 40),
+        about = ALL[key][2] or next((head for head, keys in CATEGORIES.items() if key in keys), "")
+        linked = key in accounts
+        head = ft.Row([
+            badge(key, 38),
             ft.Column([
-                ft.Text(name, weight=ft.FontWeight.BOLD, max_lines=1,
+                ft.Text(name, size=13, weight=ft.FontWeight.BOLD, max_lines=1,
                         overflow=ft.TextOverflow.ELLIPSIS),
-                ft.Text(note, size=12, color=MUTED)], spacing=0, expand=True),
-            ft.Icon(ft.Icons.CHECK_CIRCLE if key in accounts else ft.Icons.ADD_CIRCLE_OUTLINE,
-                    color=GREEN if key in accounts else CYAN),
-        ]), on_click=lambda e: show(key) if key in accounts else connect(key))
+                ft.Text(arabic if arabic != name else "", size=11, color=MUTED, max_lines=1),
+            ], spacing=0, expand=True),
+        ], spacing=8)
+        if key in POPULAR:
+            head.controls.append(ft.Icon(ft.Icons.STAR, color="#FFC531", size=16))
+        return box(ft.Column([
+            head,
+            ft.Text(about, size=11, color=MUTED, max_lines=1),
+            ft.ElevatedButton(
+                "مربوط · التفاصيل" if linked else "ربط الحساب",
+                icon=ft.Icons.CHECK if linked else ft.Icons.LINK, data="card",
+                color="#FFFFFF", bgcolor="#14503F" if linked else BLUE, width=200,
+                on_click=lambda e: show(key) if linked else connect(key)),
+        ], horizontal_alignment=ft.CrossAxisAlignment.CENTER))
 
     def index():
-        rows = ft.Column(spacing=8, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
+        cards = ft.Column(spacing=10, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
 
         def fill():
             q = state["query"]
-
-            def match(k):
-                return q in ALL[k][0].lower() or q in ALL[k][1]
-
-            sections = [("المرتبطة", [k for k in ALL if k in accounts])]
-            sections += [(head, [k for k in keys if k not in accounts])
-                         for head, keys in CATEGORIES.items()]
-            rows.controls = []
-            for head, keys in sections:
-                found = [k for k in keys if match(k)]
-                if found:
-                    rows.controls.append(ft.Text(head, size=15, color=CYAN,
-                                                 weight=ft.FontWeight.BOLD))
-                    rows.controls += [platform_row(k) for k in found]
+            keys = [k for k in (POPULAR if state["popular"] else ALL)
+                    if (q in ALL[k][0].lower() or q in ALL[k][1])
+                    and (state["filter"] == "all" or (k in accounts) == (state["filter"] == "linked"))]
+            cards.controls = pairs([platform_card(k) for k in keys]) or [
+                ft.Text("لا توجد نتائج", color=MUTED)]
 
         def search(e):
             state["query"] = e.control.value.lower().strip()
             fill()
             page.update()
 
+        def pick(name, value):
+            state[name] = value
+            render()
+
+        def option(text, name, value, expand=None, data=None):
+            return ft.ElevatedButton(
+                text, expand=expand, data=data, color="#FFFFFF",
+                bgcolor=PURPLE if state[name] == value else CARD,
+                on_click=lambda e: pick(name, value))
+
         fill()
         return [
             ft.Text("فهرس المنصات", size=24, weight=ft.FontWeight.BOLD,
                     text_align=ft.TextAlign.CENTER),
+            ft.Row([option("الأكثر استخداماً", "popular", True, 1),
+                    option("جميع المنصات", "popular", False, 1, "all")]),
+            ft.Row([option("الكل", "filter", "all"), option("مربوط", "filter", "linked"),
+                    option("غير مربوط", "filter", "unlinked")]),
             ft.TextField(hint_text="بحث عن منصة...", prefix_icon=ft.Icons.SEARCH,
                          value=state["query"], on_change=search, border_radius=14),
-            rows,
+            cards,
         ]
 
     def settings():
