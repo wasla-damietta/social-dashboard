@@ -22,7 +22,24 @@ jobs:
           flutter-version: "3.29.2"
       - run: pip install "flet[all]==0.28.3"
       - run: python smoke_test.py
-      - run: flet build apk --verbose --build-number ${{ github.run_number }}
+      - run: flet build --help | grep -- --android-signing-key-store
+      - run: echo "BUILD = ${{ github.run_number }}" > version.py
+      - name: Build APK
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          args=()
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            args=(--android-signing-key-store "$RUNNER_TEMP/release.jks"
+                  --android-signing-key-store-password "$KEYSTORE_PASSWORD"
+                  --android-signing-key-password "$KEYSTORE_PASSWORD"
+                  --android-signing-key-alias app)
+          else
+            echo "::warning::No signing secrets, this APK cannot update older installs"
+          fi
+          flet build apk --verbose --build-number ${{ github.run_number }} "${args[@]}"
       - uses: actions/upload-artifact@v4
         with:
           name: apk

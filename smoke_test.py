@@ -28,6 +28,9 @@ app.load_shared = lambda: {
                   "facebook": {"followers": None}},
     "history": [{"date": str(today), "followers": {"tiktok": 32, "facebook": None}}],
 }
+app.find_update = lambda current: (99, "https://example.com/a.apk")
+assert app.account_link("telegram", {"chat": "@abc"}, {}) == "https://t.me/abc"
+assert app.daily_change(store["history"], "youtube") == 500
 page = MagicMock()
 page.client_storage.get.side_effect = store.get
 page.run_thread.side_effect = lambda work: work()
@@ -57,4 +60,12 @@ for tab in range(4):
     if tab == 2:
         for button in [c for c in controls if isinstance(c, ft.ElevatedButton)]:
             button.on_click(None)
+nav.selected_index = 1
+nav.on_change(MagicMock(control=nav))
+cards = [c for c in everything() if isinstance(c, ft.Container) and c.on_click]
+cards[0].on_click(None)
+for control in everything():
+    control.before_update()
+    if isinstance(control, ft.ElevatedButton):
+        control.on_click(None)
 print("smoke test ok")

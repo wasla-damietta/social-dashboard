@@ -1,8 +1,11 @@
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from urllib.parse import quote
 
 import flet as ft
 import httpx
+
+from version import BUILD
 
 BG, CARD, LINE, MUTED = "#070B2A", "#111A4A", "#26347A", "#9AA6D8"
 BLUE, CYAN, PURPLE, GREEN = "#0A6CFF", "#19D3FF", "#8B2CF5", "#22E58A"
@@ -60,6 +63,7 @@ METRICS = [
     ("followers", "إجمالي المتابعين", ft.Icons.GROUPS, ["#06348F", "#0A6CFF"]),
     ("likes", "إجمالي الإعجابات", ft.Icons.FAVORITE, ["#06603F", "#10A86C"]),
     ("comments", "إجمالي التعليقات", ft.Icons.CHAT, ["#9A5200", "#E58A00"]),
+    ("posts", "إجمالي المنشورات", ft.Icons.ARTICLE, ["#8A1650", "#D63A7A"]),
 ]
 
 
@@ -88,7 +92,7 @@ def fetch_youtube(c):
     if not items:
         raise ValueError("لم يتم العثور على القناة")
     s = items[0]["statistics"]
-    data = {"views": int(s.get("viewCount", 0))}
+    data = {"views": int(s.get("viewCount", 0)), "posts": int(s.get("videoCount", 0))}
     if not s.get("hiddenSubscriberCount"):
         data["followers"] = int(s.get("subscriberCount", 0))
     # الإعجابات والتعليقات: لآخر 50 فيديو
@@ -194,7 +198,7 @@ def merge_shared(data, accounts, stats, history, errors, hidden):
         if key not in ALL or key in hidden or mine or info.get("followers") is None:
             continue
         accounts[key] = {"shared": True}
-        stats[key] = {m: info[m] for m in ("followers", "views", "likes", "comments")
+        stats[key] = {m: info[m] for m in ("followers", "views", "likes", "comments", "posts", "handle")
                       if info.get(m) is not None}
         if info.get("stale"):
             errors[key] = "تعذرت قراءة المنصة، وهذا آخر رقم معروف"
@@ -204,6 +208,57 @@ def merge_shared(data, accounts, stats, history, errors, hidden):
         for key, value in day.get("followers", {}).items():
             if value is not None and accounts.get(key, {}).get("shared"):
                 history.setdefault(day["date"], {})[key] = value
+
+
+RELEASE_URL = "https://api.github.com/repos/wasla-damietta/social-dashboard/releases/latest"
+LINKS = {
+    "youtube": "https://www.youtube.com/{}", "tiktok": "https://www.tiktok.com/{}",
+    "instagram": "https://www.instagram.com/{}", "telegram": "https://t.me/{}",
+    "pinterest": "https://www.pinterest.com/{}", "rumble": "https://rumble.com/c/{}",
+    "patreon": "https://www.patreon.com/{}", "github": "https://github.com/{}",
+    "bluesky": "https://bsky.app/profile/{}",
+}
+
+
+def account_link(key, creds, data):
+    handle = data.get("handle") or creds.get("channel") or creds.get("chat") or creds.get("user")
+    if key not in LINKS or not handle:
+        return None
+    handle = last_part(handle)
+    if key == "telegram":
+        handle = handle.lstrip("@")
+    if key == "youtube" and handle.startswith("UC"):
+        handle = "channel/" + handle
+    return LINKS[key].format(handle)
+
+
+def find_update(current):
+    """يعيد (رقم الإصدار، رابط APK) إن وُجد إصدار أحدث."""
+    release = get_json(RELEASE_URL, {})
+    number = int(release["tag_name"].lstrip("v"))
+    for asset in release.get("assets", []):
+        if number > current and asset["name"].endswith(".apk"):
+            return number, asset["browser_download_url"]
+    return None
+
+
+def daily_change(history, key):
+    days = sorted(d for d in history if key in history[d])
+    return history[days[-1]][key] - history[days[-2]][key] if len(days) > 1 else None
+
+
+def report_text(accounts, stats, history):
+    lines = [f"تقرير المنصات {date.today()}"]
+    since = str(date.today() - timedelta(days=7))
+    for key in accounts:
+        value = stats.get(key, {}).get("followers")
+        if value is None:
+            continue
+        week = sorted(d for d in history if d >= since and key in history[d])
+        change = f" ({value - history[week[0]][key]:+d} هذا الأسبوع)" if len(week) > 1 else ""
+        lines.append(f"{ALL[key][0]}: {value:,}{change}")
+    lines.append(f"الإجمالي: {total(stats, 'followers') or 0:,}")
+    return "\n".join(lines)
 
 
 def short(n):
@@ -242,9 +297,11 @@ def main(page: ft.Page):
     accounts = page.client_storage.get("accounts") or {}
     stats = page.client_storage.get("stats") or {}
     history = page.client_storage.get("history") or {}
+    goals = page.client_storage.get("goals") or {}
     errors = {}
     hidden = page.client_storage.get("hidden") or []
-    state = {"tab": 0, "popular": True, "query": "", "busy": False}
+    state = {"tab": 0, "popular": True, "query": "", "busy": False, "detail": None,
+             "updated": page.client_storage.get("updated")}
     body = ft.Column(expand=True, scroll=ft.ScrollMode.AUTO, spacing=12,
                      horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
 
@@ -308,6 +365,8 @@ def main(page: ft.Page):
                         del history[old]
                 page.client_storage.set("stats", stats)
                 page.client_storage.set("history", history)
+                state["updated"] = f"{datetime.now():%Y-%m-%d %H:%M}"
+                page.client_storage.set("updated", state["updated"])
             finally:
                 state["busy"] = False
                 render()
@@ -345,15 +404,16 @@ def main(page: ft.Page):
             render()
 
         actions = [ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),
-                   ft.ElevatedButton("حفظ وربط", bgcolor=BLUE, color="#FFFFFF", on_click=save)]
+                   ft.ElevatedButton("حفظ وربط" if key in AUTO else "حفظ", bgcolor=BLUE, color="#FFFFFF", on_click=save)]
         if key in accounts:
             actions.insert(0, ft.TextButton("فصل الحساب", on_click=unlink))
         dialog = ft.AlertDialog(
-            title=ft.Text(f"ربط {ALL[key][1]}"),
+            bgcolor=CARD,
+            title=ft.Text(f"{'ربط' if key in AUTO else 'إضافة'} {ALL[key][1]}", rtl=True),
             content=ft.Column(list(inputs.values()) + ([ft.TextButton(
                 "فتح صفحة استخراج المفتاح", icon=ft.Icons.OPEN_IN_NEW,
                 on_click=lambda e: page.launch_url(HELP[key]))] if key in HELP else []),
-                tight=True),
+                tight=True, rtl=True),
             actions=actions)
         page.open(dialog)
 
@@ -373,7 +433,7 @@ def main(page: ft.Page):
             gradient=ft.LinearGradient(begin=ft.alignment.top_left,
                                        end=ft.alignment.bottom_right, colors=colors))
 
-    def chart():
+    def chart(keys=None):
         since = str(date.today() - timedelta(days=30))
         days = sorted(d for d in history if d >= since)
         if len(days) < 2:
@@ -382,7 +442,7 @@ def main(page: ft.Page):
                 height=90, alignment=ft.alignment.center)
         start = date.fromisoformat(days[0])
         series = []
-        for key in accounts:
+        for key in keys or accounts:
             points = [ft.LineChartDataPoint((date.fromisoformat(d) - start).days, history[d][key])
                       for d in days if key in history[d]]
             if points:
@@ -401,7 +461,7 @@ def main(page: ft.Page):
             status = "بعض الحسابات بها مشكلة، راجع التقارير"
         else:
             status = "جميع الحسابات متصلة بنجاح"
-        circles = [ft.Container(badge(k), on_click=lambda e, k=k: connect(k)) for k in linked]
+        circles = [ft.Container(badge(k), on_click=lambda e, k=k: show(k)) for k in linked]
         circles.append(ft.IconButton(ft.Icons.ADD, bgcolor=CARD, on_click=lambda e: go(2)))
         platforms = [
             ft.Column([badge(k, 40), ft.Text(ALL[k][0], size=11)],
@@ -421,6 +481,8 @@ def main(page: ft.Page):
                 border_radius=20, padding=ft.padding.symmetric(8, 20))],
                 alignment=ft.MainAxisAlignment.CENTER),
             ft.Row(circles, scroll=ft.ScrollMode.AUTO, alignment=ft.MainAxisAlignment.CENTER),
+            ft.Text(f"آخر تحديث: {state['updated'] or '—'}", size=11, color=MUTED,
+                    text_align=ft.TextAlign.CENTER),
             *pairs([metric_card(*m) for m in METRICS]),
             box(ft.Column([title("أداء المنصات (المتابعون، آخر 30 يوم)", ft.Icons.BAR_CHART),
                            chart()])),
@@ -438,13 +500,92 @@ def main(page: ft.Page):
             lines += [ft.Text(f"{label}: {data[m]:,}") for m, label, *_ in METRICS if m in data]
             if key in errors:
                 lines.append(ft.Text(errors[key], color="#FF6B7A"))
-            items.append(box(ft.Column(lines)))
+            items.append(box(ft.Column(lines), on_click=lambda e, k=key: show(k)))
         if not accounts:
             items.append(ft.Text("لا توجد حسابات مرتبطة بعد", color=MUTED))
         else:
+            text = report_text(accounts, stats, history)
+
+            def copy(e):
+                page.set_clipboard(text)
+                notify("تم نسخ التقرير")
+
+            items.append(ft.Row([
+                ft.ElevatedButton("نسخ التقرير", icon=ft.Icons.COPY, on_click=copy),
+                ft.ElevatedButton("واتساب", icon=ft.Icons.SHARE, on_click=lambda e:
+                                  page.launch_url("https://wa.me/?text=" + quote(text))),
+            ]))
             items.append(ft.Text("إعجابات وتعليقات يوتيوب لآخر 50 فيديو، "
                                  "وانستجرام لآخر 50 منشور", size=11, color=MUTED))
         return items
+
+    def detail():
+        key = state["detail"]
+        data = stats.get(key, {})
+        value = data.get("followers")
+        change = daily_change(history, key)
+        items = [
+            ft.Row([ft.IconButton(ft.Icons.ARROW_BACK, on_click=lambda e: go(state["tab"])),
+                    badge(key), ft.Text(ALL[key][1], size=22, weight=ft.FontWeight.BOLD)]),
+            box(ft.Column([ft.Text(f"{label}: {data[m]:,}")
+                           for m, label, *_ in METRICS if m in data]
+                          + [ft.Text("التغير منذ آخر يوم مسجل: "
+                                     + ("—" if change is None else f"{change:+,}"), color=GREEN)])),
+        ]
+        if key in errors:
+            items.append(ft.Text(errors[key], color="#FFB020"))
+        items.append(box(chart([key])))
+
+        field = ft.TextField(label="هدف المتابعين", value=str(goals.get(key, "")),
+                             keyboard_type=ft.KeyboardType.NUMBER)
+
+        def save_goal(e):
+            text = (field.value or "").strip()
+            if text and (not text.isdecimal() or int(text) == 0):
+                notify("اكتب رقماً أكبر من صفر")
+                return
+            if text:
+                goals[key] = int(text)
+            else:
+                goals.pop(key, None)
+            page.client_storage.set("goals", goals)
+            render()
+
+        goal = [field, ft.ElevatedButton("حفظ الهدف", on_click=save_goal)]
+        if key in goals and value is not None:
+            goal += [ft.ProgressBar(value=min(value / goals[key], 1), color=GREEN),
+                     ft.Text(f"{value:,} من {goals[key]:,}")]
+        items.append(box(ft.Column(goal)))
+        link = account_link(key, accounts.get(key, {}), data)
+        if link:
+            items.append(ft.ElevatedButton("فتح الحساب", icon=ft.Icons.OPEN_IN_NEW,
+                                           on_click=lambda e: page.launch_url(link)))
+        items.append(ft.TextButton("تعديل الربط", on_click=lambda e: connect(key)))
+        return items
+
+    def check_update(manual):
+        def work():
+            try:
+                found = find_update(BUILD)
+            except (ValueError, KeyError, TypeError):
+                if manual:
+                    notify("تعذر التحقق من التحديثات")
+                return
+            if not found:
+                if manual:
+                    notify("لديك أحدث إصدار")
+                return
+            number, url = found
+            dialog = ft.AlertDialog(
+                bgcolor=CARD, title=ft.Text(f"إصدار جديد {number}", rtl=True),
+                content=ft.Text("سيُنزَّل الملف، ثم اضغط عليه للتثبيت", rtl=True),
+                actions=[
+                    ft.TextButton("لاحقاً", on_click=lambda e: page.close(dialog)),
+                    ft.ElevatedButton("تنزيل", on_click=lambda e: page.launch_url(url)),
+                ])
+            page.open(dialog)
+
+        page.run_thread(work)
 
     def platform_card(key):
         name, arabic, about, *_ = ALL[key]
@@ -501,6 +642,8 @@ def main(page: ft.Page):
             for name, data in (("accounts", accounts), ("stats", stats), ("history", history)):
                 data.clear()
                 page.client_storage.remove(name)
+            goals.clear()
+            page.client_storage.remove("goals")
             errors.clear()
             hidden.clear()
             page.client_storage.remove("hidden")
@@ -517,20 +660,28 @@ def main(page: ft.Page):
                         "واستخرج رمز الوصول (قد تنتهي صلاحيته فتحتاج لتجديده)",
                         selectable=True)),
             ft.ElevatedButton("تحديث الأرقام", icon=ft.Icons.REFRESH, on_click=refresh),
+            ft.ElevatedButton("تحقق من التحديثات", icon=ft.Icons.SYSTEM_UPDATE,
+                              on_click=lambda e: check_update(True)),
+            ft.Text(f"الإصدار {BUILD}", size=12, color=MUTED),
             ft.ElevatedButton("حذف كل البيانات", icon=ft.Icons.DELETE, on_click=clear),
         ]
 
     views = [home, reports, index, settings]
 
     def render():
-        body.controls = views[state["tab"]]()
+        body.controls = detail() if state["detail"] else views[state["tab"]]()
         if state["busy"]:
             body.controls.insert(0, ft.ProgressBar(color=CYAN))
         page.update()
 
     def go(tab):
         state["tab"] = tab
+        state["detail"] = None
         nav.selected_index = tab
+        render()
+
+    def show(key):
+        state["detail"] = key
         render()
 
     nav = ft.NavigationBar(
@@ -546,6 +697,7 @@ def main(page: ft.Page):
     page.add(ft.SafeArea(ft.Container(body, padding=12, expand=True), expand=True))
     render()
     refresh()
+    check_update(False)
 
 
 if __name__ == "__main__":
