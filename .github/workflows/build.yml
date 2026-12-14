@@ -39,7 +39,18 @@ jobs:
           else
             echo "::warning::No signing secrets, this APK cannot update older installs"
           fi
-          flet build apk --verbose --build-number ${{ github.run_number }} "${args[@]}"
+          flet build apk --verbose --build-number ${{ github.run_number }} --product "عداد المنصات" --splash-color "#070B2A" --splash-dark-color "#070B2A" "${args[@]}"
+      - name: Check this APK can update the previous release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          gh release download --pattern '*.apk' --dir "$RUNNER_TEMP/previous"
+          info() {
+            "$tools/aapt" dump badging "$1" | grep -o "package: name='[^']*'"
+            "$tools/apksigner" verify --print-certs "$1" | grep 'SHA-256'
+          }
+          diff <(info "$RUNNER_TEMP"/previous/*.apk) <(info build/apk/*.apk)
       - uses: actions/upload-artifact@v4
         with:
           name: apk

@@ -68,4 +68,33 @@ for control in everything():
     control.before_update()
     if isinstance(control, ft.ElevatedButton):
         control.on_click(None)
+assert app.number("1.2K subscribers") == 1200
+assert set(sum(app.CATEGORIES.values(), [])) == set(app.ALL)
+app.get_page = lambda url: '"subscriberCountText":"44 subscribers","viewCountText":"34,733 views"'
+assert app.youtube_public("@abc") == {"followers": 44, "views": 34733}
+
+# صديق يفتح التطبيق لأول مرة ويختار حساباته
+empty = {}
+friend = MagicMock()
+friend.client_storage.get.side_effect = empty.get
+friend.client_storage.set.side_effect = empty.__setitem__
+friend.run_thread.side_effect = lambda work: work()
+app.main(friend)
+page = friend
+assert friend.navigation_bar.visible is False
+options = [c for c in everything() if isinstance(c, ft.Container) and c.on_click]
+assert len(options) == 2
+options[0].on_click(None)
+assert empty["mode"] == "own" and not empty["accounts"]
+nav = friend.navigation_bar
+for tab in range(4):
+    nav.selected_index = tab
+    nav.on_change(MagicMock(control=nav))
+    for control in everything():
+        control.before_update()
+    if tab == 2:
+        rows = [c for c in everything() if isinstance(c, ft.Container) and c.on_click]
+        assert len(rows) == len(app.ALL)
+        for row in rows:
+            row.on_click(None)
 print("smoke test ok")
