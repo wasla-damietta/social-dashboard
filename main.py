@@ -18,8 +18,20 @@ POPULAR = {
     "threads": ("Threads", "ثريدز", "محتوى نصي ومرئي", "#222222", "TH"),
     "twitch": ("Twitch", "تويتش", "بثوث مباشرة", "#9146FF", "TW"),
 }
-OTHERS = ["Snapchat", "LinkedIn", "Pinterest", "Reddit", "WhatsApp", "Discord",
-          "Kick", "Vimeo", "Steam", "Spotify", "SoundCloud", "GitHub"]
+OTHERS = (
+    "Snapchat,LinkedIn,Pinterest,Reddit,WhatsApp,Discord,WeChat,Line,Viber,Signal,"
+    "Vimeo,Dailymotion,Kick,Rumble,Steam,Epic Games,PlayStation,Xbox,Nintendo,Roblox,"
+    "Fortnite,Minecraft,PUBG,Call of Duty,Valorant,League of Legends,Genshin Impact,"
+    "EA Sports,Ubisoft,Riot Games,Mobile Legends,Free Fire,Flickr,DeviantArt,Behance,"
+    "Dribbble,Medium,Substack,SoundCloud,Spotify,Apple Music,Etsy,eBay,Amazon,Shopify,"
+    "Upwork,Fiverr,GitHub,GitLab,Stack Overflow,Quora,Clubhouse,Mastodon,Bluesky,Tumblr,"
+    "VK,Weibo,Douyin,Likee,Bigo Live,Periscope"
+).split(",")
+
+COLORS = ["#0A6CFF", "#8B2CF5", "#10A86C", "#E58A00", "#D63A5A", "#0E8FA8"]
+ALL = dict(POPULAR)
+for number, other in enumerate(OTHERS):
+    ALL[other.lower()] = (other, other, "", COLORS[number % len(COLORS)], other[:2].upper())
 
 # الحقول المطلوبة للربط الفعلي
 FIELDS = {
@@ -34,6 +46,15 @@ HELP = {
     "facebook": "https://developers.facebook.com/tools/explorer/",
     "instagram": "https://developers.facebook.com/apps/",
 }
+FIELDS.update({
+    "github": [("user", "اسم المستخدم")],
+    "bluesky": [("user", "المعرّف مثل name.bsky.social")],
+    "mastodon": [("user", "الحساب مثل name@mastodon.social")],
+})
+AUTO = set(FIELDS)
+for platform in ALL:
+    FIELDS.setdefault(platform, [("followers", "عدد المتابعين (تكتبه بنفسك)")])
+
 METRICS = [
     ("views", "إجمالي المشاهدات", ft.Icons.VISIBILITY, ["#5B12B8", "#8B2CF5"]),
     ("followers", "إجمالي المتابعين", ft.Icons.GROUPS, ["#06348F", "#0A6CFF"]),
@@ -124,8 +145,37 @@ def fetch_instagram(c):
     return data
 
 
+def fetch_github(c):
+    user = last_part(c["user"]).lstrip("@")
+    return {"followers": int(get_json(f"https://api.github.com/users/{user}", {})["followers"])}
+
+
+def fetch_bluesky(c):
+    profile = get_json("https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile",
+                       {"actor": last_part(c["user"]).lstrip("@")})
+    return {"followers": int(profile["followersCount"])}
+
+
+def fetch_mastodon(c):
+    user, _, server = c["user"].strip().lstrip("@").partition("@")
+    if not server:
+        raise ValueError("اكتب الحساب مع اسم الخادم")
+    account = get_json(f"https://{server}/api/v1/accounts/lookup", {"acct": user})
+    return {"followers": int(account["followers_count"])}
+
+
+def fetch_manual(c):
+    try:
+        return {"followers": int(c["followers"].replace(",", ""))}
+    except ValueError:
+        raise ValueError("اكتب رقماً صحيحاً دون حروف")
+
+
 FETCHERS = {"youtube": fetch_youtube, "telegram": fetch_telegram,
-            "facebook": fetch_facebook, "instagram": fetch_instagram}
+            "facebook": fetch_facebook, "instagram": fetch_instagram,
+            "github": fetch_github, "bluesky": fetch_bluesky, "mastodon": fetch_mastodon}
+for platform in ALL:
+    FETCHERS.setdefault(platform, fetch_manual)
 
 
 def short(n):
@@ -177,7 +227,7 @@ def main(page: ft.Page):
                             border=ft.border.all(1, LINE), **extra)
 
     def badge(key, size=46):
-        color, letters = POPULAR[key][3], POPULAR[key][4]
+        color, letters = ALL[key][3], ALL[key][4]
         return ft.Container(
             ft.Text(letters, weight=ft.FontWeight.BOLD, color="#FFFFFF", size=size * 0.34),
             width=size, height=size, border_radius=size / 2, bgcolor=color,
@@ -228,9 +278,6 @@ def main(page: ft.Page):
         page.run_thread(work)
 
     def connect(key):
-        if key not in FIELDS:
-            notify("الربط مع هذه المنصة غير متاح بعد")
-            return
         saved = accounts.get(key, {})
         inputs = {
             name: ft.TextField(label=label, value=saved.get(name, ""),
@@ -262,7 +309,7 @@ def main(page: ft.Page):
         if key in accounts:
             actions.insert(0, ft.TextButton("فصل الحساب", on_click=unlink))
         dialog = ft.AlertDialog(
-            title=ft.Text(f"ربط {POPULAR[key][1]}"),
+            title=ft.Text(f"ربط {ALL[key][1]}"),
             content=ft.Column(list(inputs.values()) + ([ft.TextButton(
                 "فتح صفحة استخراج المفتاح", icon=ft.Icons.OPEN_IN_NEW,
                 on_click=lambda e: page.launch_url(HELP[key]))] if key in HELP else []),
@@ -299,13 +346,13 @@ def main(page: ft.Page):
             points = [ft.LineChartDataPoint((date.fromisoformat(d) - start).days, history[d][key])
                       for d in days if key in history[d]]
             if points:
-                color = POPULAR[key][3]
+                color = ALL[key][3]
                 series.append(ft.LineChartData(data_points=points, color=color,
                                                stroke_width=3, point=True))
         return ft.LineChart(data_series=series, height=170, min_y=0)
 
     def home():
-        linked = [k for k in POPULAR if k in accounts]
+        linked = [k for k in ALL if k in accounts]
         if not accounts:
             status = "اربط حسابك الأول من الفهرس"
         elif state["busy"]:
@@ -317,7 +364,7 @@ def main(page: ft.Page):
         circles = [ft.Container(badge(k), on_click=lambda e, k=k: connect(k)) for k in linked]
         circles.append(ft.IconButton(ft.Icons.ADD, bgcolor=CARD, on_click=lambda e: go(2)))
         platforms = [
-            ft.Column([badge(k, 40), ft.Text(POPULAR[k][0], size=11)],
+            ft.Column([badge(k, 40), ft.Text(ALL[k][0], size=11)],
                       horizontal_alignment=ft.CrossAxisAlignment.CENTER)
             for k in linked
         ] or [ft.Text("لا توجد منصات مرتبطة", color=MUTED)]
@@ -343,11 +390,11 @@ def main(page: ft.Page):
 
     def reports():
         items = [title("التقارير", ft.Icons.BAR_CHART)]
-        for key in POPULAR:
+        for key in ALL:
             if key not in accounts:
                 continue
             data = stats.get(key, {})
-            lines = [ft.Row([badge(key, 36), ft.Text(POPULAR[key][1], size=16)])]
+            lines = [ft.Row([badge(key, 36), ft.Text(ALL[key][1], size=16)])]
             lines += [ft.Text(f"{label}: {data[m]:,}") for m, label, *_ in METRICS if m in data]
             if key in errors:
                 lines.append(ft.Text(errors[key], color="#FF6B7A"))
@@ -360,18 +407,18 @@ def main(page: ft.Page):
         return items
 
     def platform_card(key):
-        name, arabic, about, *_ = POPULAR[key]
+        name, arabic, about, *_ = ALL[key]
         if key in accounts:
             label = "مرتبط"
         else:
-            label = "ربط الحساب" if key in FIELDS else "قريباً"
+            label = "ربط الحساب" if key in AUTO else "إضافة يدوية"
         return box(ft.Column([
             ft.Row([badge(key, 44), ft.Column([
                 ft.Text(name, weight=ft.FontWeight.BOLD), ft.Text(arabic, size=12)],
                 spacing=0, expand=True)]),
             ft.Text(about, size=11, color=MUTED),
             ft.ElevatedButton(label, icon=ft.Icons.LINK, color="#FFFFFF", width=200,
-                              bgcolor=BLUE if key in FIELDS else LINE,
+                              bgcolor=BLUE if key in AUTO else LINE,
                               on_click=lambda e: connect(key)),
         ], horizontal_alignment=ft.CrossAxisAlignment.CENTER))
 
@@ -380,11 +427,9 @@ def main(page: ft.Page):
 
         def fill():
             q = state["query"]
-            keys = [k for k, v in POPULAR.items() if q in v[0].lower() or q in v[1]]
+            source = POPULAR if state["popular"] else ALL
+            keys = [k for k in source if q in ALL[k][0].lower() or q in ALL[k][1]]
             cards.controls = pairs([platform_card(k) for k in keys])
-            if not state["popular"]:
-                cards.controls += [box(ft.Text(f"{n} • قريباً", color=MUTED))
-                                   for n in OTHERS if q in n.lower()]
 
         def search(e):
             state["query"] = e.control.value.lower().strip()
