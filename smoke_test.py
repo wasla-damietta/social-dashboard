@@ -15,6 +15,10 @@ store = {
 assert app.short(1500) == "1.5K" and app.short(None) == "—"
 assert app.growth(store["history"], today) == 50
 
+assert app.parse_telegram('<div class="tgme_page_extra">11 234 subscribers</div>') == 11234
+assert app.parse_telegram('<div class="tgme_page_extra">56 members, 3 online</div>') == 56
+assert app.last_part("https://youtube.com/@abc?si=1") == "@abc"
+
 app.FETCHERS["youtube"] = lambda creds: {"followers": 1600}
 page = MagicMock()
 page.client_storage.get.side_effect = store.get

@@ -1,3 +1,4 @@
+import re
 from datetime import date, timedelta
 
 import flet as ft
@@ -22,10 +23,16 @@ OTHERS = ["Snapchat", "LinkedIn", "Pinterest", "Reddit", "WhatsApp", "Discord",
 
 # الحقول المطلوبة للربط الفعلي
 FIELDS = {
-    "youtube": [("key", "مفتاح YouTube Data API"), ("channel", "معرّف القناة UC… أو @الاسم")],
-    "telegram": [("token", "رمز البوت من BotFather"), ("chat", "اسم القناة @channel")],
+    "youtube": [("key", "مفتاح YouTube Data API"), ("channel", "رابط القناة أو @الاسم")],
+    "telegram": [("chat", "رابط القناة العامة أو @الاسم")],
     "facebook": [("token", "رمز وصول الصفحة (Page Access Token)")],
     "instagram": [("token", "رمز وصول Instagram (حساب أعمال أو صانع محتوى)")],
+}
+# صفحة استخراج المفتاح لكل منصة
+HELP = {
+    "youtube": "https://console.cloud.google.com/apis/library/youtube.googleapis.com",
+    "facebook": "https://developers.facebook.com/tools/explorer/",
+    "instagram": "https://developers.facebook.com/apps/",
 }
 METRICS = [
     ("views", "إجمالي المشاهدات", ft.Icons.VISIBILITY, ["#5B12B8", "#8B2CF5"]),
@@ -46,9 +53,14 @@ def get_json(url, params):
     return response.json()
 
 
+def last_part(text):
+    """يقبل الرابط الكامل أو @الاسم ويعيد الاسم أو المعرّف."""
+    return text.strip().split("?")[0].rstrip("/").split("/")[-1]
+
+
 def fetch_youtube(c):
     api = "https://www.googleapis.com/youtube/v3/"
-    who = c["channel"]
+    who = last_part(c["channel"])
     query = {"id": who} if who.startswith("UC") else {"forHandle": who}
     items = get_json(api + "channels", {"part": "statistics,contentDetails",
                                         "key": c["key"], **query}).get("items")
@@ -72,10 +84,22 @@ def fetch_youtube(c):
     return data
 
 
+def parse_telegram(html):
+    found = re.search(r'tgme_page_extra">\s*([\d\s]+?)\s*(?:subscriber|member)', html)
+    if not found:
+        raise ValueError("لم أجد عدد المشتركين. تأكد أن القناة عامة")
+    return int("".join(found.group(1).split()))
+
+
 def fetch_telegram(c):
-    result = get_json(f"https://api.telegram.org/bot{c['token']}/getChatMemberCount",
-                      {"chat_id": c["chat"]})
-    return {"followers": int(result["result"])}
+    # من صفحة القناة العامة، دون أي مفتاح
+    name = last_part(c["chat"]).lstrip("@")
+    try:
+        response = httpx.get(f"https://t.me/{name}", timeout=20,
+                             headers={"Accept-Language": "en"})
+    except httpx.HTTPError:
+        raise ValueError("تعذر الاتصال بالإنترنت")
+    return {"followers": parse_telegram(response.text)}
 
 
 def fetch_facebook(c):
@@ -239,7 +263,10 @@ def main(page: ft.Page):
             actions.insert(0, ft.TextButton("فصل الحساب", on_click=unlink))
         dialog = ft.AlertDialog(
             title=ft.Text(f"ربط {POPULAR[key][1]}"),
-            content=ft.Column(list(inputs.values()), tight=True),
+            content=ft.Column(list(inputs.values()) + ([ft.TextButton(
+                "فتح صفحة استخراج المفتاح", icon=ft.Icons.OPEN_IN_NEW,
+                on_click=lambda e: page.launch_url(HELP[key]))] if key in HELP else []),
+                tight=True),
             actions=actions)
         page.open(dialog)
 
@@ -398,7 +425,7 @@ def main(page: ft.Page):
             box(ft.Text("المفاتيح تُحفظ على هذا الهاتف فقط (دون تشفير)، "
                         "وتُرسل إلى منصتها عند التحديث.")),
             box(ft.Text("YouTube: أنشئ مفتاح YouTube Data API v3 من console.cloud.google.com\n\n"
-                        "Telegram: أنشئ بوتاً عبر @BotFather وأضفه مشرفاً في قناتك\n\n"
+                        "Telegram: اكتب رابط قناتك العامة فقط\n\n"
                         "Facebook وInstagram: أنشئ تطبيقاً في developers.facebook.com "
                         "واستخرج رمز الوصول (قد تنتهي صلاحيته فتحتاج لتجديده)",
                         selectable=True)),
