@@ -51,14 +51,13 @@ HELP = {
 }
 FIELDS.update({
     "tiktok": [("user", "اسم المستخدم مثل @name")],
+    "threads": [("user", "اسم المستخدم مثل @name")],
     "pinterest": [("user", "اسم المستخدم")],
     "github": [("user", "اسم المستخدم")],
     "bluesky": [("user", "المعرّف مثل name.bsky.social")],
     "mastodon": [("user", "الحساب مثل name@mastodon.social")],
 })
 AUTO = set(FIELDS)
-for platform in ALL:
-    FIELDS.setdefault(platform, [("followers", "عدد المتابعين (تكتبه بنفسك)")])
 
 METRICS = [
     ("views", "إجمالي المشاهدات", ft.Icons.VISIBILITY, ["#5B12B8", "#8B2CF5"]),
@@ -226,19 +225,28 @@ def fetch_mastodon(c):
     return {"followers": int(account["followers_count"])}
 
 
-def fetch_manual(c):
-    try:
-        return {"followers": int(c["followers"].replace(",", ""))}
-    except ValueError:
-        raise ValueError("اكتب رقماً صحيحاً دون حروف")
+def fetch_og(url, label):
+    """يقرأ العدد من وصف الصفحة العامة، مثل: 1.2K Followers."""
+    html = get_page(url)
+    found = re.search(r'content="([\d.,]+[KMB]?)\s*' + label, html, re.I)
+    if not found:
+        raise ValueError(BLOCKED)
+    return {"followers": number(found[1])}
 
 
-FETCHERS = {"tiktok": fetch_tiktok, "pinterest": fetch_pinterest,
+def fetch_threads(c):
+    return fetch_og(f"https://www.threads.net/@{last_part(c['user']).lstrip('@')}", "Followers")
+
+
+def fetch_instagram_public(c):
+    return fetch_og(f"https://www.instagram.com/{last_part(c['user']).lstrip('@')}/", "Followers")
+
+
+FETCHERS = {"threads": fetch_threads, "tiktok": fetch_tiktok, "pinterest": fetch_pinterest,
             "youtube": fetch_youtube, "telegram": fetch_telegram,
             "facebook": fetch_facebook, "instagram": fetch_instagram,
             "github": fetch_github, "bluesky": fetch_bluesky, "mastodon": fetch_mastodon}
-for platform in ALL:
-    FETCHERS.setdefault(platform, fetch_manual)
+
 
 
 # أرقام «عجائب البحر» التي يجمعها مشروع agaeb-elbahr-metrics كل ساعة
@@ -373,6 +381,9 @@ def main(page: ft.Page):
     history = page.client_storage.get("history") or {}
     goals = page.client_storage.get("goals") or {}
     errors = {}
+    for stale in [k for k, v in accounts.items() if not v.get("shared") and k not in FETCHERS]:
+        accounts.pop(stale)  # حسابات يدوية من إصدارات سابقة
+        stats.pop(stale, None)
     hidden = page.client_storage.get("hidden") or []
     state = {"tab": 0, "popular": True, "query": "", "busy": False, "filter": "all", "detail": None,
              "updated": page.client_storage.get("updated")}
@@ -453,6 +464,8 @@ def main(page: ft.Page):
         page.run_thread(work)
 
     def connect(key):
+        if key not in FIELDS:
+            return
         saved = accounts.get(key, {})
         inputs = {
             name: ft.TextField(label=label, value=saved.get(name, ""),
@@ -793,9 +806,10 @@ def main(page: ft.Page):
             head,
             ft.Text(about, size=11, color=MUTED, max_lines=1),
             ft.ElevatedButton(
-                "مربوط · التفاصيل" if linked else "ربط الحساب",
+                "مربوط · التفاصيل" if linked else ("ربط الحساب" if key in AUTO else "قريباً"),
                 icon=ft.Icons.CHECK if linked else ft.Icons.LINK, data="card",
-                color="#FFFFFF", bgcolor="#14503F" if linked else BLUE, width=200,
+                color="#FFFFFF", bgcolor="#14503F" if linked else (BLUE if key in AUTO else LINE),
+                width=200, disabled=not (linked or key in AUTO),
                 on_click=lambda e: show(key) if linked else connect(key)),
         ], horizontal_alignment=ft.CrossAxisAlignment.CENTER))
 
