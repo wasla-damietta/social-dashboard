@@ -673,11 +673,6 @@ def main(page: ft.Page):
             items.append(box(ft.Row([title("إجمالي المنشورات", ft.Icons.ARTICLE),
                                      ft.Text(f"{posts:,}", size=20, weight=ft.FontWeight.BOLD)],
                                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN)))
-        platforms = [
-            ft.Column([dot_badge(k), ft.Text(ALL[k][0], size=11)],
-                      horizontal_alignment=ft.CrossAxisAlignment.CENTER)
-            for k in linked
-        ] or [ft.Text("لا توجد منصات مرتبطة", color=MUTED)]
         items += [
             box(ft.Column([title("أداء المنصات", ft.Icons.BAR_CHART),
                            ft.Text("المتابعون لكل منصة، آخر 30 يوم", size=11, color=MUTED),
@@ -686,8 +681,6 @@ def main(page: ft.Page):
                            ft.ElevatedButton("التقرير الكامل", bgcolor=LINE, color=CYAN,
                                              on_click=lambda e: go(1))],
                           horizontal_alignment=ft.CrossAxisAlignment.STRETCH)),
-            box(ft.Column([title("المنصات المرتبطة", ft.Icons.LINK),
-                           ft.Row(platforms, scroll=ft.ScrollMode.AUTO, spacing=18)])),
         ]
         return items
 
