@@ -19,10 +19,17 @@ assert app.parse_telegram('<div class="tgme_page_extra">11 234 subscribers</div>
 assert app.parse_telegram('<div class="tgme_page_extra">56 members, 3 online</div>') == 56
 assert app.last_part("https://youtube.com/@abc?si=1") == "@abc"
 
-assert len(app.ALL) == 70 and app.AUTO <= set(app.FETCHERS)
+assert len(app.ALL) == 90 and app.AUTO <= set(app.FETCHERS)
 app.get_page = lambda url: '<meta content="1.2K Followers • 5 Threads">'
 assert app.fetch_threads({"user": "@a"}) == {"followers": 1200}
 assert "twitch" not in app.AUTO
+app.get_json = lambda url, params=None: {"followers_total": 7, "videos_total": 3, "views_total": 90}
+assert app.fetch_dailymotion({"user": "a"}) == {"followers": 7, "posts": 3, "views": 90}
+app.get_json_ua = lambda url: {"data": {"subreddit": {"subscribers": 12}}}
+assert app.fetch_reddit({"user": "u/x"}) == {"followers": 12}
+app.get_json_ua = lambda url: {"followers": 5}
+assert app.fetch_chess({"user": "Magnus"}) == {"followers": 5}
+assert {"reddit", "gitlab", "lichess", "codeforces", "chess.com", "dailymotion"} <= app.AUTO
 
 app.FETCHERS["youtube"] = lambda creds: {"followers": 1600}
 app.load_shared = lambda: {

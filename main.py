@@ -1,3 +1,4 @@
+import json
 import re
 from datetime import date, datetime, timedelta
 from urllib.parse import quote
@@ -28,7 +29,9 @@ OTHERS = (
     "EA Sports,Ubisoft,Riot Games,Mobile Legends,Free Fire,Flickr,DeviantArt,Behance,"
     "Dribbble,Medium,Substack,SoundCloud,Spotify,Apple Music,Etsy,eBay,Amazon,Shopify,"
     "Upwork,Fiverr,GitHub,GitLab,Stack Overflow,Quora,Clubhouse,Mastodon,Bluesky,Tumblr,"
-    "VK,Weibo,Douyin,Likee,Bigo Live,Periscope,Patreon"
+    "VK,Weibo,Douyin,Likee,Bigo Live,Periscope,Patreon,Chess.com,Lichess,Codeforces,"
+    "Truth Social,Kakao Talk,Zalo,Naver,Kuaishou,Xiaohongshu,Lemon8,BeReal,Nextdoor,Hive,"
+    "Lemmy,Goodreads,Letterboxd,Dev.to,Hashnode,Ko-fi,Product Hunt"
 ).split(",")
 
 COLORS = ["#0A6CFF", "#8B2CF5", "#10A86C", "#E58A00", "#D63A5A", "#0E8FA8"]
@@ -51,6 +54,12 @@ HELP = {
 }
 FIELDS.update({
     "tiktok": [("user", "اسم المستخدم مثل @name")],
+    "reddit": [("user", "اسم المستخدم دون u/")],
+    "dailymotion": [("user", "اسم المستخدم")],
+    "gitlab": [("user", "اسم المستخدم")],
+    "chess.com": [("user", "اسم المستخدم")],
+    "lichess": [("user", "اسم المستخدم")],
+    "codeforces": [("user", "اسم المستخدم (handle)")],
     "threads": [("user", "اسم المستخدم مثل @name")],
     "pinterest": [("user", "اسم المستخدم")],
     "github": [("user", "اسم المستخدم")],
@@ -225,6 +234,66 @@ def fetch_mastodon(c):
     return {"followers": int(account["followers_count"])}
 
 
+def get_json_ua(url):
+    """JSON من موقع يرفض الطلبات دون متصفح."""
+    try:
+        return json.loads(get_page(url))
+    except json.JSONDecodeError:
+        raise ValueError(BLOCKED)
+
+
+def pick(data, **paths):
+    """يقتطع الأرقام الموجودة فقط، ويشترط وجود المتابعين."""
+    out = {}
+    for name, path in paths.items():
+        value = data
+        for step in path.split("."):
+            value = value.get(step) if isinstance(value, dict) else None
+        if value is not None:
+            out[name] = int(value)
+    if "followers" not in out:
+        raise ValueError(BLOCKED)
+    return out
+
+
+def user_name(c):
+    return last_part(c["user"]).lstrip("@")
+
+
+def fetch_reddit(c):
+    data = get_json_ua(f"https://www.reddit.com/user/{user_name(c)}/about.json")
+    return pick(data.get("data", {}), followers="subreddit.subscribers")
+
+
+def fetch_dailymotion(c):
+    data = get_json(f"https://api.dailymotion.com/user/{user_name(c)}",
+                    {"fields": "followers_total,videos_total,views_total"})
+    return pick(data, followers="followers_total", posts="videos_total", views="views_total")
+
+
+def fetch_gitlab(c):
+    found = get_json("https://gitlab.com/api/v4/users", {"username": user_name(c)})
+    if not found:
+        raise ValueError("لم يتم العثور على الحساب")
+    return pick(get_json(f"https://gitlab.com/api/v4/users/{found[0]['id']}", {}),
+                followers="followers")
+
+
+def fetch_chess(c):
+    return pick(get_json_ua(f"https://api.chess.com/pub/player/{user_name(c).lower()}"),
+                followers="followers")
+
+
+def fetch_lichess(c):
+    return pick(get_json(f"https://lichess.org/api/user/{user_name(c)}", {}),
+                followers="nbFollowers", posts="count.all")
+
+
+def fetch_codeforces(c):
+    data = get_json("https://codeforces.com/api/user.info", {"handles": user_name(c)})
+    return pick(data["result"][0], followers="friendOfCount")
+
+
 def fetch_og(url, label):
     """يقرأ العدد من وصف الصفحة العامة، مثل: 1.2K Followers."""
     html = get_page(url)
@@ -242,7 +311,9 @@ def fetch_instagram_public(c):
     return fetch_og(f"https://www.instagram.com/{last_part(c['user']).lstrip('@')}/", "Followers")
 
 
-FETCHERS = {"threads": fetch_threads, "tiktok": fetch_tiktok, "pinterest": fetch_pinterest,
+FETCHERS = {"reddit": fetch_reddit, "dailymotion": fetch_dailymotion, "gitlab": fetch_gitlab,
+            "chess.com": fetch_chess, "lichess": fetch_lichess, "codeforces": fetch_codeforces,
+            "threads": fetch_threads, "tiktok": fetch_tiktok, "pinterest": fetch_pinterest,
             "youtube": fetch_youtube, "telegram": fetch_telegram,
             "facebook": fetch_facebook, "instagram": fetch_instagram,
             "github": fetch_github, "bluesky": fetch_bluesky, "mastodon": fetch_mastodon}
@@ -330,14 +401,16 @@ def report_text(accounts, stats, history):
 
 CATEGORIES = {
     "تواصل": "instagram tiktok facebook x threads telegram snapchat linkedin reddit whatsapp "
-             "discord wechat line viber signal mastodon bluesky tumblr vk weibo clubhouse quora",
+             "discord wechat line viber signal mastodon bluesky tumblr vk weibo clubhouse quora "
+             "truth_social kakao_talk zalo naver kuaishou xiaohongshu lemon8 bereal "
+             "nextdoor hive lemmy",
     "فيديو": "youtube twitch vimeo dailymotion kick rumble douyin likee bigo_live periscope",
     "ألعاب": "steam epic_games playstation xbox nintendo roblox fortnite minecraft pubg "
              "call_of_duty valorant league_of_legends genshin_impact ea_sports ubisoft "
-             "riot_games mobile_legends free_fire",
+             "riot_games mobile_legends free_fire chess.com lichess",
     "محتوى": "pinterest flickr deviantart behance dribbble medium substack soundcloud spotify "
-             "apple_music patreon",
-    "تجارة وأعمال": "etsy ebay amazon shopify upwork fiverr github gitlab stack_overflow",
+             "apple_music patreon goodreads letterboxd dev.to hashnode ko-fi",
+    "تجارة وأعمال": "product_hunt codeforces etsy ebay amazon shopify upwork fiverr github gitlab stack_overflow",
 }
 CATEGORIES = {title: [k.replace("_", " ") for k in keys.split()]
               for title, keys in CATEGORIES.items()}
