@@ -360,14 +360,14 @@ LINKS = {
 
 def account_link(key, creds, data):
     handle = data.get("handle") or creds.get("channel") or creds.get("chat") or creds.get("user")
-    if key not in LINKS or not handle:
+    if base(key) not in LINKS or not handle:
         return None
     handle = last_part(handle)
-    if key == "telegram":
+    if base(key) == "telegram":
         handle = handle.lstrip("@")
-    if key == "youtube" and handle.startswith("UC"):
+    if base(key) == "youtube" and handle.startswith("UC"):
         handle = "channel/" + handle
-    return LINKS[key].format(handle)
+    return LINKS[base(key)].format(handle)
 
 
 def find_update(current):
@@ -388,13 +388,13 @@ def daily_change(history, key):
 def report_text(accounts, stats, history):
     lines = [f"تقرير المنصات {date.today()}"]
     since = str(date.today() - timedelta(days=7))
-    for key in accounts:
+    for key in order_keys(accounts):
         value = stats.get(key, {}).get("followers")
         if value is None:
             continue
         week = sorted(d for d in history if d >= since and key in history[d])
         change = f" ({value - history[week[0]][key]:+d} هذا الأسبوع)" if len(week) > 1 else ""
-        lines.append(f"{ALL[key][0]}: {value:,}{change}")
+        lines.append(f"{account_name(key, accounts[key])}: {value:,}{change}")
     lines.append(f"الإجمالي: {total(stats, 'followers') or 0:,}")
     return "\n".join(lines)
 
@@ -414,6 +414,52 @@ CATEGORIES = {
 }
 CATEGORIES = {title: [k.replace("_", " ") for k in keys.split()]
               for title, keys in CATEGORIES.items()}
+
+
+def base(key):
+    """«youtube#2» هو الحساب الثاني على منصة youtube."""
+    return key.split("#")[0]
+
+
+def number_of(key):
+    return int(key.split("#")[1]) if "#" in key else 1
+
+
+def plat(key):
+    return ALL[base(key)]
+
+
+def order_keys(accounts):
+    names = list(ALL)
+    return sorted(accounts, key=lambda k: (names.index(base(k)), number_of(k)))
+
+
+def next_key(accounts, platform):
+    if platform not in accounts:
+        return platform
+    n = 2
+    while f"{platform}#{n}" in accounts:
+        n += 1
+    return f"{platform}#{n}"
+
+
+def account_name(key, creds, arabic=False):
+    name = plat(key)[1 if arabic else 0]
+    label = (creds or {}).get("label")
+    if label:
+        return f"{name} · {label}"
+    return f"{name} {number_of(key)}" if "#" in key else name
+
+
+def shade(color, key):
+    """يفتّح لون المنصة قليلاً لكل حساب إضافي حتى تتميز الخطوط."""
+    mix = min(0.25 * (number_of(key) - 1), 0.6)
+    channels = [int(color[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{int(c + (255 - c) * mix):02X}" for c in channels)
+
+
+def line_color(key):
+    return shade(CYAN if base(key) in ("x", "tiktok", "threads") else plat(key)[3], key)
 
 
 def short(n):
@@ -454,7 +500,7 @@ def main(page: ft.Page):
     history = page.client_storage.get("history") or {}
     goals = page.client_storage.get("goals") or {}
     errors = {}
-    for stale in [k for k, v in accounts.items() if not v.get("shared") and k not in FETCHERS]:
+    for stale in [k for k, v in accounts.items() if not v.get("shared") and base(k) not in FETCHERS]:
         accounts.pop(stale)  # حسابات يدوية من إصدارات سابقة
         stats.pop(stale, None)
     hidden = page.client_storage.get("hidden") or []
@@ -475,7 +521,7 @@ def main(page: ft.Page):
                             border=ft.border.all(1, LINE), **extra)
 
     def badge(key, size=46):
-        color, letters = ALL[key][3], ALL[key][4]
+        color, letters = plat(key)[3], plat(key)[4]
         return ft.Container(
             ft.Text(letters, weight=ft.FontWeight.BOLD, color="#FFFFFF", size=size * 0.34),
             width=size, height=size, border_radius=size * 0.3, bgcolor=color,
@@ -513,7 +559,7 @@ def main(page: ft.Page):
                     if creds.get("shared"):
                         continue
                     try:
-                        stats[key] = FETCHERS[key](creds)
+                        stats[key] = FETCHERS[base(key)](creds)
                         errors.pop(key, None)
                     except ValueError as error:
                         errors[key] = str(error)
@@ -537,19 +583,20 @@ def main(page: ft.Page):
         page.run_thread(work)
 
     def connect(key):
-        if key not in FIELDS:
+        if base(key) not in FIELDS:
             return
         saved = accounts.get(key, {})
         inputs = {
             name: ft.TextField(label=label, value=saved.get(name, ""),
                                password=name in ("key", "token"),
                                can_reveal_password=name in ("key", "token"))
-            for name, label in FIELDS[key]
+            for name, label in FIELDS[base(key)]
         }
+        inputs["label"] = ft.TextField(label="تسمية الحساب (اختيارية)", value=saved.get("label", ""))
 
         def save(e):
             creds = {name: (field.value or "").strip() for name, field in inputs.items()}
-            if not all(v for n, v in creds.items() if (key, n) != ("youtube", "key")):
+            if not all(v for n, v in creds.items() if n != "label" and (base(key), n) != ("youtube", "key")):
                 notify("أكمل كل الحقول")
                 return
             accounts[key] = creds
@@ -569,15 +616,15 @@ def main(page: ft.Page):
             render()
 
         actions = [ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),
-                   ft.ElevatedButton("حفظ وربط" if key in AUTO else "حفظ", bgcolor=BLUE, color="#FFFFFF", on_click=save)]
+                   ft.ElevatedButton("حفظ وربط", bgcolor=BLUE, color="#FFFFFF", on_click=save)]
         if key in accounts:
             actions.insert(0, ft.TextButton("فصل الحساب", on_click=unlink))
         dialog = ft.AlertDialog(
             bgcolor=CARD,
-            title=ft.Text(f"{'ربط' if key in AUTO else 'إضافة'} {ALL[key][1]}", rtl=True),
+            title=ft.Text(f"ربط {account_name(key, saved, True)}", rtl=True),
             content=ft.Column(list(inputs.values()) + ([ft.TextButton(
                 "فتح صفحة استخراج المفتاح", icon=ft.Icons.OPEN_IN_NEW,
-                on_click=lambda e: page.launch_url(HELP[key]))] if key in HELP else []),
+                on_click=lambda e: page.launch_url(HELP[base(key)]))] if base(key) in HELP else []),
                 tight=True, rtl=True),
             actions=actions)
         page.open(dialog)
@@ -622,7 +669,8 @@ def main(page: ft.Page):
 
     def metric_card(metric, label, icon, colors):
         change = growth(history, date.today()) if metric == "followers" else None
-        sources = [ALL[k][1] for k in accounts if metric in stats.get(k, {})]
+        sources = list(dict.fromkeys(plat(k)[1] for k in order_keys(accounts)
+                                      if metric in stats.get(k, {})))
         if change is not None:
             note = f"{change:+.1f}% خلال 30 يوم"
         elif metric == "followers":
@@ -657,8 +705,8 @@ def main(page: ft.Page):
             ft.Column([
                 ft.Text(f"{value:,}", size=11),
                 ft.Container(width=24, height=max(8, 110 * value / top), border_radius=8,
-                             bgcolor=CYAN if k in ("x", "tiktok", "threads") else ALL[k][3]),
-                ft.Text(ALL[k][0], size=10, color=MUTED),
+                             bgcolor=line_color(k)),
+                ft.Text(account_name(k, accounts.get(k)), size=10, color=MUTED),
             ], horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                 alignment=ft.MainAxisAlignment.END, height=160)
             for value, k in values
@@ -684,16 +732,17 @@ def main(page: ft.Page):
                 height=90, alignment=ft.alignment.center)
         start = date.fromisoformat(days[0])
         series, legend = [], []
-        for key in keys or accounts:
+        for key in keys or order_keys(accounts):
             points = [ft.LineChartDataPoint((date.fromisoformat(d) - start).days, history[d][key])
                       for d in days if key in history[d]]
             if points:
-                color = CYAN if key in ("x", "tiktok", "threads") else ALL[key][3]
+                color = line_color(key)
                 series.append(ft.LineChartData(data_points=points, color=color,
                                                stroke_width=3, curved=True, point=True))
                 legend.append(ft.Row([ft.Container(width=10, height=10, bgcolor=color,
                                                    border_radius=5),
-                                      ft.Text(ALL[key][0], size=11)], tight=True, spacing=4))
+                                      ft.Text(account_name(key, accounts.get(key)), size=11)],
+                                     tight=True, spacing=4))
         axis = ft.ChartAxis(labels_size=26, labels=[
             ft.ChartAxisLabel(value=(date.fromisoformat(d) - start).days,
                               label=ft.Text(d[5:], size=10, color=MUTED))
@@ -705,7 +754,7 @@ def main(page: ft.Page):
         ])
 
     def home():
-        linked = [k for k in ALL if k in accounts]
+        linked = order_keys(accounts)
         if not linked:
             status = "اربط حسابك الأول من الفهرس"
         elif state["busy"]:
@@ -735,7 +784,7 @@ def main(page: ft.Page):
             ft.Row(circles, scroll=ft.ScrollMode.AUTO),
             *pairs([cards["views"], cards["followers"], cards["likes"], cards["comments"]]),
         ]
-        stale = [ALL[k][1] for k in linked if k in errors]
+        stale = [account_name(k, accounts.get(k), True) for k in linked if k in errors]
         if stale:
             items.append(box(ft.Row([
                 ft.Icon(ft.Icons.INFO, color="#FFB020", size=18),
@@ -759,11 +808,10 @@ def main(page: ft.Page):
 
     def reports():
         items = [title("التقارير", ft.Icons.BAR_CHART)]
-        for key in ALL:
-            if key not in accounts:
-                continue
+        for key in order_keys(accounts):
             data = stats.get(key, {})
-            lines = [ft.Row([badge(key, 36), ft.Text(ALL[key][1], size=16)])]
+            lines = [ft.Row([badge(key, 36),
+                             ft.Text(account_name(key, accounts[key], True), size=16)])]
             lines += [ft.Text(f"{label}: {data[m]:,}") for m, label, *_ in METRICS if m in data]
             if key in errors:
                 lines.append(ft.Text(errors[key], color="#FF6B7A"))
@@ -793,7 +841,8 @@ def main(page: ft.Page):
         change = daily_change(history, key)
         items = [
             ft.Row([ft.IconButton(ft.Icons.ARROW_BACK, on_click=lambda e: go(state["tab"])),
-                    badge(key), ft.Text(ALL[key][1], size=22, weight=ft.FontWeight.BOLD)]),
+                    badge(key), ft.Text(account_name(key, accounts.get(key), True), size=22,
+                                       weight=ft.FontWeight.BOLD)]),
             box(ft.Column([ft.Text(f"{label}: {data[m]:,}")
                            for m, label, *_ in METRICS if m in data]
                           + [ft.Text("التغير منذ آخر يوم مسجل: "
@@ -857,7 +906,8 @@ def main(page: ft.Page):
     def platform_card(key):
         name, arabic = ALL[key][0], ALL[key][1]
         about = ALL[key][2] or next((head for head, keys in CATEGORIES.items() if key in keys), "")
-        linked = key in accounts
+        mine = [k for k in order_keys(accounts) if base(k) == key]
+        linked = bool(mine)
         head = ft.Row([
             badge(key, 38),
             ft.Column([
@@ -868,15 +918,20 @@ def main(page: ft.Page):
         ], spacing=8)
         if key in POPULAR:
             head.controls.append(ft.Icon(ft.Icons.STAR, color="#FFC531", size=16))
+        more = [ft.TextButton("+ حساب آخر", data="more",
+                              on_click=lambda e: connect(next_key(accounts, key)))
+                ] if linked and key in AUTO else []
         return box(ft.Column([
             head,
             ft.Text(about, size=11, color=MUTED, max_lines=1),
             ft.ElevatedButton(
-                "مربوط · التفاصيل" if linked else ("ربط الحساب" if key in AUTO else "قريباً"),
+                (f"مربوط · {len(mine)} حسابات" if len(mine) > 1 else "مربوط · التفاصيل")
+                if linked else ("ربط الحساب" if key in AUTO else "قريباً"),
                 icon=ft.Icons.CHECK if linked else ft.Icons.LINK, data="card",
                 color="#FFFFFF", bgcolor="#14503F" if linked else (BLUE if key in AUTO else LINE),
                 width=200, disabled=not (linked or key in AUTO),
-                on_click=lambda e: show(key) if linked else connect(key)),
+                on_click=lambda e: show(mine[0]) if linked else connect(key)),
+            *more,
         ], horizontal_alignment=ft.CrossAxisAlignment.CENTER))
 
     def index():
@@ -886,7 +941,8 @@ def main(page: ft.Page):
             q = state["query"]
             keys = [k for k in (POPULAR if state["popular"] else ALL)
                     if (q in ALL[k][0].lower() or q in ALL[k][1])
-                    and (state["filter"] == "all" or (k in accounts) == (state["filter"] == "linked"))]
+                    and (state["filter"] == "all"
+                         or any(base(a) == k for a in accounts) == (state["filter"] == "linked"))]
             cards.controls = pairs([platform_card(k) for k in keys]) or [
                 ft.Text("لا توجد نتائج", color=MUTED)]
 

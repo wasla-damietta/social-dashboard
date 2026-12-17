@@ -8,10 +8,17 @@ import main as app
 
 today = date.today()
 store = {
-    "accounts": {"youtube": {"key": "k", "channel": "@c"}},
-    "stats": {"youtube": {"followers": 1500, "views": 2_000_000, "likes": 5, "comments": 1}},
+    "accounts": {"youtube": {"key": "k", "channel": "@c"},
+                 "youtube#2": {"key": "k", "channel": "@d", "label": "الأطفال"}},
+    "stats": {"youtube#2": {"followers": 20, "views": 5}, "youtube": {"followers": 1500, "views": 2_000_000, "likes": 5, "comments": 1}},
     "history": {str(today - timedelta(days=1)): {"youtube": 1000}, str(today): {"youtube": 1500}},
 }
+assert app.next_key({"a": 1}, "a") == "a#2" and app.next_key({}, "a") == "a"
+assert app.next_key({"a": 1, "a#2": 1}, "a") == "a#3" and app.base("a#3") == "a"
+assert app.order_keys({"youtube#2": 1, "tiktok": 1, "youtube": 1}) == ["youtube", "youtube#2", "tiktok"]
+assert app.account_name("youtube#2", {"label": "الأطفال"}) == "YouTube · الأطفال"
+assert app.account_name("youtube#3", {}) == "YouTube 3"
+assert app.shade("#000000", "youtube#2") == "#3F3F3F" and app.shade("#102030", "youtube") == "#102030"
 assert app.short(1500) == "1.5K" and app.short(None) == "—"
 assert app.growth(store["history"], today) == 50
 
