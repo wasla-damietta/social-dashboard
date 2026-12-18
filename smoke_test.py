@@ -84,6 +84,22 @@ for control in everything():
     control.before_update()
     if isinstance(control, ft.ElevatedButton):
         control.on_click(None)
+assert app.parse_amount("12,5") == 12.5 and app.parse_amount("0") is None
+assert app.parse_amount("abc") is None and app.parse_amount(None) is None
+_acc = {"a": {}, "b": {}}
+_hist = {str(today): {"a": 110, "b": 50}, str(today - timedelta(days=2)): {"a": 100, "b": 50}}
+_lines = app.weekly_summary({"youtube": {}, "tiktok": {}}, {}, {
+    str(today): {"youtube": 110, "tiktok": 50},
+    str(today - timedelta(days=2)): {"youtube": 100, "tiktok": 50}})
+assert len(_lines) == 4 and "+10" in _lines[0] and "بلا تغير" in _lines[2], _lines
+assert app.links_text({"telegram": {"chat": "@abc"}}, {}) == "Telegram: https://t.me/abc"
+nav.selected_index = 1
+nav.on_change(MagicMock(control=nav))
+next(c for c in everything() if c.data == "income").on_click(None)
+for control in everything():
+    control.before_update()
+    if isinstance(control, ft.ElevatedButton):
+        control.on_click(None)
 assert app.number("1.2K subscribers") == 1200
 assert set(sum(app.CATEGORIES.values(), [])) == set(app.ALL)
 app.get_page = lambda url: '"subscriberCountText":"44 subscribers","viewCountText":"34,733 views"'

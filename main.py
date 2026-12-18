@@ -462,6 +462,48 @@ def line_color(key):
     return shade(CYAN if base(key) in ("x", "tiktok", "threads") else plat(key)[3], key)
 
 
+def weekly_summary(accounts, stats, history):
+    """ملخص أسبوعي بقواعد ثابتة: من نما ومن توقف."""
+    since = str(date.today() - timedelta(days=7))
+    changes = []
+    for key in order_keys(accounts):
+        days = sorted(d for d in history if d >= since and key in history[d])
+        if len(days) > 1:
+            changes.append((history[days[-1]][key] - history[days[0]][key], key))
+    if not changes:
+        return []
+
+    def name(key):
+        return account_name(key, accounts.get(key), True)
+
+    best, worst = max(changes), min(changes)
+    lines = [f"أفضل نمو هذا الأسبوع: {name(best[1])} ({best[0]:+,})"]
+    if worst[1] != best[1]:
+        lines.append(f"الأقل نمواً: {name(worst[1])} ({worst[0]:+,})")
+    flat = [name(k) for change, k in changes if change == 0]
+    if flat:
+        lines.append("بلا تغير: " + "، ".join(flat))
+    lines.append(f"إجمالي التغير: {sum(c for c, _ in changes):+,}")
+    return lines
+
+
+def links_text(accounts, stats):
+    lines = []
+    for key in order_keys(accounts):
+        link = account_link(key, accounts[key], stats.get(key, {}))
+        if link:
+            lines.append(f"{account_name(key, accounts[key])}: {link}")
+    return "\n".join(lines)
+
+
+def parse_amount(text):
+    try:
+        value = float((text or "").strip().replace(",", ".").replace("،", "."))
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
 def short(n):
     if n is None:
         return "—"
@@ -499,12 +541,13 @@ def main(page: ft.Page):
     stats = page.client_storage.get("stats") or {}
     history = page.client_storage.get("history") or {}
     goals = page.client_storage.get("goals") or {}
+    income = page.client_storage.get("income") or []
     errors = {}
     for stale in [k for k, v in accounts.items() if not v.get("shared") and base(k) not in FETCHERS]:
         accounts.pop(stale)  # حسابات يدوية من إصدارات سابقة
         stats.pop(stale, None)
     hidden = page.client_storage.get("hidden") or []
-    state = {"tab": 0, "popular": True, "query": "", "busy": False, "filter": "all", "detail": None,
+    state = {"tab": 0, "popular": True, "query": "", "busy": False, "filter": "all", "detail": None, "view": None,
              "updated": page.client_storage.get("updated")}
     mode = page.client_storage.get("mode") or ("shared" if accounts else None)
     state["mode"] = mode
@@ -807,7 +850,15 @@ def main(page: ft.Page):
         return items
 
     def reports():
-        items = [title("التقارير", ft.Icons.BAR_CHART)]
+        items = [ft.Row([
+            title("التقارير", ft.Icons.BAR_CHART),
+            ft.ElevatedButton("الدخل", icon=ft.Icons.PAYMENTS, data="income",
+                              on_click=lambda e: open_income())],
+            alignment=ft.MainAxisAlignment.SPACE_BETWEEN)]
+        summary_lines = weekly_summary(accounts, stats, history)
+        if summary_lines:
+            items.append(box(ft.Column([title("ملخص الأسبوع", ft.Icons.INSIGHTS)]
+                                       + [ft.Text(line) for line in summary_lines])))
         for key in order_keys(accounts):
             data = stats.get(key, {})
             lines = [ft.Row([badge(key, 36),
@@ -830,6 +881,14 @@ def main(page: ft.Page):
                 ft.ElevatedButton("واتساب", icon=ft.Icons.SHARE, on_click=lambda e:
                                   page.launch_url("https://wa.me/?text=" + quote(text))),
             ]))
+            links = links_text(accounts, stats)
+            if links:
+                def copy_links(e):
+                    page.set_clipboard(links)
+                    notify("تم نسخ روابط حساباتك")
+
+                items.append(ft.ElevatedButton("نسخ روابط حساباتي", icon=ft.Icons.LINK,
+                                               on_click=copy_links))
             items.append(ft.Text("إعجابات وتعليقات يوتيوب لآخر 50 فيديو، "
                                  "وانستجرام لآخر 50 منشور", size=11, color=MUTED))
         return items
@@ -878,6 +937,59 @@ def main(page: ft.Page):
                                            on_click=lambda e: page.launch_url(link)))
         items.append(ft.TextButton("تعديل الربط", on_click=lambda e: connect(key)))
         return items
+
+    def open_income():
+        state["view"] = "income"
+        render()
+
+    def income_view():
+        month = f"{date.today():%Y-%m}"
+        this_month = [x for x in income if x["date"].startswith(month)]
+        by_source = {}
+        for item in this_month:
+            by_source[item["source"]] = by_source.get(item["source"], 0) + item["amount"]
+        amount = ft.TextField(label="المبلغ", keyboard_type=ft.KeyboardType.NUMBER, expand=1)
+        source = ft.TextField(label="المصدر (يوتيوب، راعٍ...)", expand=2)
+
+        def add(e):
+            value = parse_amount(amount.value)
+            if value is None:
+                notify("اكتب مبلغاً أكبر من صفر")
+                return
+            income.append({"date": str(date.today()), "amount": value,
+                           "source": (source.value or "").strip() or "أخرى"})
+            page.client_storage.set("income", income)
+            render()
+
+        def remove(item):
+            income.remove(item)
+            page.client_storage.set("income", income)
+            render()
+
+        def back(e):
+            state["view"] = None
+            render()
+
+        rows = [
+            ft.Row([ft.Text(f"{x['date']} · {x['source']}", expand=True),
+                    ft.Text(f"{x['amount']:,.2f}", weight=ft.FontWeight.BOLD),
+                    ft.IconButton(ft.Icons.DELETE_OUTLINE, icon_size=18,
+                                  on_click=lambda e, x=x: remove(x))])
+            for x in reversed(income[-20:])
+        ]
+        return [
+            ft.Row([ft.IconButton(ft.Icons.ARROW_BACK, on_click=back),
+                    title("متتبع الدخل", ft.Icons.PAYMENTS)]),
+            box(ft.Column([
+                ft.Text(f"إجمالي هذا الشهر: {sum(by_source.values()):,.2f}", size=20,
+                        weight=ft.FontWeight.BOLD, color=GREEN)]
+                + [ft.Text(f"{name}: {value:,.2f}") for name, value in
+                   sorted(by_source.items(), key=lambda p: -p[1])])),
+            box(ft.Column([ft.Row([amount, source]),
+                           ft.ElevatedButton("إضافة", icon=ft.Icons.ADD, bgcolor=BLUE,
+                                             color="#FFFFFF", on_click=add)])),
+            *(rows or [ft.Text("لا توجد إدخالات بعد. أرقامك تبقى على هاتفك فقط.", color=MUTED)]),
+        ]
 
     def check_update(manual):
         def work():
@@ -981,6 +1093,8 @@ def main(page: ft.Page):
                 page.client_storage.remove(name)
             goals.clear()
             page.client_storage.remove("goals")
+            income.clear()
+            page.client_storage.remove("income")
             errors.clear()
             hidden.clear()
             page.client_storage.remove("hidden")
@@ -1013,7 +1127,10 @@ def main(page: ft.Page):
         if state["mode"] is None:
             body.controls = welcome()
         else:
-            body.controls = detail() if state["detail"] else views[state["tab"]]()
+            if state["view"] == "income":
+                body.controls = income_view()
+            else:
+                body.controls = detail() if state["detail"] else views[state["tab"]]()
         if state["busy"]:
             body.controls.insert(0, ft.ProgressBar(color=CYAN))
         page.update()
@@ -1021,6 +1138,7 @@ def main(page: ft.Page):
     def go(tab):
         state["tab"] = tab
         state["detail"] = None
+        state["view"] = None
         nav.selected_index = tab
         render()
 
