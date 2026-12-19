@@ -31,7 +31,7 @@ OTHERS = (
     "Upwork,Fiverr,GitHub,GitLab,Stack Overflow,Quora,Clubhouse,Mastodon,Bluesky,Tumblr,"
     "VK,Weibo,Douyin,Likee,Bigo Live,Periscope,Patreon,Chess.com,Lichess,Codeforces,"
     "Truth Social,Kakao Talk,Zalo,Naver,Kuaishou,Xiaohongshu,Lemon8,BeReal,Nextdoor,Hive,"
-    "Lemmy,Goodreads,Letterboxd,Dev.to,Hashnode,Ko-fi,Product Hunt"
+    "Lemmy,Goodreads,Letterboxd,Dev.to,Hashnode,Ko-fi,Product Hunt,WordPress,Blogger,WhatsApp Business"
 ).split(",")
 
 COLORS = ["#0A6CFF", "#8B2CF5", "#10A86C", "#E58A00", "#D63A5A", "#0E8FA8"]
@@ -403,13 +403,13 @@ CATEGORIES = {
     "تواصل": "instagram tiktok facebook x threads telegram snapchat linkedin reddit whatsapp "
              "discord wechat line viber signal mastodon bluesky tumblr vk weibo clubhouse quora "
              "truth_social kakao_talk zalo naver kuaishou xiaohongshu lemon8 bereal "
-             "nextdoor hive lemmy",
+             "nextdoor hive lemmy whatsapp_business",
     "فيديو": "youtube twitch vimeo dailymotion kick rumble douyin likee bigo_live periscope",
     "ألعاب": "steam epic_games playstation xbox nintendo roblox fortnite minecraft pubg "
              "call_of_duty valorant league_of_legends genshin_impact ea_sports ubisoft "
              "riot_games mobile_legends free_fire chess.com lichess",
     "محتوى": "pinterest flickr deviantart behance dribbble medium substack soundcloud spotify "
-             "apple_music patreon goodreads letterboxd dev.to hashnode ko-fi",
+             "apple_music patreon goodreads letterboxd dev.to hashnode ko-fi wordpress blogger",
     "تجارة وأعمال": "product_hunt codeforces etsy ebay amazon shopify upwork fiverr github gitlab stack_overflow",
 }
 CATEGORIES = {title: [k.replace("_", " ") for k in keys.split()]
@@ -504,6 +504,25 @@ def parse_amount(text):
     return value if value > 0 else None
 
 
+POST_STATUS = ("فكرة", "مجدول", "منشور")
+
+
+def valid_date(text):
+    """'' إن كان فارغاً، والتاريخ بصيغة YYYY-MM-DD، أو None إن كان خاطئاً."""
+    text = (text or "").strip()
+    if not text:
+        return ""
+    try:
+        return date.fromisoformat(text).isoformat()
+    except ValueError:
+        return None
+
+
+def sort_posts(posts):
+    order = {"مجدول": 0, "فكرة": 1, "منشور": 2}
+    return sorted(posts, key=lambda p: (order.get(p["status"], 1), p["date"] or "9999", -p["id"]))
+
+
 def short(n):
     if n is None:
         return "—"
@@ -542,12 +561,13 @@ def main(page: ft.Page):
     history = page.client_storage.get("history") or {}
     goals = page.client_storage.get("goals") or {}
     income = page.client_storage.get("income") or []
+    posts = page.client_storage.get("posts") or []
     errors = {}
     for stale in [k for k, v in accounts.items() if not v.get("shared") and base(k) not in FETCHERS]:
         accounts.pop(stale)  # حسابات يدوية من إصدارات سابقة
         stats.pop(stale, None)
     hidden = page.client_storage.get("hidden") or []
-    state = {"tab": 0, "popular": True, "query": "", "busy": False, "filter": "all", "detail": None, "view": None,
+    state = {"tab": 0, "popular": True, "query": "", "busy": False, "filter": "all", "detail": None, "view": None, "post_filter": "الكل",
              "updated": page.client_storage.get("updated")}
     mode = page.client_storage.get("mode") or ("shared" if accounts else None)
     state["mode"] = mode
@@ -991,6 +1011,117 @@ def main(page: ft.Page):
             *(rows or [ft.Text("لا توجد إدخالات بعد. أرقامك تبقى على هاتفك فقط.", color=MUTED)]),
         ]
 
+    def save_posts():
+        page.client_storage.set("posts", posts)
+        render()
+
+    def edit_post(post):
+        bases = list(dict.fromkeys(base(k) for k in order_keys(accounts)))
+        if post and post["platform"] and post["platform"] not in bases:
+            bases.append(post["platform"])
+        title_field = ft.TextField(label="العنوان", value=post["title"] if post else "")
+        text_field = ft.TextField(label="النص أو فكرة الفيديو", multiline=True, min_lines=3,
+                                  max_lines=6, value=post["text"] if post else "")
+        platform = ft.Dropdown(
+            label="المنصة", value=post["platform"] if post else "",
+            options=[ft.dropdown.Option(key="", text="بدون منصة")]
+            + [ft.dropdown.Option(key=b, text=ALL[b][1]) for b in bases])
+        when = ft.TextField(label="موعد النشر YYYY-MM-DD (اختياري)",
+                            value=post["date"] if post else "")
+        status = ft.Dropdown(label="الحالة", value=post["status"] if post else "فكرة",
+                             options=[ft.dropdown.Option(s) for s in POST_STATUS])
+
+        def save(e):
+            planned = valid_date(when.value)
+            if not (title_field.value or "").strip():
+                notify("اكتب العنوان")
+                return
+            if planned is None:
+                notify("التاريخ بصيغة 2026-12-31")
+                return
+            fields = {"title": title_field.value.strip(), "text": (text_field.value or "").strip(),
+                      "platform": platform.value or "", "date": planned,
+                      "status": status.value or "فكرة"}
+            if post:
+                post.update(fields)
+            else:
+                posts.append({"id": max((p["id"] for p in posts), default=0) + 1, **fields})
+            page.close(dialog)
+            save_posts()
+
+        dialog = ft.AlertDialog(
+            bgcolor=CARD, title=ft.Text("تعديل المنشور" if post else "منشور جديد", rtl=True),
+            content=ft.Column([title_field, text_field, platform, when, status],
+                              tight=True, scroll=ft.ScrollMode.AUTO, rtl=True),
+            actions=[ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),
+                     ft.ElevatedButton("حفظ", bgcolor=BLUE, color="#FFFFFF", on_click=save)])
+        page.open(dialog)
+
+    def delete_post(post):
+        def confirm(e):
+            posts.remove(post)
+            page.close(dialog)
+            save_posts()
+
+        dialog = ft.AlertDialog(
+            bgcolor=CARD, title=ft.Text("حذف المنشور؟", rtl=True),
+            content=ft.Text(post["title"], rtl=True),
+            actions=[ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),
+                     ft.ElevatedButton("حذف", bgcolor="#B3261E", color="#FFFFFF",
+                                       on_click=confirm)])
+        page.open(dialog)
+
+    def publish_post(post):
+        post["status"] = "منشور"
+        save_posts()
+
+    def copy_post(post):
+        page.set_clipboard(f"{post['title']}\n\n{post['text']}".strip())
+        notify("تم نسخ النص")
+
+    def content_tab():
+        today = str(date.today())
+        week_end = str(date.today() + timedelta(days=7))
+        coming = [p for p in posts if p["status"] == "مجدول" and today <= p["date"] <= week_end]
+        late = [p for p in posts if p["status"] == "مجدول" and p["date"] and p["date"] < today]
+        items = [
+            title("مركز المحتوى", ft.Icons.EDIT_NOTE),
+            ft.ElevatedButton("منشور جديد", icon=ft.Icons.ADD, bgcolor=BLUE, color="#FFFFFF",
+                              on_click=lambda e: edit_post(None)),
+            ft.Row([
+                ft.ElevatedButton(
+                    name, color="#FFFFFF", bgcolor=PURPLE if state["post_filter"] == name else CARD,
+                    on_click=lambda e, name=name: (state.update(post_filter=name), render()))
+                for name in ("الكل", *POST_STATUS)], scroll=ft.ScrollMode.AUTO),
+        ]
+        if posts:
+            note = f"مجدول خلال 7 أيام: {len(coming)}"
+            if late:
+                note += f" · متأخر: {len(late)}"
+            items.append(ft.Text(note, size=12, color="#FFB020" if late else MUTED))
+        shown = [p for p in sort_posts(posts)
+                 if state["post_filter"] in ("الكل", p["status"])]
+        for post in shown:
+            overdue = post["status"] == "مجدول" and post["date"] and post["date"] < today
+            meta = " · ".join(x for x in (
+                post["status"], ALL[post["platform"]][1] if post["platform"] else "",
+                post["date"]) if x)
+            items.append(box(ft.Column([
+                ft.Text(post["title"], size=16, weight=ft.FontWeight.BOLD),
+                ft.Text(meta, size=11, color="#FFB020" if overdue else MUTED),
+                ft.Text(post["text"], size=12, max_lines=3, overflow=ft.TextOverflow.ELLIPSIS),
+                ft.Row([
+                    ft.ElevatedButton("تعديل", on_click=lambda e, p=post: edit_post(p)),
+                    ft.ElevatedButton("نسخ", on_click=lambda e, p=post: copy_post(p)),
+                    *([ft.ElevatedButton("تم النشر", on_click=lambda e, p=post: publish_post(p))]
+                      if post["status"] != "منشور" else []),
+                    ft.IconButton(ft.Icons.DELETE_OUTLINE, on_click=lambda e, p=post: delete_post(p)),
+                ], wrap=True),
+            ])))
+        if not shown:
+            items.append(ft.Text("لا توجد منشورات هنا. اكتب أفكارك وخطط مواعيد النشر.", color=MUTED))
+        return items
+
     def check_update(manual):
         def work():
             try:
@@ -1095,6 +1226,8 @@ def main(page: ft.Page):
             page.client_storage.remove("goals")
             income.clear()
             page.client_storage.remove("income")
+            posts.clear()
+            page.client_storage.remove("posts")
             errors.clear()
             hidden.clear()
             page.client_storage.remove("hidden")
@@ -1121,7 +1254,7 @@ def main(page: ft.Page):
             ft.ElevatedButton("حذف كل البيانات", icon=ft.Icons.DELETE, on_click=clear),
         ]
 
-    views = [home, reports, index, settings]
+    views = [home, reports, index, content_tab, settings]
 
     def render():
         if state["mode"] is None:
@@ -1153,6 +1286,7 @@ def main(page: ft.Page):
             ft.NavigationBarDestination(icon=ft.Icons.HOME, label="الرئيسية"),
             ft.NavigationBarDestination(icon=ft.Icons.BAR_CHART, label="التقارير"),
             ft.NavigationBarDestination(icon=ft.Icons.EXPLORE, label="الفهرس"),
+            ft.NavigationBarDestination(icon=ft.Icons.EDIT_NOTE, label="المحتوى"),
             ft.NavigationBarDestination(icon=ft.Icons.SETTINGS, label="الإعدادات"),
         ])
     page.navigation_bar = nav

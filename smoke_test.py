@@ -11,6 +11,11 @@ store = {
     "accounts": {"youtube": {"key": "k", "channel": "@c"},
                  "youtube#2": {"key": "k", "channel": "@d", "label": "الأطفال"}},
     "stats": {"youtube#2": {"followers": 20, "views": 5}, "youtube": {"followers": 1500, "views": 2_000_000, "likes": 5, "comments": 1}},
+    "posts": [
+        {"id": 1, "title": "فيديو", "text": "فكرة", "platform": "youtube", "date": str(today), "status": "مجدول"},
+        {"id": 2, "title": "قديم", "text": "x", "platform": "", "date": "2020-01-01", "status": "مجدول"},
+        {"id": 3, "title": "منشور", "text": "y", "platform": "tiktok", "date": "", "status": "منشور"},
+    ],
     "history": {str(today - timedelta(days=1)): {"youtube": 1000}, str(today): {"youtube": 1500}},
 }
 assert app.next_key({"a": 1}, "a") == "a#2" and app.next_key({}, "a") == "a"
@@ -26,7 +31,7 @@ assert app.parse_telegram('<div class="tgme_page_extra">11 234 subscribers</div>
 assert app.parse_telegram('<div class="tgme_page_extra">56 members, 3 online</div>') == 56
 assert app.last_part("https://youtube.com/@abc?si=1") == "@abc"
 
-assert len(app.ALL) == 90 and app.AUTO <= set(app.FETCHERS)
+assert len(app.ALL) == 93 and app.AUTO <= set(app.FETCHERS)
 app.get_page = lambda url: '<meta content="1.2K Followers • 5 Threads">'
 assert app.fetch_threads({"user": "@a"}) == {"followers": 1200}
 assert "twitch" not in app.AUTO
@@ -67,7 +72,7 @@ def everything():
 
 
 nav = page.navigation_bar
-for tab in range(4):
+for tab in range(5):
     nav.selected_index = tab
     nav.on_change(MagicMock(control=nav))
     controls = everything()
@@ -100,6 +105,9 @@ for control in everything():
     control.before_update()
     if isinstance(control, ft.ElevatedButton):
         control.on_click(None)
+assert app.valid_date("") == "" and app.valid_date("2026-12-31") == "2026-12-31"
+assert app.valid_date("31-12-2026") is None and app.valid_date("2026-13-01") is None
+assert [p["id"] for p in app.sort_posts(store["posts"])] == [2, 1, 3]
 assert app.number("1.2K subscribers") == 1200
 assert set(sum(app.CATEGORIES.values(), [])) == set(app.ALL)
 app.get_page = lambda url: '"subscriberCountText":"44 subscribers","viewCountText":"34,733 views"'
@@ -119,7 +127,7 @@ assert len(options) == 2
 options[0].on_click(None)
 assert empty["mode"] == "own" and not empty["accounts"]
 nav = friend.navigation_bar
-for tab in range(4):
+for tab in range(5):
     nav.selected_index = tab
     nav.on_change(MagicMock(control=nav))
     for control in everything():
