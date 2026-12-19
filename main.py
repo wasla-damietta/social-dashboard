@@ -720,8 +720,28 @@ def ai_text(data):
 
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent"
-KEY_NAME = {"claude": "ai_key", "gemini": "ai_key_gemini"}
-PROVIDER_NAME = {"claude": "Claude (Anthropic)", "gemini": "Gemini (Google)"}
+# مزوّدون بصيغة OpenAI المتوافقة: (الاسم، العنوان، النموذج الافتراضي، وصف المفتاح، رابط المفاتيح)
+COMPAT = {
+    "openai": ("ChatGPT (OpenAI)", "https://api.openai.com/v1/chat/completions", "gpt-4o-mini",
+               "platform.openai.com", "https://platform.openai.com/api-keys"),
+    "deepseek": ("DeepSeek", "https://api.deepseek.com/chat/completions", "deepseek-chat",
+                 "platform.deepseek.com", "https://platform.deepseek.com/api_keys"),
+    "grok": ("Grok (xAI)", "https://api.x.ai/v1/chat/completions", "grok-4",
+             "console.x.ai", "https://console.x.ai"),
+    "mistral": ("Mistral", "https://api.mistral.ai/v1/chat/completions", "mistral-small-latest",
+                "console.mistral.ai", "https://console.mistral.ai/api-keys"),
+    "perplexity": ("Perplexity", "https://api.perplexity.ai/chat/completions", "sonar",
+                   "perplexity.ai/settings/api", "https://www.perplexity.ai/settings/api"),
+    "qwen": ("Qwen (Alibaba)", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
+             "qwen-plus", "modelstudio.console.alibabacloud.com",
+             "https://modelstudio.console.alibabacloud.com"),
+    "kimi": ("Kimi (Moonshot)", "https://api.moonshot.ai/v1/chat/completions", "kimi-k2-0905-preview",
+             "platform.moonshot.ai", "https://platform.moonshot.ai/console/api-keys"),
+}
+KEY_NAME = {"claude": "ai_key", "gemini": "ai_key_gemini",
+            **{name: f"ai_key_{name}" for name in COMPAT}}
+PROVIDER_NAME = {"claude": "Claude (Anthropic)", "gemini": "Gemini (Google)",
+                 **{name: info[0] for name, info in COMPAT.items()}}
 
 
 def gemini_text(data):
@@ -733,12 +753,40 @@ def gemini_text(data):
     return text
 
 
-def ai_request(key, system, prompt, provider="claude", history=None):
+def compat_request(key, system, turns, provider, model):
+    name, url, default = COMPAT[provider][:3]
+    messages = [{"role": "system", "content": system}] + [
+        {"role": r, "content": t} for r, t in turns]
+    try:
+        response = httpx.post(url, timeout=90, headers={
+            "authorization": f"Bearer {key}", "content-type": "application/json"},
+            json={"model": model or default, "messages": messages, "max_tokens": 1200})
+    except httpx.HTTPError:
+        raise ValueError("تعذر الاتصال بالإنترنت")
+    if response.status_code in (401, 403):
+        raise ValueError("المفتاح غير صحيح أو غير مسموح له")
+    if response.status_code == 429:
+        raise ValueError("تجاوزت الحد أو نفد الرصيد، حاول لاحقاً")
+    if response.status_code != 200:
+        raise ValueError(f"رفضت {name} الطلب ({response.status_code}). "
+                         "قد يكون اسم النموذج قديماً أو الرصيد غير كافٍ")
+    try:
+        text = (response.json()["choices"][0]["message"]["content"] or "").strip()
+    except (KeyError, IndexError, TypeError, ValueError):
+        text = ""
+    if not text:
+        raise ValueError("رد فارغ من الخدمة")
+    return text
+
+
+def ai_request(key, system, prompt, provider="claude", history=None, model=None):
     turns = list(history or []) + [("user", prompt)]
+    if provider in COMPAT:
+        return compat_request(key, system, turns, provider, model)
     if provider == "gemini":
         try:
             response = httpx.post(
-                GEMINI_URL, timeout=60,
+                GEMINI_URL.replace("gemini-flash-latest", model or "gemini-flash-latest"), timeout=60,
                 headers={"x-goog-api-key": key, "content-type": "application/json"},
                 json={"systemInstruction": {"parts": [{"text": system}]},
                       "contents": [{"role": "model" if r == "assistant" else "user",
@@ -758,7 +806,7 @@ def ai_request(key, system, prompt, provider="claude", history=None):
             AI_URL, timeout=60,
             headers={"x-api-key": key, "anthropic-version": "2023-06-01",
                      "content-type": "application/json"},
-            json={"model": AI_MODEL, "max_tokens": 1200, "system": system,
+            json={"model": model or AI_MODEL, "max_tokens": 1200, "system": system,
                   "messages": [{"role": r, "content": t} for r, t in turns]})
     except httpx.HTTPError:
         raise ValueError("تعذر الاتصال بالإنترنت")
@@ -1383,6 +1431,9 @@ def main(page: ft.Page):
         page.set_clipboard(f"{post['title']}\n\n{post['text']}".strip())
         notify("تم نسخ النص")
 
+    def model_of(provider):
+        return (page.client_storage.get(f"ai_model_{provider}") or "").strip() or None
+
     def toggle_home_all(e):
         state["home_all"] = not state["home_all"]
         render()
@@ -1457,7 +1508,7 @@ def main(page: ft.Page):
             def work():
                 try:
                     chat.append(("assistant", ai_request(key, assistant_system(), text,
-                                                         provider, past[-10:])))
+                                                         provider, past[-10:], model_of(provider))))
                 except ValueError as error:
                     chat.append(("assistant", "تعذر الرد: " + str(error)))
                 finally:
@@ -1518,7 +1569,8 @@ def main(page: ft.Page):
                 ft.ElevatedButton(label, color="#FFFFFF", data="provider",
                                   bgcolor=BLUE if provider == name else CARD,
                                   on_click=lambda e, n=name: set_provider(n))
-                for name, label in (("gemini", "Gemini (مجاني)"), ("claude", "Claude (مدفوع)"))])]
+                for name, label in (("gemini", "Gemini (مجاني)"), ("claude", "Claude (مدفوع)"),
+                                    *((n, i[0]) for n, i in COMPAT.items()))], wrap=True)]
 
         def mode_row():
             return ft.Row([
@@ -1536,9 +1588,15 @@ def main(page: ft.Page):
                     notify("الصق المفتاح كاملاً")
                     return
                 page.client_storage.set(KEY_NAME[provider], value)
+                page.client_storage.set(f"ai_model_{provider}", (model_field.value or "").strip())
                 ai["edit_key"] = False
                 render()
 
+            default_model = {"gemini": "gemini-flash-latest", "claude": AI_MODEL}.get(
+                provider) or COMPAT[provider][2]
+            model_field = ft.TextField(
+                label="اسم النموذج (اختياري)", hint_text=default_model, data="ai-model",
+                value=page.client_storage.get(f"ai_model_{provider}") or "", text_size=12)
             about, site, url = {
                 "gemini": ("أنشئ مفتاحاً مجانياً من Google AI Studio (يلزم حساب Google) ثم الصقه هنا. "
                            "في الخطة المجانية قد تستخدم Google المحتوى لتحسين خدماتها، فلا ترسل "
@@ -1546,12 +1604,14 @@ def main(page: ft.Page):
                 "claude": ("أنشئ مفتاحاً من console.anthropic.com وأضف رصيداً صغيراً ثم الصقه هنا. "
                            "كل طلب يخصم من رصيدك.", "فتح console.anthropic.com",
                            "https://console.anthropic.com/settings/keys"),
-            }[provider]
+            }.get(provider) or (
+                f"أنشئ مفتاح API من موقع {PROVIDER_NAME[provider]} وفعّل الدفع أو الرصيد "
+                "إن طُلب ذلك، ثم الصقه هنا.", f"فتح {COMPAT[provider][3]}", COMPAT[provider][4])
             return [head, mode_row(), *provider_row(), box(ft.Column([
                 ft.Text(about + " يُحفظ المفتاح على هاتفك دون تشفير.", size=12),
                 ft.TextButton(site, icon=ft.Icons.OPEN_IN_NEW,
                               on_click=lambda e: page.launch_url(url)),
-                field,
+                field, model_field,
                 ft.ElevatedButton("حفظ المفتاح", data="ai-key", bgcolor=BLUE, color="#FFFFFF",
                                   on_click=save_key)]))]
 
@@ -1587,7 +1647,7 @@ def main(page: ft.Page):
 
             def work():
                 try:
-                    ai["result"] = ai_request(key, AI_SYSTEM, prompt, provider)
+                    ai["result"] = ai_request(key, AI_SYSTEM, prompt, provider, model=model_of(provider))
                 except ValueError as error:
                     ai["error"] = str(error)
                 finally:
@@ -1863,7 +1923,8 @@ def main(page: ft.Page):
             page.client_storage.remove("income")
             posts.clear()
             page.client_storage.remove("posts")
-            for stored in ("ai_key", "ai_key_gemini", "ai_provider"):
+            for stored in (*KEY_NAME.values(), "ai_provider",
+                           *(f"ai_model_{p}" for p in KEY_NAME)):
                 page.client_storage.remove(stored)
             errors.clear()
             hidden.clear()

@@ -151,6 +151,29 @@ app.httpx.post = lambda *a, **k: _R(200, {"candidates": [{"content": {"parts": [
 assert app.ai_request("k", "s", "p", "gemini") == "g"
 app.httpx.post = lambda *a, **k: _R(200, {"content": [{"type": "text", "text": "ok"}]})
 assert app.ai_request("k", "s", "p") == "ok"
+_seen = {}
+app.httpx.post = lambda url, **k: (_seen.update(url=url, body=k["json"], auth=k["headers"]["authorization"])
+                                   or _R(200, {"choices": [{"message": {"content": "رد"}}]}))
+for _p in app.COMPAT:
+    assert app.ai_request("sk-1", "s", "p", _p, [("user", "a"), ("assistant", "b")], "m1") == "رد"
+    assert _seen["body"]["model"] == "m1" and _seen["auth"] == "Bearer sk-1"
+    assert [m["role"] for m in _seen["body"]["messages"]] == ["system", "user", "assistant", "user"]
+    assert _p in app.KEY_NAME and app.KEY_NAME[_p] == f"ai_key_{_p}"
+app.ai_request("sk-1", "s", "p", "deepseek")
+assert _seen["body"]["model"] == "deepseek-chat" and "deepseek" in _seen["url"]
+for _code, _word in ((401, "المفتاح"), (429, "الرصيد"), (404, "404")):
+    app.httpx.post = lambda *a, _c=_code, **k: _R(_c)
+    try:
+        app.ai_request("k", "s", "p", "openai")
+        raise AssertionError("should fail")
+    except ValueError as error:
+        assert _word in str(error), error
+app.httpx.post = lambda *a, **k: _R(200, {"choices": []})
+try:
+    app.ai_request("k", "s", "p", "openai")
+    raise AssertionError("should fail")
+except ValueError:
+    pass
 _names = [n for tools in app.AI_TOOLS.values() for n, *_ in tools]
 assert len(_names) == len(set(_names)) == len(app.TOOL_URL) and len(_names) > 100
 assert all(u.startswith("https://") for u in app.TOOL_URL.values())
@@ -204,7 +227,7 @@ key_button = next(c for c in everything() if c.data == "ai-key")
 key_button.on_click(None)
 assert "ai_key" not in empty
 empty["ai_key"] = "sk-test-1234567890"
-app.ai_request = lambda key, system, prompt, provider="claude", history=None: "عنوان الفكرة\nتفاصيل"
+app.ai_request = lambda key, system, prompt, provider="claude", history=None, model=None: "عنوان الفكرة\nتفاصيل"
 nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == "ai").on_click(None)
 next(c for c in everything() if c.data == "ai-input").on_change(MagicMock(control=MagicMock(value="قهوة")))
