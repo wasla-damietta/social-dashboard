@@ -34,7 +34,21 @@ assert app.last_part("https://youtube.com/@abc?si=1") == "@abc"
 assert len(app.ALL) == 93 and app.AUTO <= set(app.FETCHERS)
 app.get_page = lambda url: '<meta content="1.2K Followers • 5 Threads">'
 assert app.fetch_threads({"user": "@a"}) == {"followers": 1200}
-assert "twitch" not in app.AUTO
+assert "twitch" in app.AUTO and "twitch" not in app.RELIABLE and "reddit" in app.RELIABLE
+assert app.generic_count('<meta content="12.5K Followers">') == 12500
+assert app.generic_count('{"followerCount":4321}') == 4321
+assert app.generic_count("... Followers and 7 Followers") == 7
+assert app.generic_count("nothing here") is None
+app.get_page = lambda url: "<html>no numbers</html>"
+assert app.fetch_generic({"url": "https://x.example/a", "manual": "1,500"}) == {"followers": 1500}
+try:
+    app.fetch_generic({"url": "https://x.example/a", "manual": ""})
+    raise AssertionError("should fail")
+except ValueError as error:
+    assert "تسجيل دخول" in str(error)
+app.get_page = lambda url: '<span>3.4M Subscribers</span>'
+assert app.fetch_generic({"url": "https://x.example/a"}) == {"followers": 3_400_000}
+assert app.account_link("twitch", {"url": "https://twitch.tv/me"}, {}) == "https://twitch.tv/me"
 app.get_json = lambda url, params=None: {"followers_total": 7, "videos_total": 3, "views_total": 90}
 assert app.fetch_dailymotion({"user": "a"}) == {"followers": 7, "posts": 3, "views": 90}
 app.get_json_ua = lambda url: {"data": {"subreddit": {"subscribers": 12}}}

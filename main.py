@@ -69,6 +69,7 @@ FIELDS.update({
     "bluesky": [("user", "المعرّف مثل name.bsky.social")],
     "mastodon": [("user", "الحساب مثل name@mastodon.social")],
 })
+RELIABLE = set(FIELDS)  # منصات لها قراءة مخصصة، والباقي قراءة عامة تجريبية
 AUTO = set(FIELDS)
 
 METRICS = [
@@ -297,6 +298,37 @@ def fetch_codeforces(c):
     return pick(data["result"][0], followers="friendOfCount")
 
 
+GENERIC_PATTERNS = (
+    r'"(?:followers?_?[cC]ount|followerCount|subscriberCount|fans?Count|follower_count)"\s*:\s*"?(\d+)',
+    r'([\d.,]+\s*[KMB]?)\s*(?:Followers|followers|Subscribers|subscribers|Fans|fans)\b',
+    r'([\d.,]+\s*[KMB]?)\s*(?:متابع|مشترك|معجب)',
+)
+
+
+def generic_count(html):
+    """يحاول إيجاد عدد المتابعين في صفحة عامة، وإلا يعيد None."""
+    for pattern in GENERIC_PATTERNS:
+        for found in re.finditer(pattern, html):
+            try:
+                return number(found[1])
+            except ValueError:
+                continue
+    return None
+
+
+def fetch_generic(c):
+    manual = (c.get("manual") or "").replace(",", "").strip()
+    try:
+        count = generic_count(get_page(c["url"].strip()))
+        if count is None:
+            raise ValueError("لم أجد العدد في هذه الصفحة. المنصة تطلب تسجيل دخول أو تحجب القراءة")
+    except ValueError:
+        if manual.isdecimal():
+            return {"followers": int(manual)}
+        raise
+    return {"followers": count}
+
+
 def fetch_og(url, label):
     """يقرأ العدد من وصف الصفحة العامة، مثل: 1.2K Followers."""
     html = get_page(url)
@@ -320,6 +352,12 @@ FETCHERS = {"reddit": fetch_reddit, "dailymotion": fetch_dailymotion, "gitlab": 
             "youtube": fetch_youtube, "telegram": fetch_telegram,
             "facebook": fetch_facebook, "instagram": fetch_instagram,
             "github": fetch_github, "bluesky": fetch_bluesky, "mastodon": fetch_mastodon}
+GENERIC_FIELDS = [("url", "رابط الحساب العام"),
+                  ("manual", "العدد يدوياً (اختياري، يُستخدم إن فشلت القراءة)")]
+for platform in ALL:
+    FIELDS.setdefault(platform, GENERIC_FIELDS)
+    FETCHERS.setdefault(platform, fetch_generic)
+AUTO = set(FIELDS)
 
 
 
@@ -362,6 +400,8 @@ LINKS = {
 
 
 def account_link(key, creds, data):
+    if (creds or {}).get("url"):
+        return creds["url"]
     handle = data.get("handle") or creds.get("channel") or creds.get("chat") or creds.get("user")
     if base(key) not in LINKS or not handle:
         return None
@@ -878,7 +918,7 @@ def main(page: ft.Page):
 
         def save(e):
             creds = {name: (field.value or "").strip() for name, field in inputs.items()}
-            if not all(v for n, v in creds.items() if n != "label" and (base(key), n) != ("youtube", "key")):
+            if not all(v for n, v in creds.items() if n not in ("label", "manual") and (base(key), n) != ("youtube", "key")):
                 notify("أكمل كل الحقول")
                 return
             accounts[key] = creds
@@ -904,7 +944,10 @@ def main(page: ft.Page):
         dialog = ft.AlertDialog(
             bgcolor=CARD,
             title=ft.Text(f"ربط {account_name(key, saved, True)}", rtl=True),
-            content=ft.Column(list(inputs.values()) + ([ft.TextButton(
+            content=ft.Column(list(inputs.values()) + (
+                [ft.Text("قراءة تجريبية من الصفحة العامة: تنجح مع بعض المنصات فقط. "
+                         "إن فشلت فاكتب العدد يدوياً.", size=11, color=MUTED)]
+                if base(key) not in RELIABLE else []) + ([ft.TextButton(
                 "فتح صفحة استخراج المفتاح", icon=ft.Icons.OPEN_IN_NEW,
                 on_click=lambda e: page.launch_url(HELP[base(key)]))] if base(key) in HELP else []),
                 tight=True, rtl=True),
@@ -1622,9 +1665,9 @@ def main(page: ft.Page):
             ft.Text(about, size=11, color=MUTED, max_lines=1),
             ft.ElevatedButton(
                 (f"مربوط · {len(mine)} حسابات" if len(mine) > 1 else "مربوط · التفاصيل")
-                if linked else ("ربط الحساب" if key in AUTO else "قريباً"),
+                if linked else ("ربط الحساب" if key in RELIABLE else "ربط تجريبي"),
                 icon=ft.Icons.CHECK if linked else ft.Icons.LINK, data="card",
-                color="#FFFFFF", bgcolor="#14503F" if linked else (BLUE if key in AUTO else LINE),
+                color="#FFFFFF", bgcolor="#14503F" if linked else (BLUE if key in RELIABLE else PURPLE),
                 width=200, disabled=not (linked or key in AUTO),
                 on_click=lambda e: show(mine[0]) if linked else connect(key)),
             *more,
