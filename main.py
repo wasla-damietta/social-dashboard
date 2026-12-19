@@ -555,6 +555,21 @@ AI_SYSTEM = ("أنت مساعد محترف لصناعة المحتوى على و
 
 FREE, MIXED, PAID = "مجاني", "مجاني + مدفوع", "مدفوع"
 AI_TOOLS = {
+    "وكلاء ومساعدون آخرون": [
+        ("Manus", "https://manus.im", "وكيل ينفذ مهام كاملة", MIXED),
+        ("Genspark", "https://www.genspark.ai", "بحث ووكيل مهام", MIXED),
+        ("Z.ai", "https://chat.z.ai", "مساعد GLM", FREE),
+        ("You.com", "https://you.com", "بحث ومحادثة", MIXED),
+        ("Phind", "https://www.phind.com", "بحث للمبرمجين", MIXED),
+        ("Devin", "https://devin.ai", "مهندس برمجيات آلي", PAID),
+        ("Windsurf", "https://windsurf.com", "محرر برمجة بالذكاء", MIXED),
+        ("Abacus AI", "https://abacus.ai", "مساعد ووكلاء", PAID),
+        ("Adobe Firefly", "https://firefly.adobe.com", "صور وفيديو من Adobe", MIXED),
+        ("Higgsfield", "https://higgsfield.ai", "فيديو سينمائي", MIXED),
+        ("Napkin AI", "https://www.napkin.ai", "رسوم ومخططات من النص", MIXED),
+        ("Black Forest Labs", "https://bfl.ai", "نماذج صور FLUX", MIXED),
+        ("Pollinations", "https://pollinations.ai", "صور مجانية بلا حساب", FREE),
+    ],
     "كتابة ومحادثة": [
         ("ChatGPT", "https://chatgpt.com", "محادثة وكتابة", MIXED),
         ("Claude", "https://claude.ai", "كتابة وتحليل", MIXED),
