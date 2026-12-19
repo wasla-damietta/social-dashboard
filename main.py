@@ -1187,7 +1187,9 @@ def main(page: ft.Page):
         page.set_clipboard(f"{post['title']}\n\n{post['text']}".strip())
         notify("تم نسخ النص")
 
-    def open_ai():
+    def open_ai(mode=None):
+        if mode:
+            state["ai"]["mode"] = mode
         state["view"] = "ai"
         render()
 
@@ -1201,7 +1203,21 @@ def main(page: ft.Page):
 
         head = ft.Row([ft.IconButton(ft.Icons.ARROW_BACK, on_click=back),
                        title("استوديو الذكاء الاصطناعي", ft.Icons.AUTO_AWESOME)])
-        if not key or ai["edit_key"]:
+        modes = (("ideas", "أفكار"), ("caption", "وصف ووسوم"), ("prompt", "برومبت صورة/فيديو"),
+                 ("tools", "أدوات AI"), ("report", "تحليل أرقامي"))
+
+        def set_mode(mode):
+            ai["mode"] = mode
+            ai["result"] = ai["error"] = ""
+            render()
+
+        def mode_row():
+            return ft.Row([
+                ft.ElevatedButton(name, color="#FFFFFF", on_click=lambda e, m=mode: set_mode(m),
+                                  bgcolor=PURPLE if ai["mode"] == mode else CARD)
+                for mode, name in modes], scroll=ft.ScrollMode.AUTO)
+
+        if (not key or ai["edit_key"]) and ai["mode"] != "tools":
             field = ft.TextField(label="مفتاح Claude API", password=True,
                                  can_reveal_password=True)
 
@@ -1214,7 +1230,7 @@ def main(page: ft.Page):
                 ai["edit_key"] = False
                 render()
 
-            return [head, box(ft.Column([
+            return [head, mode_row(), box(ft.Column([
                 ft.Text("يعمل الاستوديو بمفتاحك الخاص من Anthropic. أنشئه من "
                         "console.anthropic.com ثم الصقه هنا. يُحفظ على هاتفك دون تشفير، "
                         "وكل طلب يخصم من رصيدك مبلغاً صغيراً.", size=12),
@@ -1223,11 +1239,6 @@ def main(page: ft.Page):
                 field,
                 ft.ElevatedButton("حفظ المفتاح", data="ai-key", bgcolor=BLUE, color="#FFFFFF",
                                   on_click=save_key)]))]
-
-        def set_mode(mode):
-            ai["mode"] = mode
-            ai["result"] = ai["error"] = ""
-            render()
 
         def set_text(e):
             ai["text"] = e.control.value or ""
@@ -1288,12 +1299,7 @@ def main(page: ft.Page):
             render()
 
         bases = list(dict.fromkeys(base(k) for k in order_keys(accounts)))
-        modes = (("ideas", "أفكار"), ("caption", "وصف ووسوم"), ("prompt", "برومبت صورة/فيديو"),
-                 ("tools", "أدوات AI"), ("report", "تحليل أرقامي"))
-        items = [head, ft.Row([
-            ft.ElevatedButton(name, color="#FFFFFF", on_click=lambda e, m=mode: set_mode(m),
-                              bgcolor=PURPLE if ai["mode"] == mode else CARD)
-            for mode, name in modes], scroll=ft.ScrollMode.AUTO)]
+        items = [head, mode_row()]
         if ai["mode"] == "tools":
             rows = ft.Column(spacing=8, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
 
@@ -1379,6 +1385,8 @@ def main(page: ft.Page):
                               on_click=lambda e: edit_post(None)),
             ft.ElevatedButton("استوديو الذكاء الاصطناعي", icon=ft.Icons.AUTO_AWESOME, data="ai",
                               on_click=lambda e: open_ai()),
+            ft.ElevatedButton("قائمة أدوات الذكاء الاصطناعي", icon=ft.Icons.APPS, data="ai-tools",
+                              on_click=lambda e: open_ai("tools")),
             ft.Row([
                 ft.ElevatedButton(
                     name, color="#FFFFFF", bgcolor=PURPLE if state["post_filter"] == name else CARD,

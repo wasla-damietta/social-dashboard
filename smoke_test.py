@@ -162,7 +162,13 @@ for tab in range(5):
 nav = friend.navigation_bar
 nav.selected_index = 3
 nav.on_change(MagicMock(control=nav))
+empty.pop("ai_key", None)
+nav.on_change(MagicMock(control=nav))
+next(c for c in everything() if c.data == "ai-tools").on_click(None)
+assert len([c for c in everything() if c.data == "tool"]) == len(app.TOOL_URL)
+nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == "ai").on_click(None)
+next(c for c in everything() if isinstance(c, ft.ElevatedButton) and c.text == "أفكار").on_click(None)
 key_button = next(c for c in everything() if c.data == "ai-key")
 key_button.on_click(None)
 assert "ai_key" not in empty
