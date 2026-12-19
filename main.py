@@ -565,7 +565,6 @@ AI_TOOLS = {
         ("Devin", "https://devin.ai", "مهندس برمجيات آلي", PAID),
         ("Windsurf", "https://windsurf.com", "محرر برمجة بالذكاء", MIXED),
         ("Abacus AI", "https://abacus.ai", "مساعد ووكلاء", PAID),
-        ("Adobe Firefly", "https://firefly.adobe.com", "صور وفيديو من Adobe", MIXED),
         ("Higgsfield", "https://higgsfield.ai", "فيديو سينمائي", MIXED),
         ("Napkin AI", "https://www.napkin.ai", "رسوم ومخططات من النص", MIXED),
         ("Black Forest Labs", "https://bfl.ai", "نماذج صور FLUX", MIXED),
