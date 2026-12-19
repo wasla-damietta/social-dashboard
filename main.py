@@ -1112,17 +1112,17 @@ def main(page: ft.Page):
             ft.Row(circles, scroll=ft.ScrollMode.AUTO),
             *pairs([cards["views"], cards["followers"], cards["likes"], cards["comments"]]),
         ]
-        if linked:
-            shown = linked if state["home_all"] else linked[:6]
-            items.append(ft.Row([
-                title("تفاصيل المنصات", ft.Icons.GRID_VIEW),
-                ft.Row([
-                    ft.TextButton("عرض الكل" if not state["home_all"] else "عرض أقل",
-                                  data="home-all", on_click=toggle_home_all)
-                    if len(linked) > 6 else ft.Container(),
-                    ft.IconButton(ft.Icons.ADD, bgcolor=CARD, data="home-add",
-                                  on_click=lambda e: go(2))], spacing=0),
-            ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN))
+        shown = linked if state["home_all"] else linked[:6]
+        items.append(ft.Row([
+            title("تفاصيل المنصات", ft.Icons.GRID_VIEW),
+            ft.Row([
+                ft.TextButton("عرض الكل" if not state["home_all"] else "عرض أقل",
+                              data="home-all", on_click=toggle_home_all)
+                if len(linked) > 6 else ft.Container(),
+                ft.IconButton(ft.Icons.ADD, bgcolor=CARD, data="home-add",
+                              on_click=lambda e: go(2))], spacing=0),
+        ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN))
+        if shown:
             items += pairs([detail_card(k) for k in shown])
         items.append(box(ft.Column([
             title("مساعدك الذكي", ft.Icons.SMART_TOY),
