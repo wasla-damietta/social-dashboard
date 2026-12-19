@@ -717,14 +717,16 @@ def gemini_text(data):
     return text
 
 
-def ai_request(key, system, prompt, provider="claude"):
+def ai_request(key, system, prompt, provider="claude", history=None):
+    turns = list(history or []) + [("user", prompt)]
     if provider == "gemini":
         try:
             response = httpx.post(
                 GEMINI_URL, timeout=60,
                 headers={"x-goog-api-key": key, "content-type": "application/json"},
                 json={"systemInstruction": {"parts": [{"text": system}]},
-                      "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                      "contents": [{"role": "model" if r == "assistant" else "user",
+                                    "parts": [{"text": t}]} for r, t in turns],
                       "generationConfig": {"maxOutputTokens": 1200}})
         except httpx.HTTPError:
             raise ValueError("تعذر الاتصال بالإنترنت")
@@ -741,7 +743,7 @@ def ai_request(key, system, prompt, provider="claude"):
             headers={"x-api-key": key, "anthropic-version": "2023-06-01",
                      "content-type": "application/json"},
             json={"model": AI_MODEL, "max_tokens": 1200, "system": system,
-                  "messages": [{"role": "user", "content": prompt}]})
+                  "messages": [{"role": r, "content": t} for r, t in turns]})
     except httpx.HTTPError:
         raise ValueError("تعذر الاتصال بالإنترنت")
     if response.status_code == 401:
@@ -820,6 +822,7 @@ def main(page: ft.Page):
              "ai": {"mode": "ideas", "text": "", "platform": "", "language": "العربية",
                     "kind": "صورة", "tool": "", "query": "", "price": "الكل",
                     "result": "", "error": "", "busy": False, "edit_key": False},
+             "chat": [], "chat_busy": False, "home_all": False,
              "updated": page.client_storage.get("updated")}
     mode = page.client_storage.get("mode") or ("shared" if accounts else None)
     if not SHARED_OPTION:
@@ -1109,6 +1112,29 @@ def main(page: ft.Page):
             ft.Row(circles, scroll=ft.ScrollMode.AUTO),
             *pairs([cards["views"], cards["followers"], cards["likes"], cards["comments"]]),
         ]
+        if linked:
+            shown = linked if state["home_all"] else linked[:6]
+            items.append(ft.Row([
+                title("تفاصيل المنصات", ft.Icons.GRID_VIEW),
+                ft.Row([
+                    ft.TextButton("عرض الكل" if not state["home_all"] else "عرض أقل",
+                                  data="home-all", on_click=toggle_home_all)
+                    if len(linked) > 6 else ft.Container(),
+                    ft.IconButton(ft.Icons.ADD, bgcolor=CARD, data="home-add",
+                                  on_click=lambda e: go(2))], spacing=0),
+            ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN))
+            items += pairs([detail_card(k) for k in shown])
+        items.append(box(ft.Column([
+            title("مساعدك الذكي", ft.Icons.SMART_TOY),
+            ft.Text("اسأل عن أرقامك واحصل على خطة ومنشورات جاهزة.", size=12, color=MUTED),
+            ft.Row([
+                ft.ElevatedButton("اسأل مساعدك", icon=ft.Icons.CHAT, data="home-assistant",
+                                  bgcolor=PURPLE, color="#FFFFFF", on_click=lambda e: open_assistant()),
+                ft.ElevatedButton("أفكار منشورات", data="home-ideas", bgcolor=CARD,
+                                  color="#FFFFFF", on_click=lambda e: open_ai("ideas")),
+                ft.ElevatedButton("أدوات الذكاء", data="home-tools", bgcolor=CARD,
+                                  color="#FFFFFF", on_click=lambda e: open_ai("tools")),
+            ], wrap=True)])))
         stale = [account_name(k, accounts.get(k), True) for k in linked if k in errors]
         if stale:
             items.append(box(ft.Row([
@@ -1340,6 +1366,103 @@ def main(page: ft.Page):
     def copy_post(post):
         page.set_clipboard(f"{post['title']}\n\n{post['text']}".strip())
         notify("تم نسخ النص")
+
+    def toggle_home_all(e):
+        state["home_all"] = not state["home_all"]
+        render()
+
+    def detail_card(key):
+        info = stats.get(key, {})
+        creds = accounts.get(key) or {}
+        handle = info.get("handle") or creds.get("username") or ""
+        if handle and not handle.startswith("@"):
+            handle = "@" + handle
+        source = "عجائب البحر" if state["mode"] == "shared" else "حسابي"
+        rows = [
+            ft.Row([badge(key, 34),
+                    ft.Column([ft.Text(account_name(key, creds, True), size=13,
+                                       weight=ft.FontWeight.BOLD, max_lines=1,
+                                       overflow=ft.TextOverflow.ELLIPSIS),
+                               ft.Text(handle, size=11, color=CYAN, max_lines=1)],
+                              spacing=0, expand=True)], spacing=8),
+            ft.Text(source, size=10, color=MUTED),
+            ft.Row([ft.Text(f"{info['followers']:,} متابع" if info.get("followers") is not None
+                            else "— متابع", size=12, weight=ft.FontWeight.BOLD),
+                    ft.Text(f"{info['posts']:,} منشور" if info.get("posts") is not None
+                            else "", size=11, color=MUTED)],
+                   alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+        ]
+        if key in errors:
+            rows.append(ft.Text("غير مباشر · آخر قراءة معروفة", size=10, color="#FFB020"))
+        return ft.Container(box(ft.Column(rows, spacing=4)), on_click=lambda e: show(key))
+
+    def assistant_system():
+        numbers = report_text(accounts, stats, history) + "\n" + "\n".join(
+            weekly_summary(accounts, stats, history))
+        return (AI_SYSTEM + " أنت المساعد الشخصي لصاحب الحسابات، وتجيب بالعربية بإيجاز. "
+                "هذه أرقامه الحالية، ولا تخترع أرقاماً غير موجودة فيها:\n" + numbers)
+
+    def open_assistant():
+        state["view"] = "assistant"
+        render()
+
+    def assistant_view():
+        chat = state["chat"]
+        provider = page.client_storage.get("ai_provider") or (
+            "claude" if page.client_storage.get("ai_key") else "gemini")
+        key = page.client_storage.get(KEY_NAME[provider])
+
+        def back(e):
+            state["view"] = None
+            render()
+
+        def clear(e):
+            chat.clear()
+            render()
+
+        head = ft.Row([ft.IconButton(ft.Icons.ARROW_BACK, on_click=back),
+                       title("مساعدك الذكي", ft.Icons.SMART_TOY), ft.Container(expand=True),
+                       ft.IconButton(ft.Icons.DELETE_SWEEP, data="chat-clear", on_click=clear)])
+        if not key:
+            return [head, box(ft.Column([
+                ft.Text("يحتاج المساعد مفتاحاً مجانياً من Gemini (أو Claude) مرة واحدة.", size=13),
+                ft.ElevatedButton("إعداد المفتاح", data="chat-setup", bgcolor=BLUE,
+                                  color="#FFFFFF", on_click=lambda e: open_ai("ideas"))]))]
+
+        def ask(text):
+            text = (text or "").strip()
+            if not text or state["chat_busy"]:
+                return
+            past = list(chat)
+            chat.append(("user", text))
+            state["chat_busy"] = True
+            render()
+
+            def work():
+                try:
+                    chat.append(("assistant", ai_request(key, assistant_system(), text,
+                                                         provider, past[-10:])))
+                except ValueError as error:
+                    chat.append(("assistant", "تعذر الرد: " + str(error)))
+                finally:
+                    state["chat_busy"] = False
+                    render()
+
+            page.run_thread(work)
+
+        field = ft.TextField(hint_text="اكتب سؤالك...", expand=True, data="chat-input",
+                             on_submit=lambda e: ask(e.control.value))
+        bubbles = [ft.Container(
+            ft.Text(t, selectable=True, size=13),
+            bgcolor=BLUE if r == "user" else CARD, border_radius=16, padding=12,
+            alignment=ft.alignment.center_right if r == "user" else ft.alignment.center_left)
+            for r, t in chat]
+        chips = [ft.OutlinedButton(q, data="chat-chip", on_click=lambda e, q=q: ask(q))
+                 for q in ("ما أفضل منصة نمواً؟", "اقترح 3 منشورات لهذا الأسبوع", "لخّص أرقامي")]
+        return [head, *( [ft.Row(chips, wrap=True)] if not chat else bubbles),
+                *([ft.ProgressBar(color=PURPLE)] if state["chat_busy"] else []),
+                ft.Row([field, ft.IconButton(ft.Icons.SEND, data="chat-send", bgcolor=PURPLE,
+                                             on_click=lambda e: ask(field.value))])]
 
     def open_ai(mode=None):
         if mode:
@@ -1761,6 +1884,8 @@ def main(page: ft.Page):
         else:
             if state["view"] == "ai":
                 body.controls = ai_view()
+            elif state["view"] == "assistant":
+                body.controls = assistant_view()
             elif state["view"] == "income":
                 body.controls = income_view()
             else:

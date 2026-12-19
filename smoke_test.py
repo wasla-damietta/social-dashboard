@@ -204,7 +204,7 @@ key_button = next(c for c in everything() if c.data == "ai-key")
 key_button.on_click(None)
 assert "ai_key" not in empty
 empty["ai_key"] = "sk-test-1234567890"
-app.ai_request = lambda key, system, prompt, provider="claude": "عنوان الفكرة\nتفاصيل"
+app.ai_request = lambda key, system, prompt, provider="claude", history=None: "عنوان الفكرة\nتفاصيل"
 nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == "ai").on_click(None)
 next(c for c in everything() if c.data == "ai-input").on_change(MagicMock(control=MagicMock(value="قهوة")))
@@ -239,6 +239,15 @@ next(c for c in everything() if c.data == "provider" and "Gemini" in c.text).on_
 next(c for c in everything() if c.data == "ai-input").on_change(MagicMock(control=MagicMock(value="شاي")))
 next(c for c in everything() if c.data == "ai-go").on_click(None)
 assert next(c for c in everything() if c.data == "ai-save")
+# الشاشة الرئيسية: بطاقات المنصات + المساعد الشخصي
+nav.selected_index = 0
+nav.on_change(MagicMock(control=nav))
+assert next(c for c in everything() if c.data == "home-add")
+assert next(c for c in everything() if c.data == "home-tools")
+next(c for c in everything() if c.data == "home-assistant").on_click(None)
+next(c for c in everything() if c.data == "chat-chip").on_click(None)
+assert any(isinstance(c, ft.Text) and c.value == "عنوان الفكرة\nتفاصيل" for c in everything())
+next(c for c in everything() if c.data == "chat-clear").on_click(None)
 # نسخة الكمبيوتر: تبدأ فارغة ولا تعرض خيار عجائب البحر
 app.SHARED_OPTION = False
 desk_store = {}
