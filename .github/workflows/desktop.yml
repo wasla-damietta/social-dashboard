@@ -1,0 +1,36 @@
+name: Build Windows
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.29.2"
+      - run: pip install "flet[all]==0.28.3"
+      - run: python smoke_test.py
+      - name: Mark this build as a clean desktop edition
+        run: printf 'BUILD = %s\nSHARED_OPTION = False\n' "${{ github.run_number }}" > version.py
+      - run: flet build windows --verbose --build-number ${{ github.run_number }} --product "Social Counter"
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path build/windows/* -DestinationPath SocialCounter-windows.zip
+      - name: Publish as a pre-release so phones never see it as the latest update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "desktop-${{ github.run_number }}" SocialCounter-windows.zip --prerelease --title "Windows ${{ github.run_number }}" --notes "نسخة ويندوز تبدأ فارغة"

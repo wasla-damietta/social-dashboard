@@ -225,4 +225,23 @@ next(c for c in everything() if c.data == "provider" and "Gemini" in c.text).on_
 next(c for c in everything() if c.data == "ai-input").on_change(MagicMock(control=MagicMock(value="شاي")))
 next(c for c in everything() if c.data == "ai-go").on_click(None)
 assert next(c for c in everything() if c.data == "ai-save")
+# نسخة الكمبيوتر: تبدأ فارغة ولا تعرض خيار عجائب البحر
+app.SHARED_OPTION = False
+desk_store = {}
+desk = MagicMock()
+desk.client_storage.get.side_effect = desk_store.get
+desk.client_storage.set.side_effect = desk_store.__setitem__
+desk.run_thread.side_effect = lambda work: work()
+desk.platform = ft.PagePlatform.WINDOWS
+app.main(desk)
+assert desk.navigation_bar.visible is True and not desk_store.get("accounts")
+assert desk.window.width == 480
+page = desk
+nav = desk.navigation_bar
+nav.selected_index = 4
+nav.on_change(MagicMock(control=nav))
+labels = [c.text for c in everything() if isinstance(c, ft.ElevatedButton)]
+assert "متابعة عجائب البحر" not in labels and "التحويل إلى حساباتي" not in labels
+next(c for c in everything() if isinstance(c, ft.ElevatedButton) and c.text == "تحقق من التحديثات").on_click(None)
+desk.launch_url.assert_called()
 print("smoke test ok")

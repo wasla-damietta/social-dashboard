@@ -6,7 +6,10 @@ from urllib.parse import quote
 import flet as ft
 import httpx
 
-from version import BUILD
+import version
+
+BUILD = version.BUILD
+SHARED_OPTION = getattr(version, "SHARED_OPTION", True)  # نسخة الكمبيوتر تبدأ فارغة
 
 BG, CARD, LINE, MUTED = "#070B2A", "#111A4A", "#26347A", "#9AA6D8"
 BLUE, CYAN, PURPLE, GREEN = "#0A6CFF", "#19D3FF", "#8B2CF5", "#22E58A"
@@ -779,9 +782,16 @@ def main(page: ft.Page):
                     "result": "", "error": "", "busy": False, "edit_key": False},
              "updated": page.client_storage.get("updated")}
     mode = page.client_storage.get("mode") or ("shared" if accounts else None)
+    if not SHARED_OPTION:
+        mode = "own"
     state["mode"] = mode
     page.fonts = {"Tajawal": "/fonts/tajawal_regular.ttf"}
     page.theme = ft.Theme(font_family="Tajawal")
+    desktop = page.platform in (ft.PagePlatform.WINDOWS, ft.PagePlatform.MACOS,
+                                ft.PagePlatform.LINUX)
+    if desktop:
+        page.window.width, page.window.height = 480, 860
+        page.window.min_width, page.window.min_height = 380, 600
     body = ft.Column(expand=True, scroll=ft.ScrollMode.AUTO, spacing=12,
                      horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
 
@@ -1562,6 +1572,10 @@ def main(page: ft.Page):
         return items
 
     def check_update(manual):
+        if page.platform != ft.PagePlatform.ANDROID:
+            if manual:  # تحديث الـ APK يخص أندرويد فقط
+                page.launch_url("https://github.com/wasla-damietta/social-dashboard/releases")
+            return
         def work():
             try:
                 found = find_update(BUILD)
@@ -1685,10 +1699,11 @@ def main(page: ft.Page):
                         "واستخرج رمز الوصول (قد تنتهي صلاحيته فتحتاج لتجديده)",
                         selectable=True)),
             ft.ElevatedButton("تحديث الأرقام", icon=ft.Icons.REFRESH, on_click=refresh),
-            ft.ElevatedButton(
+            *([ft.ElevatedButton(
                 "التحويل إلى حساباتي" if state["mode"] == "shared" else "متابعة عجائب البحر",
                 icon=ft.Icons.SWAP_HORIZ,
-                on_click=lambda e: choose("own" if state["mode"] == "shared" else "shared")),
+                on_click=lambda e: choose("own" if state["mode"] == "shared" else "shared"))]
+              if SHARED_OPTION else []),
             ft.ElevatedButton("تحقق من التحديثات", icon=ft.Icons.SYSTEM_UPDATE,
                               on_click=lambda e: check_update(True)),
             ft.Text(f"الإصدار {BUILD}", size=12, color=MUTED),
