@@ -504,6 +504,51 @@ def parse_amount(text):
     return value if value > 0 else None
 
 
+AI_URL = "https://api.anthropic.com/v1/messages"
+AI_MODEL = "claude-haiku-5-5"
+AI_SYSTEM = ("أنت مساعد محترف لصناعة المحتوى على وسائل التواصل. اكتب بإيجاز وبأسلوب عملي "
+             "جاهز للنشر، ولا تذكر أنك ذكاء اصطناعي، ولا تختلق أرقاماً.")
+
+
+def ai_prompt(mode, text, platform, language, numbers):
+    where = f" لمنصة {platform}" if platform else ""
+    if mode == "ideas":
+        return (f"اقترح 5 أفكار منشورات{where} حول: {text}. "
+                "لكل فكرة عنوان قصير وسطر يشرح المحتوى.")
+    if mode == "caption":
+        return (f"اكتب وصفاً جذاباً{where} بلغة {language} لهذه الفكرة: {text}. "
+                "ثم 8 وسوم مناسبة في سطر منفصل.")
+    return (f"هذه أرقام حساباتي:\n{numbers}\n\nحلّلها باختصار: ما الملاحظ، وما أفضل 3 "
+            "خطوات عملية للأسبوع القادم؟ لا تضف أرقاماً غير موجودة.")
+
+
+def ai_text(data):
+    parts = [b.get("text", "") for b in data.get("content", []) if b.get("type") == "text"]
+    text = "".join(parts).strip()
+    if not text:
+        raise ValueError("رد فارغ من الخدمة")
+    return text
+
+
+def ai_request(key, system, prompt):
+    try:
+        response = httpx.post(
+            AI_URL, timeout=60,
+            headers={"x-api-key": key, "anthropic-version": "2023-06-01",
+                     "content-type": "application/json"},
+            json={"model": AI_MODEL, "max_tokens": 1200, "system": system,
+                  "messages": [{"role": "user", "content": prompt}]})
+    except httpx.HTTPError:
+        raise ValueError("تعذر الاتصال بالإنترنت")
+    if response.status_code == 401:
+        raise ValueError("المفتاح غير صحيح")
+    if response.status_code == 429:
+        raise ValueError("تجاوزت حد الطلبات، حاول بعد قليل")
+    if response.status_code != 200:
+        raise ValueError(f"رفضت الخدمة الطلب ({response.status_code}). تأكد من رصيد حسابك")
+    return ai_text(response.json())
+
+
 POST_STATUS = ("فكرة", "مجدول", "منشور")
 
 
@@ -568,6 +613,8 @@ def main(page: ft.Page):
         stats.pop(stale, None)
     hidden = page.client_storage.get("hidden") or []
     state = {"tab": 0, "popular": True, "query": "", "busy": False, "filter": "all", "detail": None, "view": None, "post_filter": "الكل",
+             "ai": {"mode": "ideas", "text": "", "platform": "", "language": "العربية",
+                    "result": "", "error": "", "busy": False, "edit_key": False},
              "updated": page.client_storage.get("updated")}
     mode = page.client_storage.get("mode") or ("shared" if accounts else None)
     state["mode"] = mode
@@ -1079,6 +1126,137 @@ def main(page: ft.Page):
         page.set_clipboard(f"{post['title']}\n\n{post['text']}".strip())
         notify("تم نسخ النص")
 
+    def open_ai():
+        state["view"] = "ai"
+        render()
+
+    def ai_view():
+        ai = state["ai"]
+        key = page.client_storage.get("ai_key")
+
+        def back(e):
+            state["view"] = None
+            render()
+
+        head = ft.Row([ft.IconButton(ft.Icons.ARROW_BACK, on_click=back),
+                       title("استوديو الذكاء الاصطناعي", ft.Icons.AUTO_AWESOME)])
+        if not key or ai["edit_key"]:
+            field = ft.TextField(label="مفتاح Claude API", password=True,
+                                 can_reveal_password=True)
+
+            def save_key(e):
+                value = (field.value or "").strip()
+                if len(value) < 10:
+                    notify("الصق المفتاح كاملاً")
+                    return
+                page.client_storage.set("ai_key", value)
+                ai["edit_key"] = False
+                render()
+
+            return [head, box(ft.Column([
+                ft.Text("يعمل الاستوديو بمفتاحك الخاص من Anthropic. أنشئه من "
+                        "console.anthropic.com ثم الصقه هنا. يُحفظ على هاتفك دون تشفير، "
+                        "وكل طلب يخصم من رصيدك مبلغاً صغيراً.", size=12),
+                ft.TextButton("فتح console.anthropic.com", icon=ft.Icons.OPEN_IN_NEW,
+                              on_click=lambda e: page.launch_url("https://console.anthropic.com/settings/keys")),
+                field,
+                ft.ElevatedButton("حفظ المفتاح", data="ai-key", bgcolor=BLUE, color="#FFFFFF",
+                                  on_click=save_key)]))]
+
+        def set_mode(mode):
+            ai["mode"] = mode
+            ai["result"] = ai["error"] = ""
+            render()
+
+        def set_text(e):
+            ai["text"] = e.control.value or ""
+
+        def set_platform(e):
+            ai["platform"] = e.control.value or ""
+
+        def set_language(e):
+            ai["language"] = e.control.value or "العربية"
+
+        def generate(e):
+            mode = ai["mode"]
+            if ai["busy"]:
+                return
+            if mode != "report" and not ai["text"].strip():
+                notify("اكتب الموضوع أو الفكرة أولاً")
+                return
+            numbers = report_text(accounts, stats, history) + "\n" + "\n".join(
+                weekly_summary(accounts, stats, history))
+            prompt = ai_prompt(mode, ai["text"].strip(),
+                               ALL[ai["platform"]][1] if ai["platform"] else "",
+                               ai["language"], numbers)
+            ai["busy"], ai["error"] = True, ""
+            render()
+
+            def work():
+                try:
+                    ai["result"] = ai_request(key, AI_SYSTEM, prompt)
+                except ValueError as error:
+                    ai["error"] = str(error)
+                finally:
+                    ai["busy"] = False
+                    render()
+
+            page.run_thread(work)
+
+        def save_result(e):
+            first = next((x.strip("#*- ") for x in ai["result"].splitlines() if x.strip("#*- ")),
+                         ai["text"])
+            posts.append({"id": max((p["id"] for p in posts), default=0) + 1,
+                          "title": first[:60], "text": ai["result"],
+                          "platform": ai["platform"], "date": "", "status": "فكرة"})
+            page.client_storage.set("posts", posts)
+            notify("حُفظ في مركز المحتوى")
+
+        def copy_result(e):
+            page.set_clipboard(ai["result"])
+            notify("تم النسخ")
+
+        def change_key(e):
+            ai["edit_key"] = True
+            render()
+
+        bases = list(dict.fromkeys(base(k) for k in order_keys(accounts)))
+        modes = (("ideas", "أفكار"), ("caption", "وصف ووسوم"), ("report", "تحليل أرقامي"))
+        items = [head, ft.Row([
+            ft.ElevatedButton(name, color="#FFFFFF", on_click=lambda e, m=mode: set_mode(m),
+                              bgcolor=PURPLE if ai["mode"] == mode else CARD)
+            for mode, name in modes], scroll=ft.ScrollMode.AUTO)]
+        if ai["mode"] != "report":
+            items.append(ft.TextField(
+                label="الموضوع" if ai["mode"] == "ideas" else "الفكرة", data="ai-input",
+                multiline=True, min_lines=2, max_lines=5, value=ai["text"], on_change=set_text))
+            row = [ft.Dropdown(label="المنصة", value=ai["platform"], expand=1,
+                               on_change=set_platform,
+                               options=[ft.dropdown.Option(key="", text="أي منصة")]
+                               + [ft.dropdown.Option(key=b, text=ALL[b][1]) for b in bases])]
+            if ai["mode"] == "caption":
+                row.append(ft.Dropdown(label="اللغة", value=ai["language"], expand=1,
+                                       on_change=set_language,
+                                       options=[ft.dropdown.Option("العربية"),
+                                                ft.dropdown.Option("English")]))
+            items.append(ft.Row(row))
+        else:
+            items.append(ft.Text("سيُرسل ملخص أرقام حساباتك (الأسماء والأعداد) إلى Anthropic "
+                                 "لتحليله.", size=12, color=MUTED))
+        items.append(ft.ElevatedButton(
+            "جاري الكتابة..." if ai["busy"] else "ولّد", icon=ft.Icons.AUTO_AWESOME, data="ai-go",
+            bgcolor=BLUE, color="#FFFFFF", disabled=ai["busy"], on_click=generate))
+        if ai["error"]:
+            items.append(ft.Text(ai["error"], color="#FF6B7A"))
+        if ai["result"]:
+            items.append(box(ft.Text(ai["result"], selectable=True)))
+            items.append(ft.Row([
+                ft.ElevatedButton("نسخ", icon=ft.Icons.COPY, on_click=copy_result),
+                ft.ElevatedButton("حفظ في المحتوى", icon=ft.Icons.SAVE, data="ai-save",
+                                  on_click=save_result)], wrap=True))
+        items.append(ft.TextButton("تغيير المفتاح", on_click=change_key))
+        return items
+
     def content_tab():
         today = str(date.today())
         week_end = str(date.today() + timedelta(days=7))
@@ -1088,6 +1266,8 @@ def main(page: ft.Page):
             title("مركز المحتوى", ft.Icons.EDIT_NOTE),
             ft.ElevatedButton("منشور جديد", icon=ft.Icons.ADD, bgcolor=BLUE, color="#FFFFFF",
                               on_click=lambda e: edit_post(None)),
+            ft.ElevatedButton("استوديو الذكاء الاصطناعي", icon=ft.Icons.AUTO_AWESOME, data="ai",
+                              on_click=lambda e: open_ai()),
             ft.Row([
                 ft.ElevatedButton(
                     name, color="#FFFFFF", bgcolor=PURPLE if state["post_filter"] == name else CARD,
@@ -1228,6 +1408,7 @@ def main(page: ft.Page):
             page.client_storage.remove("income")
             posts.clear()
             page.client_storage.remove("posts")
+            page.client_storage.remove("ai_key")
             errors.clear()
             hidden.clear()
             page.client_storage.remove("hidden")
@@ -1260,7 +1441,9 @@ def main(page: ft.Page):
         if state["mode"] is None:
             body.controls = welcome()
         else:
-            if state["view"] == "income":
+            if state["view"] == "ai":
+                body.controls = ai_view()
+            elif state["view"] == "income":
                 body.controls = income_view()
             else:
                 body.controls = detail() if state["detail"] else views[state["tab"]]()

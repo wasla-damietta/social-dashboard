@@ -105,6 +105,22 @@ for control in everything():
     control.before_update()
     if isinstance(control, ft.ElevatedButton):
         control.on_click(None)
+assert app.ai_text({"content": [{"type": "text", "text": "مرحبا"}, {"type": "x"}]}) == "مرحبا"
+assert "قهوة" in app.ai_prompt("ideas", "قهوة", "يوتيوب", "العربية", "") and "A: 1" in app.ai_prompt("report", "", "", "", "A: 1")
+class _R:
+    def __init__(self, code, body=None):
+        self.status_code, self.body = code, body or {}
+    def json(self):
+        return self.body
+for code, word in ((401, "المفتاح"), (429, "الطلبات"), (500, "500")):
+    app.httpx.post = lambda *a, _c=code, **k: _R(_c)
+    try:
+        app.ai_request("k", "s", "p")
+        raise AssertionError("should fail")
+    except ValueError as error:
+        assert word in str(error), error
+app.httpx.post = lambda *a, **k: _R(200, {"content": [{"type": "text", "text": "ok"}]})
+assert app.ai_request("k", "s", "p") == "ok"
 assert app.valid_date("") == "" and app.valid_date("2026-12-31") == "2026-12-31"
 assert app.valid_date("31-12-2026") is None and app.valid_date("2026-13-01") is None
 assert [p["id"] for p in app.sort_posts(store["posts"])] == [2, 1, 3]
@@ -138,4 +154,20 @@ for tab in range(5):
         assert len(rows) == len(app.ALL)
         for row in rows:
             row.on_click(None)
+# استوديو الذكاء الاصطناعي: بلا مفتاح ثم بمفتاح
+nav = friend.navigation_bar
+nav.selected_index = 3
+nav.on_change(MagicMock(control=nav))
+next(c for c in everything() if c.data == "ai").on_click(None)
+key_button = next(c for c in everything() if c.data == "ai-key")
+key_button.on_click(None)
+assert "ai_key" not in empty
+empty["ai_key"] = "sk-test-1234567890"
+app.ai_request = lambda key, system, prompt: "عنوان الفكرة\nتفاصيل"
+nav.on_change(MagicMock(control=nav))
+next(c for c in everything() if c.data == "ai").on_click(None)
+next(c for c in everything() if c.data == "ai-input").on_change(MagicMock(control=MagicMock(value="قهوة")))
+next(c for c in everything() if c.data == "ai-go").on_click(None)
+next(c for c in everything() if c.data == "ai-save").on_click(None)
+assert empty["posts"][0]["title"] == "عنوان الفكرة" and empty["posts"][0]["status"] == "فكرة"
 print("smoke test ok")
