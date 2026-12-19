@@ -556,6 +556,7 @@ AI_SYSTEM = ("أنت مساعد محترف لصناعة المحتوى على و
 FREE, MIXED, PAID = "مجاني", "مجاني + مدفوع", "مدفوع"
 AI_TOOLS = {
     "وكلاء ومساعدون آخرون": [
+        ("Muse (Meta)", "https://ai.meta.com/muse/", "وكيل شخصي من Meta", MIXED),
         ("Manus", "https://manus.im", "وكيل ينفذ مهام كاملة", MIXED),
         ("Genspark", "https://www.genspark.ai", "بحث ووكيل مهام", MIXED),
         ("Z.ai", "https://chat.z.ai", "مساعد GLM", FREE),
