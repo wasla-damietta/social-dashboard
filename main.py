@@ -660,7 +660,38 @@ def ai_text(data):
     return text
 
 
-def ai_request(key, system, prompt):
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent"
+KEY_NAME = {"claude": "ai_key", "gemini": "ai_key_gemini"}
+PROVIDER_NAME = {"claude": "Claude (Anthropic)", "gemini": "Gemini (Google)"}
+
+
+def gemini_text(data):
+    candidates = data.get("candidates") or [{}]
+    parts = (candidates[0].get("content") or {}).get("parts") or []
+    text = "".join(p.get("text", "") for p in parts).strip()
+    if not text:
+        raise ValueError("رد فارغ أو محجوب من الخدمة. جرّب صياغة أخرى")
+    return text
+
+
+def ai_request(key, system, prompt, provider="claude"):
+    if provider == "gemini":
+        try:
+            response = httpx.post(
+                GEMINI_URL, timeout=60,
+                headers={"x-goog-api-key": key, "content-type": "application/json"},
+                json={"systemInstruction": {"parts": [{"text": system}]},
+                      "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                      "generationConfig": {"maxOutputTokens": 1200}})
+        except httpx.HTTPError:
+            raise ValueError("تعذر الاتصال بالإنترنت")
+        if response.status_code in (400, 401, 403):
+            raise ValueError("المفتاح غير صحيح أو غير مسموح له")
+        if response.status_code == 429:
+            raise ValueError("تجاوزت حد الخطة المجانية، حاول بعد قليل")
+        if response.status_code != 200:
+            raise ValueError(f"رفضت الخدمة الطلب ({response.status_code})")
+        return gemini_text(response.json())
     try:
         response = httpx.post(
             AI_URL, timeout=60,
@@ -1265,7 +1296,9 @@ def main(page: ft.Page):
 
     def ai_view():
         ai = state["ai"]
-        key = page.client_storage.get("ai_key")
+        provider = page.client_storage.get("ai_provider") or (
+            "claude" if page.client_storage.get("ai_key") else "gemini")
+        key = page.client_storage.get(KEY_NAME[provider])
 
         def back(e):
             state["view"] = None
@@ -1281,6 +1314,20 @@ def main(page: ft.Page):
             ai["result"] = ai["error"] = ""
             render()
 
+        def set_provider(name):
+            page.client_storage.set("ai_provider", name)
+            ai["edit_key"] = False
+            render()
+
+        def provider_row():
+            if ai["mode"] == "tools":
+                return []
+            return [ft.Row([
+                ft.ElevatedButton(label, color="#FFFFFF", data="provider",
+                                  bgcolor=BLUE if provider == name else CARD,
+                                  on_click=lambda e, n=name: set_provider(n))
+                for name, label in (("gemini", "Gemini (مجاني)"), ("claude", "Claude (مدفوع)"))])]
+
         def mode_row():
             return ft.Row([
                 ft.ElevatedButton(name, color="#FFFFFF", on_click=lambda e, m=mode: set_mode(m),
@@ -1288,7 +1335,7 @@ def main(page: ft.Page):
                 for mode, name in modes], scroll=ft.ScrollMode.AUTO)
 
         if (not key or ai["edit_key"]) and ai["mode"] != "tools":
-            field = ft.TextField(label="مفتاح Claude API", password=True,
+            field = ft.TextField(label=f"مفتاح {PROVIDER_NAME[provider]}", password=True,
                                  can_reveal_password=True)
 
             def save_key(e):
@@ -1296,16 +1343,22 @@ def main(page: ft.Page):
                 if len(value) < 10:
                     notify("الصق المفتاح كاملاً")
                     return
-                page.client_storage.set("ai_key", value)
+                page.client_storage.set(KEY_NAME[provider], value)
                 ai["edit_key"] = False
                 render()
 
-            return [head, mode_row(), box(ft.Column([
-                ft.Text("يعمل الاستوديو بمفتاحك الخاص من Anthropic. أنشئه من "
-                        "console.anthropic.com ثم الصقه هنا. يُحفظ على هاتفك دون تشفير، "
-                        "وكل طلب يخصم من رصيدك مبلغاً صغيراً.", size=12),
-                ft.TextButton("فتح console.anthropic.com", icon=ft.Icons.OPEN_IN_NEW,
-                              on_click=lambda e: page.launch_url("https://console.anthropic.com/settings/keys")),
+            about, site, url = {
+                "gemini": ("أنشئ مفتاحاً مجانياً من Google AI Studio (يلزم حساب Google) ثم الصقه هنا. "
+                           "في الخطة المجانية قد تستخدم Google المحتوى لتحسين خدماتها، فلا ترسل "
+                           "معلومات خاصة.", "فتح aistudio.google.com", "https://aistudio.google.com/apikey"),
+                "claude": ("أنشئ مفتاحاً من console.anthropic.com وأضف رصيداً صغيراً ثم الصقه هنا. "
+                           "كل طلب يخصم من رصيدك.", "فتح console.anthropic.com",
+                           "https://console.anthropic.com/settings/keys"),
+            }[provider]
+            return [head, mode_row(), *provider_row(), box(ft.Column([
+                ft.Text(about + " يُحفظ المفتاح على هاتفك دون تشفير.", size=12),
+                ft.TextButton(site, icon=ft.Icons.OPEN_IN_NEW,
+                              on_click=lambda e: page.launch_url(url)),
                 field,
                 ft.ElevatedButton("حفظ المفتاح", data="ai-key", bgcolor=BLUE, color="#FFFFFF",
                                   on_click=save_key)]))]
@@ -1342,7 +1395,7 @@ def main(page: ft.Page):
 
             def work():
                 try:
-                    ai["result"] = ai_request(key, AI_SYSTEM, prompt)
+                    ai["result"] = ai_request(key, AI_SYSTEM, prompt, provider)
                 except ValueError as error:
                     ai["error"] = str(error)
                 finally:
@@ -1369,7 +1422,7 @@ def main(page: ft.Page):
             render()
 
         bases = list(dict.fromkeys(base(k) for k in order_keys(accounts)))
-        items = [head, mode_row()]
+        items = [head, mode_row(), *provider_row()]
         if ai["mode"] == "tools":
             rows = ft.Column(spacing=8, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
 
@@ -1441,8 +1494,8 @@ def main(page: ft.Page):
                                                 ft.dropdown.Option("English")]))
             items.append(ft.Row(row))
         else:
-            items.append(ft.Text("سيُرسل ملخص أرقام حساباتك (الأسماء والأعداد) إلى Anthropic "
-                                 "لتحليله.", size=12, color=MUTED))
+            items.append(ft.Text("سيُرسل ملخص أرقام حساباتك (الأسماء والأعداد) إلى "
+                                 f"{PROVIDER_NAME[provider]} لتحليله.", size=12, color=MUTED))
         items.append(ft.ElevatedButton(
             "جاري الكتابة..." if ai["busy"] else "ولّد", icon=ft.Icons.AUTO_AWESOME, data="ai-go",
             bgcolor=BLUE, color="#FFFFFF", disabled=ai["busy"], on_click=generate))
@@ -1614,7 +1667,8 @@ def main(page: ft.Page):
             page.client_storage.remove("income")
             posts.clear()
             page.client_storage.remove("posts")
-            page.client_storage.remove("ai_key")
+            for stored in ("ai_key", "ai_key_gemini", "ai_provider"):
+                page.client_storage.remove(stored)
             errors.clear()
             hidden.clear()
             page.client_storage.remove("hidden")

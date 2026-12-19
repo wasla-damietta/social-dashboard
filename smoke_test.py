@@ -119,6 +119,22 @@ for code, word in ((401, "المفتاح"), (429, "الطلبات"), (500, "500"
         raise AssertionError("should fail")
     except ValueError as error:
         assert word in str(error), error
+assert app.gemini_text({"candidates": [{"content": {"parts": [{"text": "أ"}, {"text": "ب"}]}}]}) == "أب"
+for bad in ({}, {"candidates": [{}]}, {"candidates": [{"finishReason": "SAFETY"}]}):
+    try:
+        app.gemini_text(bad)
+        raise AssertionError("should fail")
+    except ValueError:
+        pass
+for code, word in ((403, "المفتاح"), (429, "المجانية"), (500, "500")):
+    app.httpx.post = lambda *a, _c=code, **k: _R(_c)
+    try:
+        app.ai_request("k", "s", "p", "gemini")
+        raise AssertionError("should fail")
+    except ValueError as error:
+        assert word in str(error), error
+app.httpx.post = lambda *a, **k: _R(200, {"candidates": [{"content": {"parts": [{"text": "g"}]}}]})
+assert app.ai_request("k", "s", "p", "gemini") == "g"
 app.httpx.post = lambda *a, **k: _R(200, {"content": [{"type": "text", "text": "ok"}]})
 assert app.ai_request("k", "s", "p") == "ok"
 _names = [n for tools in app.AI_TOOLS.values() for n, *_ in tools]
@@ -174,7 +190,7 @@ key_button = next(c for c in everything() if c.data == "ai-key")
 key_button.on_click(None)
 assert "ai_key" not in empty
 empty["ai_key"] = "sk-test-1234567890"
-app.ai_request = lambda key, system, prompt: "عنوان الفكرة\nتفاصيل"
+app.ai_request = lambda key, system, prompt, provider="claude": "عنوان الفكرة\nتفاصيل"
 nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == "ai").on_click(None)
 next(c for c in everything() if c.data == "ai-input").on_change(MagicMock(control=MagicMock(value="قهوة")))
@@ -199,4 +215,14 @@ next(c for c in everything() if c.data == "ai-input").on_change(MagicMock(contro
 next(c for c in everything() if c.data == "ai-go").on_click(None)
 next(c for c in everything() if c.data == "ai-save").on_click(None)
 assert empty["posts"][0]["title"] == "عنوان الفكرة" and empty["posts"][0]["status"] == "فكرة"
+# Gemini: مفتاح منفصل عن Claude
+next(c for c in everything() if c.data == "provider" and "Gemini" in c.text).on_click(None)
+assert empty["ai_provider"] == "gemini"
+next(c for c in everything() if c.data == "ai-key").on_click(None)
+assert "ai_key_gemini" not in empty
+empty["ai_key_gemini"] = "AIza-test-key-123456"
+next(c for c in everything() if c.data == "provider" and "Gemini" in c.text).on_click(None)
+next(c for c in everything() if c.data == "ai-input").on_change(MagicMock(control=MagicMock(value="شاي")))
+next(c for c in everything() if c.data == "ai-go").on_click(None)
+assert next(c for c in everything() if c.data == "ai-save")
 print("smoke test ok")
