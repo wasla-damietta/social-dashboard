@@ -510,11 +510,71 @@ AI_SYSTEM = ("أنت مساعد محترف لصناعة المحتوى على و
              "جاهز للنشر، ولا تذكر أنك ذكاء اصطناعي، ولا تختلق أرقاماً.")
 
 
-def ai_prompt(mode, text, platform, language, numbers):
+AI_TOOLS = {
+    "كتابة ومحادثة": [
+        ("ChatGPT", "https://chatgpt.com", "محادثة وكتابة"),
+        ("Claude", "https://claude.ai", "كتابة وتحليل"),
+        ("Gemini", "https://gemini.google.com", "مساعد Google"),
+        ("Copilot", "https://copilot.microsoft.com", "مساعد Microsoft"),
+        ("Perplexity", "https://www.perplexity.ai", "بحث بمصادر"),
+        ("Grok", "https://grok.com", "مساعد xAI"),
+        ("DeepSeek", "https://chat.deepseek.com", "محادثة وبرمجة"),
+        ("Le Chat", "https://chat.mistral.ai", "مساعد Mistral"),
+        ("Jasper", "https://www.jasper.ai", "نصوص تسويقية"),
+        ("Copy.ai", "https://www.copy.ai", "نصوص إعلانية"),
+    ],
+    "صور": [
+        ("Midjourney", "https://www.midjourney.com", "صور فنية"),
+        ("Adobe Firefly", "https://firefly.adobe.com", "صور وتعديل"),
+        ("Leonardo", "https://leonardo.ai", "صور وشخصيات"),
+        ("Ideogram", "https://ideogram.ai", "نصوص داخل الصور"),
+        ("Canva", "https://www.canva.com", "تصميم جاهز"),
+        ("Krea", "https://www.krea.ai", "صور فورية"),
+        ("Recraft", "https://www.recraft.ai", "شعارات وأيقونات"),
+        ("Playground", "https://playground.com", "صور وتصميم"),
+        ("Bing Image Creator", "https://www.bing.com/images/create", "صور من Microsoft"),
+        ("ImageFX", "https://labs.google/fx/tools/image-fx", "صور من Google"),
+        ("Whisk", "https://labs.google/fx/tools/whisk", "دمج صور بالأوصاف"),
+    ],
+    "فيديو": [
+        ("Runway", "https://runwayml.com", "فيديو من نص أو صورة"),
+        ("Sora", "https://sora.com", "فيديو من OpenAI"),
+        ("Google Flow", "https://labs.google/fx/tools/flow", "فيديو Veo من Google"),
+        ("Kling", "https://klingai.com", "فيديو من نص"),
+        ("Pika", "https://pika.art", "فيديو قصير"),
+        ("Luma Dream Machine", "https://lumalabs.ai/dream-machine", "فيديو سينمائي"),
+        ("Hailuo", "https://hailuoai.video", "فيديو من MiniMax"),
+        ("HeyGen", "https://www.heygen.com", "مقدّم افتراضي"),
+        ("Synthesia", "https://www.synthesia.io", "فيديو بمقدّم افتراضي"),
+        ("CapCut", "https://www.capcut.com", "مونتاج وترجمة"),
+        ("InVideo", "https://invideo.io", "فيديو من فكرة"),
+        ("Descript", "https://www.descript.com", "مونتاج بالنص"),
+        ("Pictory", "https://pictory.ai", "فيديو من مقال"),
+    ],
+    "صوت وموسيقى": [
+        ("ElevenLabs", "https://elevenlabs.io", "تعليق صوتي"),
+        ("Suno", "https://suno.com", "أغاني وموسيقى"),
+        ("Udio", "https://www.udio.com", "موسيقى"),
+        ("Murf", "https://murf.ai", "تعليق صوتي"),
+    ],
+    "عروض ومستندات": [
+        ("Gamma", "https://gamma.app", "عروض ومستندات"),
+        ("Beautiful.ai", "https://www.beautiful.ai", "عروض تقديمية"),
+    ],
+}
+TOOL_URL = {name: url for tools in AI_TOOLS.values() for name, url, _ in tools}
+
+
+def ai_prompt(mode, text, platform, language, numbers, kind="صورة", tool=""):
     where = f" لمنصة {platform}" if platform else ""
     if mode == "ideas":
         return (f"اقترح 5 أفكار منشورات{where} حول: {text}. "
                 "لكل فكرة عنوان قصير وسطر يشرح المحتوى.")
+    if mode == "prompt":
+        target = f" لأداة {tool}" if tool else ""
+        return (f"اكتب برومبت إنجليزياً احترافياً لتوليد {kind}{target} من هذه الفكرة: {text}. "
+                "اذكر الأسلوب والإضاءة والتكوين (وللفيديو الحركة والمدة)، في فقرة واحدة جاهزة "
+                "للنسخ، ثم سطراً عربياً قصيراً يشرح الفكرة.")
     if mode == "caption":
         return (f"اكتب وصفاً جذاباً{where} بلغة {language} لهذه الفكرة: {text}. "
                 "ثم 8 وسوم مناسبة في سطر منفصل.")
@@ -614,6 +674,7 @@ def main(page: ft.Page):
     hidden = page.client_storage.get("hidden") or []
     state = {"tab": 0, "popular": True, "query": "", "busy": False, "filter": "all", "detail": None, "view": None, "post_filter": "الكل",
              "ai": {"mode": "ideas", "text": "", "platform": "", "language": "العربية",
+                    "kind": "صورة", "tool": "", "query": "",
                     "result": "", "error": "", "busy": False, "edit_key": False},
              "updated": page.client_storage.get("updated")}
     mode = page.client_storage.get("mode") or ("shared" if accounts else None)
@@ -1174,6 +1235,12 @@ def main(page: ft.Page):
         def set_platform(e):
             ai["platform"] = e.control.value or ""
 
+        def set_kind(e):
+            ai["kind"] = e.control.value or "صورة"
+
+        def set_tool(e):
+            ai["tool"] = e.control.value or ""
+
         def set_language(e):
             ai["language"] = e.control.value or "العربية"
 
@@ -1181,14 +1248,14 @@ def main(page: ft.Page):
             mode = ai["mode"]
             if ai["busy"]:
                 return
-            if mode != "report" and not ai["text"].strip():
+            if mode in ("ideas", "caption", "prompt") and not ai["text"].strip():
                 notify("اكتب الموضوع أو الفكرة أولاً")
                 return
             numbers = report_text(accounts, stats, history) + "\n" + "\n".join(
                 weekly_summary(accounts, stats, history))
             prompt = ai_prompt(mode, ai["text"].strip(),
                                ALL[ai["platform"]][1] if ai["platform"] else "",
-                               ai["language"], numbers)
+                               ai["language"], numbers, ai["kind"], ai["tool"])
             ai["busy"], ai["error"] = True, ""
             render()
 
@@ -1221,19 +1288,59 @@ def main(page: ft.Page):
             render()
 
         bases = list(dict.fromkeys(base(k) for k in order_keys(accounts)))
-        modes = (("ideas", "أفكار"), ("caption", "وصف ووسوم"), ("report", "تحليل أرقامي"))
+        modes = (("ideas", "أفكار"), ("caption", "وصف ووسوم"), ("prompt", "برومبت صورة/فيديو"),
+                 ("tools", "أدوات AI"), ("report", "تحليل أرقامي"))
         items = [head, ft.Row([
             ft.ElevatedButton(name, color="#FFFFFF", on_click=lambda e, m=mode: set_mode(m),
                               bgcolor=PURPLE if ai["mode"] == mode else CARD)
             for mode, name in modes], scroll=ft.ScrollMode.AUTO)]
+        if ai["mode"] == "tools":
+            rows = ft.Column(spacing=8, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
+
+            def fill():
+                query = ai["query"]
+                rows.controls = []
+                for group, tools in AI_TOOLS.items():
+                    found = [t for t in tools if query in t[0].lower() or query in t[2]]
+                    if found:
+                        rows.controls.append(ft.Text(group, size=15, color=CYAN,
+                                                     weight=ft.FontWeight.BOLD))
+                        rows.controls += [box(ft.Row([
+                            ft.Column([ft.Text(name, weight=ft.FontWeight.BOLD),
+                                       ft.Text(note, size=11, color=MUTED)],
+                                      spacing=0, expand=True),
+                            ft.ElevatedButton("فتح", data="tool",
+                                              on_click=lambda e, u=url: page.launch_url(u))]))
+                            for name, url, note in found]
+
+            def search(e):
+                ai["query"] = (e.control.value or "").lower().strip()
+                fill()
+                page.update()
+
+            fill()
+            items.append(ft.TextField(hint_text="بحث عن أداة...", prefix_icon=ft.Icons.SEARCH,
+                                      value=ai["query"], on_change=search, border_radius=14))
+            items.append(ft.Text("روابط لمواقع خارجية، وبعضها مدفوع أو غير متاح في كل الدول.",
+                                 size=11, color=MUTED))
+            items.append(rows)
+            return items
         if ai["mode"] != "report":
             items.append(ft.TextField(
-                label="الموضوع" if ai["mode"] == "ideas" else "الفكرة", data="ai-input",
+                label={"ideas": "الموضوع", "prompt": "فكرة الصورة أو الفيديو"}.get(ai["mode"], "الفكرة"),
+                data="ai-input",
                 multiline=True, min_lines=2, max_lines=5, value=ai["text"], on_change=set_text))
             row = [ft.Dropdown(label="المنصة", value=ai["platform"], expand=1,
                                on_change=set_platform,
                                options=[ft.dropdown.Option(key="", text="أي منصة")]
                                + [ft.dropdown.Option(key=b, text=ALL[b][1]) for b in bases])]
+            if ai["mode"] == "prompt":
+                row = [ft.Dropdown(label="النوع", value=ai["kind"], expand=1, on_change=set_kind,
+                                   options=[ft.dropdown.Option("صورة"), ft.dropdown.Option("فيديو")]),
+                       ft.Dropdown(label="الأداة", value=ai["tool"], expand=2, on_change=set_tool,
+                                   options=[ft.dropdown.Option(key="", text="أي أداة")]
+                                   + [ft.dropdown.Option(name) for group in ("صور", "فيديو")
+                                      for name, _, _ in AI_TOOLS[group]])]
             if ai["mode"] == "caption":
                 row.append(ft.Dropdown(label="اللغة", value=ai["language"], expand=1,
                                        on_change=set_language,
@@ -1253,7 +1360,11 @@ def main(page: ft.Page):
             items.append(ft.Row([
                 ft.ElevatedButton("نسخ", icon=ft.Icons.COPY, on_click=copy_result),
                 ft.ElevatedButton("حفظ في المحتوى", icon=ft.Icons.SAVE, data="ai-save",
-                                  on_click=save_result)], wrap=True))
+                                  on_click=save_result),
+                *([ft.ElevatedButton(f"افتح {ai['tool']}", icon=ft.Icons.OPEN_IN_NEW,
+                                     data="ai-open",
+                                     on_click=lambda e: page.launch_url(TOOL_URL[ai["tool"]]))]
+                  if ai["mode"] == "prompt" and ai["tool"] in TOOL_URL else [])], wrap=True))
         items.append(ft.TextButton("تغيير المفتاح", on_click=change_key))
         return items
 

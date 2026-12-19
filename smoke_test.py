@@ -121,6 +121,10 @@ for code, word in ((401, "المفتاح"), (429, "الطلبات"), (500, "500"
         assert word in str(error), error
 app.httpx.post = lambda *a, **k: _R(200, {"content": [{"type": "text", "text": "ok"}]})
 assert app.ai_request("k", "s", "p") == "ok"
+_names = [n for tools in app.AI_TOOLS.values() for n, _, _ in tools]
+assert len(_names) == len(set(_names)) == len(app.TOOL_URL) and len(_names) > 35
+assert all(u.startswith("https://") for u in app.TOOL_URL.values())
+assert "Midjourney" in app.ai_prompt("prompt", "قطة", "", "", "", "صورة", "Midjourney")
 assert app.valid_date("") == "" and app.valid_date("2026-12-31") == "2026-12-31"
 assert app.valid_date("31-12-2026") is None and app.valid_date("2026-13-01") is None
 assert [p["id"] for p in app.sort_posts(store["posts"])] == [2, 1, 3]
@@ -166,6 +170,20 @@ empty["ai_key"] = "sk-test-1234567890"
 app.ai_request = lambda key, system, prompt: "عنوان الفكرة\nتفاصيل"
 nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == "ai").on_click(None)
+next(c for c in everything() if c.data == "ai-input").on_change(MagicMock(control=MagicMock(value="قهوة")))
+next(c for c in everything() if c.data == "ai-go").on_click(None)
+next(c for c in everything() if c.data == "ai-save").on_click(None)
+def mode_button(label):
+    return next(c for c in everything() if isinstance(c, ft.ElevatedButton) and c.text == label)
+
+mode_button("أدوات AI").on_click(None)
+assert len([c for c in everything() if c.data == "tool"]) == len(app.TOOL_URL)
+mode_button("برومبت صورة/فيديو").on_click(None)
+next(c for c in everything() if c.data == "ai-input").on_change(MagicMock(control=MagicMock(value="قطة")))
+next(c for c in everything() if isinstance(c, ft.Dropdown) and c.label == "الأداة").on_change(MagicMock(control=MagicMock(value="Midjourney")))
+next(c for c in everything() if c.data == "ai-go").on_click(None)
+next(c for c in everything() if c.data == "ai-open").on_click(None)
+mode_button("أفكار").on_click(None)
 next(c for c in everything() if c.data == "ai-input").on_change(MagicMock(control=MagicMock(value="قهوة")))
 next(c for c in everything() if c.data == "ai-go").on_click(None)
 next(c for c in everything() if c.data == "ai-save").on_click(None)
