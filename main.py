@@ -510,59 +510,129 @@ AI_SYSTEM = ("أنت مساعد محترف لصناعة المحتوى على و
              "جاهز للنشر، ولا تذكر أنك ذكاء اصطناعي، ولا تختلق أرقاماً.")
 
 
+FREE, MIXED, PAID = "مجاني", "مجاني + مدفوع", "مدفوع"
 AI_TOOLS = {
     "كتابة ومحادثة": [
-        ("ChatGPT", "https://chatgpt.com", "محادثة وكتابة"),
-        ("Claude", "https://claude.ai", "كتابة وتحليل"),
-        ("Gemini", "https://gemini.google.com", "مساعد Google"),
-        ("Copilot", "https://copilot.microsoft.com", "مساعد Microsoft"),
-        ("Perplexity", "https://www.perplexity.ai", "بحث بمصادر"),
-        ("Grok", "https://grok.com", "مساعد xAI"),
-        ("DeepSeek", "https://chat.deepseek.com", "محادثة وبرمجة"),
-        ("Le Chat", "https://chat.mistral.ai", "مساعد Mistral"),
-        ("Jasper", "https://www.jasper.ai", "نصوص تسويقية"),
-        ("Copy.ai", "https://www.copy.ai", "نصوص إعلانية"),
+        ("ChatGPT", "https://chatgpt.com", "محادثة وكتابة", MIXED),
+        ("Claude", "https://claude.ai", "كتابة وتحليل", MIXED),
+        ("Gemini", "https://gemini.google.com", "مساعد Google", MIXED),
+        ("Copilot", "https://copilot.microsoft.com", "مساعد Microsoft", MIXED),
+        ("Perplexity", "https://www.perplexity.ai", "بحث بمصادر", MIXED),
+        ("Grok", "https://grok.com", "مساعد xAI", MIXED),
+        ("DeepSeek", "https://chat.deepseek.com", "محادثة وبرمجة", FREE),
+        ("Le Chat", "https://chat.mistral.ai", "مساعد Mistral", MIXED),
+        ("Meta AI", "https://www.meta.ai", "مساعد Meta", FREE),
+        ("Qwen Chat", "https://chat.qwen.ai", "مساعد Alibaba", FREE),
+        ("Kimi", "https://www.kimi.com", "مساعد Moonshot", FREE),
+        ("HuggingChat", "https://huggingface.co/chat", "نماذج مفتوحة", FREE),
+        ("Poe", "https://poe.com", "عدة نماذج في مكان واحد", MIXED),
+        ("Character.AI", "https://character.ai", "شخصيات حوارية", MIXED),
+        ("Jasper", "https://www.jasper.ai", "نصوص تسويقية", PAID),
+        ("Copy.ai", "https://www.copy.ai", "نصوص إعلانية", MIXED),
+        ("Writesonic", "https://writesonic.com", "نصوص ومقالات", MIXED),
+        ("Rytr", "https://rytr.me", "كتابة سريعة", MIXED),
+        ("QuillBot", "https://quillbot.com", "إعادة صياغة وتلخيص", MIXED),
+        ("Grammarly", "https://www.grammarly.com", "تدقيق الإنجليزية", MIXED),
     ],
     "صور": [
-        ("Midjourney", "https://www.midjourney.com", "صور فنية"),
-        ("Adobe Firefly", "https://firefly.adobe.com", "صور وتعديل"),
-        ("Leonardo", "https://leonardo.ai", "صور وشخصيات"),
-        ("Ideogram", "https://ideogram.ai", "نصوص داخل الصور"),
-        ("Canva", "https://www.canva.com", "تصميم جاهز"),
-        ("Krea", "https://www.krea.ai", "صور فورية"),
-        ("Recraft", "https://www.recraft.ai", "شعارات وأيقونات"),
-        ("Playground", "https://playground.com", "صور وتصميم"),
-        ("Bing Image Creator", "https://www.bing.com/images/create", "صور من Microsoft"),
-        ("ImageFX", "https://labs.google/fx/tools/image-fx", "صور من Google"),
-        ("Whisk", "https://labs.google/fx/tools/whisk", "دمج صور بالأوصاف"),
+        ("Midjourney", "https://www.midjourney.com", "صور فنية", PAID),
+        ("Adobe Firefly", "https://firefly.adobe.com", "صور وتعديل", MIXED),
+        ("Leonardo", "https://leonardo.ai", "صور وشخصيات", MIXED),
+        ("Ideogram", "https://ideogram.ai", "نصوص داخل الصور", MIXED),
+        ("Canva", "https://www.canva.com", "تصميم جاهز", MIXED),
+        ("Krea", "https://www.krea.ai", "صور فورية", MIXED),
+        ("Recraft", "https://www.recraft.ai", "شعارات وأيقونات", MIXED),
+        ("Playground", "https://playground.com", "صور وتصميم", MIXED),
+        ("Bing Image Creator", "https://www.bing.com/images/create", "صور من Microsoft", FREE),
+        ("Microsoft Designer", "https://designer.microsoft.com", "تصميم من Microsoft", FREE),
+        ("ImageFX", "https://labs.google/fx/tools/image-fx", "صور من Google", FREE),
+        ("Whisk", "https://labs.google/fx/tools/whisk", "دمج صور بالأوصاف", FREE),
+        ("NightCafe", "https://creator.nightcafe.studio", "صور فنية", MIXED),
+        ("Lexica", "https://lexica.art", "صور وبحث أوصاف", MIXED),
+        ("Freepik AI", "https://www.freepik.com/ai", "صور وتصاميم", MIXED),
+        ("Clipdrop", "https://clipdrop.co", "تعديل وإزالة خلفية", MIXED),
+        ("Photoroom", "https://www.photoroom.com", "صور منتجات", MIXED),
+        ("remove.bg", "https://www.remove.bg", "إزالة الخلفية", MIXED),
+        ("Fotor", "https://www.fotor.com", "تعديل صور", MIXED),
+        ("Pixlr", "https://pixlr.com", "تعديل صور", MIXED),
+        ("Magnific", "https://magnific.ai", "رفع جودة الصور", PAID),
+        ("Upscayl", "https://upscayl.org", "رفع الجودة (برنامج مفتوح)", FREE),
     ],
     "فيديو": [
-        ("Runway", "https://runwayml.com", "فيديو من نص أو صورة"),
-        ("Sora", "https://sora.com", "فيديو من OpenAI"),
-        ("Google Flow", "https://labs.google/fx/tools/flow", "فيديو Veo من Google"),
-        ("Kling", "https://klingai.com", "فيديو من نص"),
-        ("Pika", "https://pika.art", "فيديو قصير"),
-        ("Luma Dream Machine", "https://lumalabs.ai/dream-machine", "فيديو سينمائي"),
-        ("Hailuo", "https://hailuoai.video", "فيديو من MiniMax"),
-        ("HeyGen", "https://www.heygen.com", "مقدّم افتراضي"),
-        ("Synthesia", "https://www.synthesia.io", "فيديو بمقدّم افتراضي"),
-        ("CapCut", "https://www.capcut.com", "مونتاج وترجمة"),
-        ("InVideo", "https://invideo.io", "فيديو من فكرة"),
-        ("Descript", "https://www.descript.com", "مونتاج بالنص"),
-        ("Pictory", "https://pictory.ai", "فيديو من مقال"),
+        ("Runway", "https://runwayml.com", "فيديو من نص أو صورة", MIXED),
+        ("Sora", "https://sora.com", "فيديو من OpenAI", PAID),
+        ("Google Flow", "https://labs.google/fx/tools/flow", "فيديو Veo من Google", PAID),
+        ("Kling", "https://klingai.com", "فيديو من نص", MIXED),
+        ("Pika", "https://pika.art", "فيديو قصير", MIXED),
+        ("Luma Dream Machine", "https://lumalabs.ai/dream-machine", "فيديو سينمائي", MIXED),
+        ("Hailuo", "https://hailuoai.video", "فيديو من MiniMax", MIXED),
+        ("Vidu", "https://www.vidu.com", "فيديو من نص", MIXED),
+        ("Hedra", "https://www.hedra.com", "شخصيات متحدثة", MIXED),
+        ("HeyGen", "https://www.heygen.com", "مقدّم افتراضي", MIXED),
+        ("Synthesia", "https://www.synthesia.io", "فيديو بمقدّم افتراضي", MIXED),
+        ("D-ID", "https://www.d-id.com", "صور ناطقة", MIXED),
+        ("CapCut", "https://www.capcut.com", "مونتاج وترجمة", MIXED),
+        ("InVideo", "https://invideo.io", "فيديو من فكرة", MIXED),
+        ("Descript", "https://www.descript.com", "مونتاج بالنص", MIXED),
+        ("Pictory", "https://pictory.ai", "فيديو من مقال", PAID),
+        ("Veed", "https://www.veed.io", "مونتاج وترجمة", MIXED),
+        ("Kapwing", "https://www.kapwing.com", "مونتاج على المتصفح", MIXED),
+        ("OpusClip", "https://www.opus.pro", "مقاطع قصيرة من فيديو طويل", MIXED),
+        ("Vizard", "https://vizard.ai", "مقاطع قصيرة", MIXED),
+        ("Lumen5", "https://lumen5.com", "فيديو من نص", MIXED),
+        ("Fliki", "https://fliki.ai", "فيديو بصوت من نص", MIXED),
     ],
     "صوت وموسيقى": [
-        ("ElevenLabs", "https://elevenlabs.io", "تعليق صوتي"),
-        ("Suno", "https://suno.com", "أغاني وموسيقى"),
-        ("Udio", "https://www.udio.com", "موسيقى"),
-        ("Murf", "https://murf.ai", "تعليق صوتي"),
+        ("ElevenLabs", "https://elevenlabs.io", "تعليق صوتي", MIXED),
+        ("Suno", "https://suno.com", "أغاني وموسيقى", MIXED),
+        ("Udio", "https://www.udio.com", "موسيقى", MIXED),
+        ("Murf", "https://murf.ai", "تعليق صوتي", MIXED),
+        ("PlayHT", "https://play.ht", "تعليق صوتي", MIXED),
+        ("Speechify", "https://speechify.com", "قراءة النصوص بصوت", MIXED),
+        ("Stable Audio", "https://stableaudio.com", "موسيقى ومؤثرات", MIXED),
+        ("Mubert", "https://mubert.com", "موسيقى خلفية", MIXED),
+        ("Soundraw", "https://soundraw.io", "موسيقى للفيديو", PAID),
+        ("Moises", "https://moises.ai", "فصل الأصوات", MIXED),
+        ("Podcastle", "https://podcastle.ai", "بودكاست", MIXED),
+        ("Adobe Podcast", "https://podcast.adobe.com", "تنقية الصوت", FREE),
+        ("Otter", "https://otter.ai", "تفريغ الاجتماعات", MIXED),
     ],
-    "عروض ومستندات": [
-        ("Gamma", "https://gamma.app", "عروض ومستندات"),
-        ("Beautiful.ai", "https://www.beautiful.ai", "عروض تقديمية"),
+    "عروض وتصميم": [
+        ("Gamma", "https://gamma.app", "عروض ومستندات", MIXED),
+        ("Beautiful.ai", "https://www.beautiful.ai", "عروض تقديمية", PAID),
+        ("Pitch", "https://pitch.com", "عروض فرق العمل", MIXED),
+        ("Looka", "https://looka.com", "تصميم شعارات", PAID),
+        ("Namelix", "https://namelix.com", "أسماء علامات", FREE),
+    ],
+    "برمجة": [
+        ("GitHub Copilot", "https://github.com/features/copilot", "مساعد برمجة", MIXED),
+        ("Cursor", "https://cursor.com", "محرر أكواد", MIXED),
+        ("Replit", "https://replit.com", "برمجة وتطبيقات", MIXED),
+        ("Lovable", "https://lovable.dev", "تطبيقات من وصف", MIXED),
+        ("v0", "https://v0.dev", "واجهات من وصف", MIXED),
+        ("Bolt", "https://bolt.new", "تطبيقات من وصف", MIXED),
+    ],
+    "بحث وإنتاجية": [
+        ("NotebookLM", "https://notebooklm.google.com", "أسئلة على مستنداتك", MIXED),
+        ("Elicit", "https://elicit.com", "بحث علمي", MIXED),
+        ("Consensus", "https://consensus.app", "أبحاث بمصادر", MIXED),
+        ("Fireflies", "https://fireflies.ai", "تدوين الاجتماعات", MIXED),
+        ("Notion AI", "https://www.notion.com/product/ai", "ملاحظات ووثائق", PAID),
+        ("Zapier", "https://zapier.com", "أتمتة المهام", MIXED),
+        ("Make", "https://www.make.com", "أتمتة المهام", MIXED),
+        ("n8n", "https://n8n.io", "أتمتة (يمكن استضافته مجاناً)", MIXED),
+    ],
+    "إدارة السوشيال": [
+        ("Buffer", "https://buffer.com", "جدولة المنشورات", MIXED),
+        ("Later", "https://later.com", "جدولة وإنستجرام", MIXED),
+        ("Metricool", "https://metricool.com", "جدولة وتحليل", MIXED),
+        ("Hootsuite", "https://www.hootsuite.com", "إدارة الحسابات", PAID),
+        ("Predis", "https://predis.ai", "منشورات ومقاطع بالذكاء الاصطناعي", MIXED),
+        ("Ocoya", "https://www.ocoya.com", "محتوى وجدولة", PAID),
     ],
 }
-TOOL_URL = {name: url for tools in AI_TOOLS.values() for name, url, _ in tools}
+TOOL_URL = {name: url for tools in AI_TOOLS.values() for name, url, *_ in tools}
+PRICE_COLOR = {FREE: "#22E58A", MIXED: "#FFC531", PAID: "#FF8A65"}
 
 
 def ai_prompt(mode, text, platform, language, numbers, kind="صورة", tool=""):
@@ -674,7 +744,7 @@ def main(page: ft.Page):
     hidden = page.client_storage.get("hidden") or []
     state = {"tab": 0, "popular": True, "query": "", "busy": False, "filter": "all", "detail": None, "view": None, "post_filter": "الكل",
              "ai": {"mode": "ideas", "text": "", "platform": "", "language": "العربية",
-                    "kind": "صورة", "tool": "", "query": "",
+                    "kind": "صورة", "tool": "", "query": "", "price": "الكل",
                     "result": "", "error": "", "busy": False, "edit_key": False},
              "updated": page.client_storage.get("updated")}
     mode = page.client_storage.get("mode") or ("shared" if accounts else None)
@@ -1307,17 +1377,24 @@ def main(page: ft.Page):
                 query = ai["query"]
                 rows.controls = []
                 for group, tools in AI_TOOLS.items():
-                    found = [t for t in tools if query in t[0].lower() or query in t[2]]
+                    found = [t for t in tools if (query in t[0].lower() or query in t[2])
+                             and ai["price"] in ("الكل", t[3])]
                     if found:
                         rows.controls.append(ft.Text(group, size=15, color=CYAN,
                                                      weight=ft.FontWeight.BOLD))
                         rows.controls += [box(ft.Row([
-                            ft.Column([ft.Text(name, weight=ft.FontWeight.BOLD),
-                                       ft.Text(note, size=11, color=MUTED)],
-                                      spacing=0, expand=True),
+                            ft.Column([ft.Row([
+                                ft.Text(name, weight=ft.FontWeight.BOLD),
+                                ft.Container(ft.Text(price, size=10, color="#000000",
+                                                     weight=ft.FontWeight.BOLD),
+                                             bgcolor=PRICE_COLOR[price], border_radius=8,
+                                             padding=ft.padding.symmetric(2, 8))],
+                                wrap=True, spacing=8),
+                                ft.Text(note, size=11, color=MUTED)],
+                                spacing=0, expand=True),
                             ft.ElevatedButton("فتح", data="tool",
                                               on_click=lambda e, u=url: page.launch_url(u))]))
-                            for name, url, note in found]
+                            for name, url, note, price in found]
 
             def search(e):
                 ai["query"] = (e.control.value or "").lower().strip()
@@ -1327,7 +1404,17 @@ def main(page: ft.Page):
             fill()
             items.append(ft.TextField(hint_text="بحث عن أداة...", prefix_icon=ft.Icons.SEARCH,
                                       value=ai["query"], on_change=search, border_radius=14))
-            items.append(ft.Text("روابط لمواقع خارجية، وبعضها مدفوع أو غير متاح في كل الدول.",
+            def set_price(value):
+                ai["price"] = value
+                render()
+
+            items.append(ft.Row([
+                ft.ElevatedButton(name, color="#FFFFFF", data="price",
+                                  bgcolor=PURPLE if ai["price"] == name else CARD,
+                                  on_click=lambda e, n=name: set_price(n))
+                for name in ("الكل", FREE, MIXED, PAID)], scroll=ft.ScrollMode.AUTO))
+            items.append(ft.Text("«مجاني + مدفوع» يعني خطة مجانية محدودة وباقات مدفوعة. التسعير حسب "
+                                 "معلوماتي وقد يتغير، فراجع موقع الأداة. بعضها غير متاح في كل الدول.",
                                  size=11, color=MUTED))
             items.append(rows)
             return items
@@ -1346,7 +1433,7 @@ def main(page: ft.Page):
                        ft.Dropdown(label="الأداة", value=ai["tool"], expand=2, on_change=set_tool,
                                    options=[ft.dropdown.Option(key="", text="أي أداة")]
                                    + [ft.dropdown.Option(name) for group in ("صور", "فيديو")
-                                      for name, _, _ in AI_TOOLS[group]])]
+                                      for name, *_ in AI_TOOLS[group]])]
             if ai["mode"] == "caption":
                 row.append(ft.Dropdown(label="اللغة", value=ai["language"], expand=1,
                                        on_change=set_language,

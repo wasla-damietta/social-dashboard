@@ -121,9 +121,10 @@ for code, word in ((401, "المفتاح"), (429, "الطلبات"), (500, "500"
         assert word in str(error), error
 app.httpx.post = lambda *a, **k: _R(200, {"content": [{"type": "text", "text": "ok"}]})
 assert app.ai_request("k", "s", "p") == "ok"
-_names = [n for tools in app.AI_TOOLS.values() for n, _, _ in tools]
-assert len(_names) == len(set(_names)) == len(app.TOOL_URL) and len(_names) > 35
+_names = [n for tools in app.AI_TOOLS.values() for n, *_ in tools]
+assert len(_names) == len(set(_names)) == len(app.TOOL_URL) and len(_names) > 100
 assert all(u.startswith("https://") for u in app.TOOL_URL.values())
+assert all(t[3] in app.PRICE_COLOR for tools in app.AI_TOOLS.values() for t in tools)
 assert "Midjourney" in app.ai_prompt("prompt", "قطة", "", "", "", "صورة", "Midjourney")
 assert app.valid_date("") == "" and app.valid_date("2026-12-31") == "2026-12-31"
 assert app.valid_date("31-12-2026") is None and app.valid_date("2026-13-01") is None
@@ -184,6 +185,10 @@ def mode_button(label):
 
 mode_button("أدوات AI").on_click(None)
 assert len([c for c in everything() if c.data == "tool"]) == len(app.TOOL_URL)
+next(c for c in everything() if isinstance(c, ft.ElevatedButton) and c.text == app.PAID).on_click(None)
+_paid = [c for c in everything() if c.data == "tool"]
+assert 0 < len(_paid) < len(app.TOOL_URL)
+next(c for c in everything() if isinstance(c, ft.ElevatedButton) and c.text == "الكل").on_click(None)
 mode_button("برومبت صورة/فيديو").on_click(None)
 next(c for c in everything() if c.data == "ai-input").on_change(MagicMock(control=MagicMock(value="قطة")))
 next(c for c in everything() if isinstance(c, ft.Dropdown) and c.label == "الأداة").on_change(MagicMock(control=MagicMock(value="Midjourney")))
