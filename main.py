@@ -555,6 +555,16 @@ AI_SYSTEM = ("أنت مساعد محترف لصناعة المحتوى على و
 
 FREE, MIXED, PAID = "مجاني", "مجاني + مدفوع", "مدفوع"
 AI_TOOLS = {
+    "نشر وأتمتة وتحليل": [
+        ("Postiz", "https://postiz.com", "إدارة ونشر (مفتوح المصدر)", MIXED),
+        ("Zernio", "https://zernio.com", "واجهة واحدة لعدة منصات", MIXED),
+        ("Activepieces", "https://www.activepieces.com", "أتمتة مفتوحة المصدر", MIXED),
+        ("Dify", "https://dify.ai", "بناء مساعدين وأدوات ذكاء", MIXED),
+        ("vidIQ", "https://vidiq.com", "تحليل وSEO ليوتيوب", MIXED),
+        ("Ollama", "https://ollama.com", "تشغيل النماذج محلياً", FREE),
+        ("Groq", "https://console.groq.com", "نصوص سريعة بواجهة برمجية", MIXED),
+        ("OpenRouter", "https://openrouter.ai", "نماذج كثيرة بمفتاح واحد", MIXED),
+    ],
     "وكلاء ومساعدون آخرون": [
         ("Muse (Meta)", "https://ai.meta.com/muse/", "وكيل شخصي من Meta", MIXED),
         ("Manus", "https://manus.im", "وكيل ينفذ مهام كاملة", MIXED),
@@ -734,6 +744,13 @@ COMPAT = {
     "qwen": ("Qwen (Alibaba)", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
              "qwen-plus", "modelstudio.console.alibabacloud.com",
              "https://modelstudio.console.alibabacloud.com"),
+    "groq": ("Groq (سريع ومجاني بحد)", "https://api.groq.com/openai/v1/chat/completions",
+             "llama-3.3-70b-versatile", "console.groq.com", "https://console.groq.com/keys"),
+    "openrouter": ("OpenRouter (نماذج مجانية)", "https://openrouter.ai/api/v1/chat/completions",
+                   "meta-llama/llama-3.3-70b-instruct:free", "openrouter.ai/keys",
+                   "https://openrouter.ai/keys"),
+    "ollama": ("Ollama (محلي على جهازك)", "http://localhost:11434/v1/chat/completions",
+               "llama3.2", "ollama.com", "https://ollama.com"),
     "kimi": ("Kimi (Moonshot)", "https://api.moonshot.ai/v1/chat/completions", "kimi-k2-0905-preview",
              "platform.moonshot.ai", "https://platform.moonshot.ai/console/api-keys"),
 }
@@ -1476,7 +1493,8 @@ def main(page: ft.Page):
         chat = state["chat"]
         provider = page.client_storage.get("ai_provider") or (
             "claude" if page.client_storage.get("ai_key") else "gemini")
-        key = page.client_storage.get(KEY_NAME[provider])
+        key = page.client_storage.get(KEY_NAME[provider]) or (
+            "local" if provider == "ollama" else None)
 
         def back(e):
             state["view"] = None
@@ -1540,7 +1558,8 @@ def main(page: ft.Page):
         ai = state["ai"]
         provider = page.client_storage.get("ai_provider") or (
             "claude" if page.client_storage.get("ai_key") else "gemini")
-        key = page.client_storage.get(KEY_NAME[provider])
+        key = page.client_storage.get(KEY_NAME[provider]) or (
+            "local" if provider == "ollama" else None)
 
         def back(e):
             state["view"] = None
@@ -1569,7 +1588,9 @@ def main(page: ft.Page):
                                   bgcolor=BLUE if provider == name else CARD,
                                   on_click=lambda e, n=name: set_provider(n))
                 for name, label in (("gemini", "Gemini (مجاني)"), ("claude", "Claude (مدفوع)"),
-                                    *((n, i[0]) for n, i in COMPAT.items()))], wrap=True)]
+                                    *((n, i[0]) for n, i in COMPAT.items()
+                                      if n != "ollama"
+                                      or page.platform != ft.PagePlatform.ANDROID))], wrap=True)]
 
         def mode_row():
             return ft.Row([
