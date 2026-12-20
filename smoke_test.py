@@ -69,6 +69,9 @@ assert app.daily_change(store["history"], "youtube") == 500
 page = MagicMock()
 page.client_storage.get.side_effect = store.get
 page.run_thread.side_effect = lambda work: work()
+_orig_find_desktop = app.find_desktop_update
+app.find_desktop_update = lambda current: None
+app.find_update = lambda current: None
 app.main(page)
 assert store["accounts"]["tiktok"] == {"shared": True}
 assert "facebook" not in store["accounts"]
@@ -288,6 +291,32 @@ nav.selected_index = 4
 nav.on_change(MagicMock(control=nav))
 labels = [c.text for c in everything() if isinstance(c, ft.ElevatedButton)]
 assert "متابعة عجائب البحر" not in labels and "التحويل إلى حساباتي" not in labels
+_rel = [{"tag_name": "v30", "assets": [{"name": "a.apk", "browser_download_url": "x"}]},
+        {"tag_name": "desktop-5", "assets": [{"name": "w.zip", "browser_download_url": "u5"}]},
+        {"tag_name": "desktop-9", "assets": [{"name": "w.zip", "browser_download_url": "u9"}]},
+        {"tag_name": "desktop-12", "draft": True, "assets": [{"name": "w.zip", "browser_download_url": "u12"}]}]
+_real_get_json = app.get_json
+app.get_json = lambda url, params: _rel
+assert _orig_find_desktop(4) == (9, "u9")
+assert _orig_find_desktop(9) is None
+app.get_json = _real_get_json
+import os, tempfile
+_root = tempfile.mkdtemp()
+os.makedirs(os.path.join(_root, "inner", "data"))
+open(os.path.join(_root, "inner", "Social Counter.exe"), "w").close()
+assert app.find_payload(_root, "social counter.exe") == os.path.join(_root, "inner")
+assert app.find_payload(_root, "missing.exe") is None
+_script = app.update_script("C:\\src", "C:\\app", "C:\\app\\x.exe", 123)
+assert "robocopy" in _script and "PID eq 123" in _script and "start" in _script
+app.find_desktop_update = lambda current: None
 next(c for c in everything() if isinstance(c, ft.ElevatedButton) and c.text == "تحقق من التحديثات").on_click(None)
-desk.launch_url.assert_called()
+switch = next(c for c in everything() if c.data == "auto-update")
+assert switch.value is True
+switch.on_change(MagicMock(control=MagicMock(value=False)))
+assert desk_store["auto_update"] is False
+app.find_desktop_update = lambda current: (99, "https://example.invalid/w.zip")
+app.install_desktop_update = lambda url, progress=None: True
+next(c for c in everything() if isinstance(c, ft.ElevatedButton) and c.text == "تحقق من التحديثات").on_click(None)
+desk.open.assert_called()
+
 print("smoke test ok")

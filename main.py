@@ -1,5 +1,10 @@
 import json
+import os
 import re
+import subprocess
+import sys
+import tempfile
+import zipfile
 from datetime import date, datetime, timedelta
 from urllib.parse import quote
 
@@ -421,6 +426,88 @@ def find_update(current):
         if number > current and asset["name"].endswith(".apk"):
             return number, asset["browser_download_url"]
     return None
+
+
+DESKTOP_RELEASES = ("https://api.github.com/repos/wasla-damietta/social-dashboard/"
+                    "releases?per_page=30")
+
+
+def find_desktop_update(current):
+    """أحدث إصدار ويندوز (desktop-N) أكبر من الحالي: (الرقم، رابط zip) أو None."""
+    best = None
+    for release in get_json(DESKTOP_RELEASES, {}):
+        tag = str(release.get("tag_name", ""))
+        if not tag.startswith("desktop-") or release.get("draft"):
+            continue
+        number = int(tag.split("-", 1)[1])
+        for asset in release.get("assets", []):
+            if asset["name"].endswith(".zip") and number > current \
+                    and (best is None or number > best[0]):
+                best = (number, asset["browser_download_url"])
+    return best
+
+
+def app_folder():
+    """مجلد تشغيل التطبيق على ويندوز (مجلد ملف exe الجاري)."""
+    import ctypes
+    buffer = ctypes.create_unicode_buffer(1024)
+    ctypes.windll.kernel32.GetModuleFileNameW(None, buffer, 1024)
+    return buffer.value
+
+
+def find_payload(root, exe_name):
+    """المجلد داخل الأرشيف الذي يحوي ملف التشغيل."""
+    for folder, _, files in os.walk(root):
+        if any(f.lower() == exe_name.lower() for f in files):
+            return folder
+    return None
+
+
+def update_script(source, target, exe_path, pid):
+    return ("@echo off\r\n"
+            f":wait\r\ntasklist /FI \"PID eq {pid}\" 2>NUL | find \"{pid}\" >NUL\r\n"
+            "if not errorlevel 1 (timeout /t 1 /nobreak >NUL & goto wait)\r\n"
+            f"robocopy \"{source}\" \"{target}\" /E /IS /IT /R:3 /W:1 >NUL\r\n"
+            f"start \"\" \"{exe_path}\"\r\n"
+            f"rmdir /S /Q \"{os.path.dirname(source)}\" 2>NUL\r\n")
+
+
+def install_desktop_update(url, progress=lambda text: None):
+    """ينزّل الإصدار ويجهّز نص الاستبدال ويشغّله؛ يعيد True عند البدء."""
+    exe_path = app_folder()
+    target = os.path.dirname(exe_path)
+    probe = os.path.join(target, ".write-test")
+    try:
+        with open(probe, "w") as handle:
+            handle.write("x")
+        os.remove(probe)
+    except OSError:
+        raise ValueError("لا توجد صلاحية للكتابة في مجلد التطبيق، انقله إلى مجلد عادي")
+    work = tempfile.mkdtemp(prefix="socialcounter-")
+    archive = os.path.join(work, "update.zip")
+    progress("جاري التنزيل...")
+    try:
+        with httpx.stream("GET", url, timeout=120, follow_redirects=True) as response:
+            if response.status_code != 200:
+                raise ValueError("تعذر تنزيل التحديث")
+            with open(archive, "wb") as out:
+                for chunk in response.iter_bytes():
+                    out.write(chunk)
+    except httpx.HTTPError:
+        raise ValueError("تعذر تنزيل التحديث")
+    progress("جاري التجهيز...")
+    extracted = os.path.join(work, "files")
+    with zipfile.ZipFile(archive) as bundle:
+        bundle.extractall(extracted)
+    source = find_payload(extracted, os.path.basename(exe_path))
+    if not source:
+        raise ValueError("ملف التحديث غير مناسب")
+    script = os.path.join(work, "update.bat")
+    with open(script, "w", encoding="utf-8") as handle:
+        handle.write(update_script(source, target, exe_path, os.getpid()))
+    subprocess.Popen(["cmd", "/c", script], creationflags=0x00000008 | 0x00000200,
+                     close_fds=True)
+    return True
 
 
 def daily_change(history, key):
@@ -1834,14 +1921,14 @@ def main(page: ft.Page):
         return items
 
     def check_update(manual):
-        if page.platform != ft.PagePlatform.ANDROID:
-            if manual:  # تحديث الـ APK يخص أندرويد فقط
-                page.launch_url("https://github.com/wasla-damietta/social-dashboard/releases")
+        desktop = page.platform != ft.PagePlatform.ANDROID
+        if desktop and not manual and page.client_storage.get("auto_update") is False:
             return
+
         def work():
             try:
-                found = find_update(BUILD)
-            except (ValueError, KeyError, TypeError):
+                found = find_desktop_update(BUILD) if desktop else find_update(BUILD)
+            except (ValueError, KeyError, TypeError, httpx.HTTPError):
                 if manual:
                     notify("تعذر التحقق من التحديثات")
                 return
@@ -1850,6 +1937,9 @@ def main(page: ft.Page):
                     notify("لديك أحدث إصدار")
                 return
             number, url = found
+            if desktop:
+                desktop_update_dialog(number, url, not manual)
+                return
             dialog = ft.AlertDialog(
                 bgcolor=CARD, title=ft.Text(f"إصدار جديد {number}", rtl=True),
                 content=ft.Text("سيُنزَّل الملف، ثم اضغط عليه للتثبيت", rtl=True),
@@ -1860,6 +1950,42 @@ def main(page: ft.Page):
             page.open(dialog)
 
         page.run_thread(work)
+
+    def desktop_update_dialog(number, url, automatic):
+        status = ft.Text("سيُنزَّل التحديث ويُعاد تشغيل التطبيق. بياناتك تبقى كما هي.",
+                         rtl=True)
+        install_button = ft.ElevatedButton("تحديث الآن", data="update-now", bgcolor=BLUE,
+                                           color="#FFFFFF")
+        dialog = ft.AlertDialog(
+            bgcolor=CARD, title=ft.Text(f"إصدار جديد {number}", rtl=True), content=status,
+            actions=[ft.TextButton("لاحقاً", on_click=lambda e: page.close(dialog)),
+                     install_button])
+
+        def install(e=None):
+            install_button.disabled = True
+            page.update()
+
+            def run():
+                try:
+                    def progress(text):
+                        status.value = text
+                        page.update()
+                    install_desktop_update(url, progress)
+                except (ValueError, OSError, zipfile.BadZipFile) as error:
+                    status.value = str(error) or "فشل التحديث"
+                    install_button.disabled = False
+                    page.update()
+                    return
+                status.value = "سيُعاد التشغيل الآن..."
+                page.update()
+                page.window.destroy()
+
+            page.run_thread(run)
+
+        install_button.on_click = install
+        page.open(dialog)
+        if automatic:
+            install()
 
     def platform_card(key):
         name, arabic = ALL[key][0], ALL[key][1]
@@ -1969,6 +2095,11 @@ def main(page: ft.Page):
               if SHARED_OPTION else []),
             ft.ElevatedButton("تحقق من التحديثات", icon=ft.Icons.SYSTEM_UPDATE,
                               on_click=lambda e: check_update(True)),
+            *([ft.Switch(label="تحديث تلقائي عند فتح التطبيق", data="auto-update",
+                         value=page.client_storage.get("auto_update") is not False,
+                         on_change=lambda e: page.client_storage.set(
+                             "auto_update", bool(e.control.value)))]
+              if page.platform != ft.PagePlatform.ANDROID else []),
             ft.Text(f"الإصدار {BUILD}", size=12, color=MUTED),
             ft.ElevatedButton("حذف كل البيانات", icon=ft.Icons.DELETE, on_click=clear),
         ]
