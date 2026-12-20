@@ -274,6 +274,10 @@ next(c for c in everything() if c.data == "home-assistant").on_click(None)
 next(c for c in everything() if c.data == "chat-chip").on_click(None)
 assert any(isinstance(c, ft.Text) and c.value == "عنوان الفكرة\nتفاصيل" for c in everything())
 next(c for c in everything() if c.data == "chat-clear").on_click(None)
+from datetime import date as _d, timedelta as _td
+_h = {str(_d.today() - _td(days=3)): {"a": 100}, str(_d.today()): {"a": 130}}
+assert app.follower_delta(_h, "a", 7) == 30 and app.follower_delta(_h, "a", 1) is None
+assert app.follower_delta(_h, "zz", 7) is None
 # نسخة الكمبيوتر: تبدأ فارغة ولا تعرض خيار عجائب البحر
 app.SHARED_OPTION = False
 desk_store = {}
@@ -284,10 +288,21 @@ desk.run_thread.side_effect = lambda work: work()
 desk.platform = ft.PagePlatform.WINDOWS
 app.main(desk)
 assert desk.navigation_bar.visible is True and not desk_store.get("accounts")
-assert desk.window.width == 480
 page = desk
 nav = desk.navigation_bar
-nav.selected_index = 4
+assert len(nav.destinations) == 8 and desk.window.width > 900
+for _tab in range(len(nav.destinations)):  # كل تبويبات الكمبيوتر تُرسم دون أخطاء
+    nav.selected_index = _tab
+    nav.on_change(MagicMock(control=nav))
+    assert desk.update.called and everything()
+nav.selected_index = 1
+nav.on_change(MagicMock(control=nav))
+assert any(c.data == "games-link" for c in everything())
+nav.selected_index = 2
+nav.on_change(MagicMock(control=nav))
+assert next(c for c in everything() if c.data == "ai-tab-tools")
+next(c for c in everything() if c.data == "ai-tab-assistant").on_click(None)
+nav.selected_index = len(nav.destinations) - 1
 nav.on_change(MagicMock(control=nav))
 labels = [c.text for c in everything() if isinstance(c, ft.ElevatedButton)]
 assert "متابعة عجائب البحر" not in labels and "التحويل إلى حساباتي" not in labels

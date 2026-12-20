@@ -510,6 +510,19 @@ def install_desktop_update(url, progress=lambda text: None):
     return True
 
 
+def follower_delta(history, key, days, today=None):
+    """فرق متابعي حساب خلال آخر days يوماً (أو None إن لم تتوفر قراءتان)."""
+    today = today or date.today()
+    since = str(today - timedelta(days=days))
+    points = sorted(d for d in history if d >= since and key in history[d])
+    return history[points[-1]][key] - history[points[0]][key] if len(points) > 1 else None
+
+
+GAME_KEYS = "twitch kick steam epic_games playstation xbox nintendo roblox fortnite minecraft " \
+            "pubg call_of_duty valorant league_of_legends genshin_impact ea_sports ubisoft " \
+            "riot_games mobile_legends free_fire chess.com lichess".split()
+
+
 def daily_change(history, key):
     days = sorted(d for d in history if key in history[d])
     return history[days[-1]][key] - history[days[-2]][key] if len(days) > 1 else None
@@ -1002,6 +1015,10 @@ def main(page: ft.Page):
     if desktop:
         page.window.width, page.window.height = 480, 860
         page.window.min_width, page.window.min_height = 380, 600
+        # واجهة سطح المكتب واسعة: تبويبات إضافية ومساحة أكبر
+        page.window.width, page.window.height = 1180, 820
+        page.window.min_width = 700
+    TAB = {"home": 0, "reports": 1, "index": 2, "content": 3, "settings": 4}
     body = ft.Column(expand=True, scroll=ft.ScrollMode.AUTO, spacing=12,
                      horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
 
@@ -1029,6 +1046,15 @@ def main(page: ft.Page):
             cells = [ft.Container(x, expand=1) for x in items[i:i + 2]]
             if len(cells) == 1:
                 cells.append(ft.Container(expand=1))
+            rows.append(ft.Row(cells, spacing=10))
+        return rows
+
+    def columns(items):
+        count = 3 if desktop else 2
+        rows = []
+        for i in range(0, len(items), count):
+            cells = [ft.Container(x, expand=1) for x in items[i:i + count]]
+            cells += [ft.Container(expand=1) for _ in range(count - len(cells))]
             rows.append(ft.Row(cells, spacing=10))
         return rows
 
@@ -1257,7 +1283,7 @@ def main(page: ft.Page):
         else:
             status = f"الأرقام متزامنة · {len(linked)} منصات"
         circles = [ft.Container(dot_badge(k), on_click=lambda e, k=k: show(k)) for k in linked]
-        circles.append(ft.IconButton(ft.Icons.ADD, bgcolor=CARD, on_click=lambda e: go(2)))
+        circles.append(ft.IconButton(ft.Icons.ADD, bgcolor=CARD, on_click=lambda e: go(TAB["index"])))
         cards = {m[0]: metric_card(*m) for m in METRICS}
         items = [
             ft.Row([
@@ -1287,10 +1313,10 @@ def main(page: ft.Page):
                               data="home-all", on_click=toggle_home_all)
                 if len(linked) > 6 else ft.Container(),
                 ft.IconButton(ft.Icons.ADD, bgcolor=CARD, data="home-add",
-                              on_click=lambda e: go(2))], spacing=0),
+                              on_click=lambda e: go(TAB["index"]))], spacing=0),
         ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN))
         if shown:
-            items += pairs([detail_card(k) for k in shown])
+            items += columns([detail_card(k) for k in shown])
         items.append(box(ft.Column([
             title("مساعدك الذكي", ft.Icons.SMART_TOY),
             ft.Text("اسأل عن أرقامك واحصل على خطة ومنشورات جاهزة.", size=12, color=MUTED),
@@ -1319,7 +1345,7 @@ def main(page: ft.Page):
                            chart()])),
             box(ft.Column([title("مقارنة المنصات", ft.Icons.BAR_CHART), comparison(),
                            ft.ElevatedButton("التقرير الكامل", bgcolor=LINE, color=CYAN,
-                                             on_click=lambda e: go(1))],
+                                             on_click=lambda e: go(TAB["reports"]))],
                           horizontal_alignment=ft.CrossAxisAlignment.STRETCH)),
         ]
         return items
@@ -2104,7 +2130,92 @@ def main(page: ft.Page):
             ft.ElevatedButton("حذف كل البيانات", icon=ft.Icons.DELETE, on_click=clear),
         ]
 
-    views = [home, reports, index, content_tab, settings]
+    def games_tab():
+        mine = [k for k in order_keys(accounts) if base(k) in GAME_KEYS]
+        items = [ft.Row([title("الألعاب والبث", ft.Icons.SPORTS_ESPORTS),
+                         ft.IconButton(ft.Icons.ADD, bgcolor=CARD, data="games-add",
+                                       on_click=lambda e: go(TAB["index"]))],
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN)]
+        if not mine:
+            items.append(box(ft.Column([
+                ft.Text("لم تربط أي منصة ألعاب بعد (تويتش، كيك، ستيم، شطرنج...).", size=13),
+                ft.ElevatedButton("ربط منصة ألعاب", icon=ft.Icons.LINK, data="games-link",
+                                  bgcolor=BLUE, color="#FFFFFF",
+                                  on_click=lambda e: go(TAB["index"]))])))
+            return items
+        count = total({k: stats.get(k, {}) for k in mine}, "followers")
+        items.append(box(ft.Row([
+            ft.Column([ft.Text("متابعو منصات الألعاب", size=12, color=MUTED),
+                       ft.Text(f"{count:,}" if count is not None else "—", size=26,
+                               weight=ft.FontWeight.BOLD)], spacing=0, expand=True),
+            ft.Text(f"{len(mine)} حساب", color=MUTED)])))
+        items.append(box(ft.Column([
+            title("البث المباشر", ft.Icons.SENSORS),
+            ft.Text("حالة «مباشر الآن» وعدد المشاهدين لم تُفعَّل بعد، وتحتاج ربط تويتش بمعرّف "
+                    "تطبيق مطوّر. تظهر هنا حين نضيفها.", size=12, color=MUTED)])))
+        items += columns([detail_card(k) for k in mine])
+        return items
+
+    def ai_tab():
+        def card(label, note, icon, action, data):
+            return box(ft.Column([
+                ft.Row([ft.Icon(icon, color=PURPLE), ft.Text(label, weight=ft.FontWeight.BOLD)]),
+                ft.Text(note, size=12, color=MUTED),
+                ft.ElevatedButton("فتح", data=data, bgcolor=PURPLE, color="#FFFFFF",
+                                  on_click=lambda e: action())]))
+        return [
+            title("الذكاء الاصطناعي", ft.Icons.SMART_TOY),
+            *columns([
+                card("مساعدك الشخصي", "محادثة تعرف أرقامك وتقترح خطة ومنشورات",
+                     ft.Icons.CHAT, open_assistant, "ai-tab-assistant"),
+                card("أفكار منشورات", "أفكار جاهزة لكل منصة", ft.Icons.LIGHTBULB,
+                     lambda: open_ai("ideas"), "ai-tab-ideas"),
+                card("وصف ووسوم", "نص وهاشتاجات من فكرتك", ft.Icons.TAG,
+                     lambda: open_ai("caption"), "ai-tab-caption"),
+                card("برومبت صورة أو فيديو", "جاهز للصق في أدوات التوليد", ft.Icons.IMAGE,
+                     lambda: open_ai("prompt"), "ai-tab-prompt"),
+                card("تحليل أرقامي", "ملاحظات وخطوات للأسبوع القادم", ft.Icons.INSIGHTS,
+                     lambda: open_ai("report"), "ai-tab-report"),
+                card("قائمة الأدوات", f"أكثر من {len(TOOL_URL)} أداة مع وسم مجاني أو مدفوع",
+                     ft.Icons.APPS, lambda: open_ai("tools"), "ai-tab-tools"),
+            ]),
+        ]
+
+    def growth_tab():
+        linked = order_keys(accounts)
+        rows = []
+        for key in linked:
+            info = stats.get(key, {})
+
+            def cell(days):
+                value = follower_delta(history, key, days)
+                return ft.Text("—" if value is None else f"{value:+,}", size=13,
+                               color=MUTED if not value else (GREEN if value > 0 else "#FF6B7A"),
+                               width=70, text_align=ft.TextAlign.CENTER)
+            rows.append(ft.Container(ft.Row([
+                badge(key, 30),
+                ft.Text(account_name(key, accounts[key], True), expand=True, max_lines=1,
+                        overflow=ft.TextOverflow.ELLIPSIS),
+                ft.Text(f"{info['followers']:,}" if info.get("followers") is not None else "—",
+                        width=80, text_align=ft.TextAlign.CENTER),
+                cell(7), cell(30), cell(90)]),
+                on_click=lambda e, k=key: show(k)))
+        header = ft.Row([ft.Container(expand=True)] + [
+            ft.Text(t, size=11, color=MUTED, width=w, text_align=ft.TextAlign.CENTER)
+            for t, w in (("المتابعون", 80), ("7 أيام", 70), ("30 يوماً", 70), ("90 يوماً", 70))])
+        body_items = [header, *rows] if rows else [
+            ft.Text("اربط حساباتك لتظهر أرقام النمو.", color=MUTED)]
+        return [title("النمو", ft.Icons.TRENDING_UP),
+                ft.Text("تتراكم الأرقام كلما حدّثت التطبيق، فتظهر الفروق مع الوقت.",
+                        size=11, color=MUTED),
+                box(ft.Column(body_items, spacing=10))]
+
+    if desktop:
+        views = [home, games_tab, ai_tab, growth_tab, reports, index, content_tab, settings]
+        TAB.update(reports=4, index=5, content=6, settings=7)
+    else:
+        views = [home, reports, index, content_tab, settings]
+
 
     def render():
         if state["mode"] is None:
@@ -2137,12 +2248,13 @@ def main(page: ft.Page):
         bgcolor=CARD, indicator_color=BLUE,
         on_change=lambda e: go(e.control.selected_index),
         destinations=[
-            ft.NavigationBarDestination(icon=ft.Icons.HOME, label="الرئيسية"),
-            ft.NavigationBarDestination(icon=ft.Icons.BAR_CHART, label="التقارير"),
-            ft.NavigationBarDestination(icon=ft.Icons.EXPLORE, label="الفهرس"),
-            ft.NavigationBarDestination(icon=ft.Icons.EDIT_NOTE, label="المحتوى"),
-            ft.NavigationBarDestination(icon=ft.Icons.SETTINGS, label="الإعدادات"),
-        ])
+            ft.NavigationBarDestination(icon=icon, label=label)
+            for icon, label in (
+                (ft.Icons.HOME, "الرئيسية"),
+                *(((ft.Icons.SPORTS_ESPORTS, "الألعاب والبث"), (ft.Icons.SMART_TOY, "الذكاء"),
+                   (ft.Icons.TRENDING_UP, "النمو")) if desktop else ()),
+                (ft.Icons.BAR_CHART, "التقارير"), (ft.Icons.EXPLORE, "الفهرس"),
+                (ft.Icons.EDIT_NOTE, "المحتوى"), (ft.Icons.SETTINGS, "الإعدادات"))])
     page.navigation_bar = nav
     page.add(ft.SafeArea(ft.Container(body, padding=12, expand=True), expand=True))
     nav.visible = state["mode"] is not None
