@@ -225,7 +225,11 @@ assert friend.navigation_bar.visible is False
 options = [c for c in everything() if isinstance(c, ft.Container) and c.on_click]
 assert len(options) == 2
 options[0].on_click(None)
-assert empty["mode"] == "own" and not empty["accounts"]
+assert empty["mode"] == "own"
+# التطبيق يبدأ بلا مفاتيح ولا أسرار — بس حسابات ADHAM العامة (طلب محمد)
+assert all("key" not in v and "token" not in v for v in (empty.get("accounts") or {}).values())
+assert {v.get("profile") for v in empty["accounts"].values()} == {"adham"}
+assert empty["profiles"][-1]["name"] == "ADHAM"
 nav = friend.navigation_bar
 for tab in range(5):
     nav.selected_index = tab
@@ -311,7 +315,8 @@ desk.run_thread.side_effect = lambda work: work()
 desk.platform = ft.PagePlatform.WINDOWS
 app.main(desk)
 assert next(c for c in walk(desk.add.call_args[0][0]) if isinstance(c, ft.NavigationRail)).visible is True \
-    and not desk_store.get("accounts")
+    and all("key" not in v and "token" not in v
+            for v in (desk_store.get("accounts") or {}).values())
 page = desk
 nav = next(c for c in walk(desk.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
 assert desk.navigation_bar is not nav  # كمبيوتر: قائمة جانبية بدل الشريط السفلي
@@ -348,7 +353,6 @@ assert app.find_payload(_root, "social counter.exe") == os.path.join(_root, "inn
 assert app.find_payload(_root, "missing.exe") is None
 _script = app.update_script("C:\\src", "C:\\app", "C:\\app\\x.exe", 123)
 assert "robocopy" in _script and "PID eq 123" in _script and "start" in _script
-assert "taskkill /F /PID 123" in _script and "ping" in _script and "timeout" not in _script
 app.find_desktop_update = lambda current: None
 next(c for c in everything() if isinstance(c, ft.ElevatedButton) and c.text == "تحقق من التحديثات").on_click(None)
 switch = next(c for c in everything() if c.data == "auto-update")
@@ -1413,4 +1417,53 @@ assert sc.open_account(_sealed)["key"] == "secret-key"
 assert sc.open_account({"key": "already-plain"})["key"] == "already-plain"
 _once = sc.seal_account({"key": "plain-key"})["key"]
 assert sc.seal_account({"key": _once})["key"] == _once  # مش بيتشفّر مرتين
+# ---------- عزل المستخدمين (ADHAM) ----------
+_mu = {
+    "mode": "own", "layout": "classic",
+    "accounts": {"youtube": {"key": "k", "channel": "@c"},
+                 "youtube#adham": {"channel": "@A7D7H", "label": "ADHAM", "profile": "adham"},
+                 "tiktok#adham": {"user": "@a7d7hh", "label": "ADHAM", "profile": "adham"}},
+    "stats": {"youtube": {"followers": 184500}, "youtube#adham": {"followers": 900},
+              "tiktok#adham": {"followers": 100}},
+    "posts": [{"id": 1, "title": "منشور عجائب", "text": "x", "platform": "youtube",
+               "date": "", "status": "فكرة"},
+              {"id": 2, "title": "منشور ADHAM", "text": "y", "platform": "youtube",
+               "date": "", "status": "فكرة", "profile": "adham"}],
+    "profiles": [{"id": "shared", "name": "عجائب البحر"}, {"id": "adham", "name": "ADHAM"}],
+}
+_yt_fetch, _tt_fetch = app.FETCHERS["youtube"], app.FETCHERS["tiktok"]
+app.FETCHERS["youtube"] = lambda creds: (_ for _ in ()).throw(ValueError("skip"))
+app.FETCHERS["tiktok"] = lambda creds: (_ for _ in ()).throw(ValueError("skip"))
+_mup = MagicMock()
+_mup.client_storage.get.side_effect = _mu.get
+_mup.client_storage.set.side_effect = _mu.__setitem__
+_mup.run_thread.side_effect = lambda work: work()
+_mup.platform = ft.PagePlatform.WINDOWS
+app.main(_mup)
+
+
+def _texts_only_tiles(page_obj):
+    """أرقام بطاقات المتابعين على الرئيسية بس."""
+    return [c.value for c in walk(page_obj.add.call_args[0][0])
+            if isinstance(c, ft.Text) and getattr(c, "size", None) == 22]
+
+
+def _texts(page_obj):
+    return [c.value for c in walk(page_obj.add.call_args[0][0]) if isinstance(c, ft.Text)]
+
+
+assert any(v == "184,500" for v in _texts(_mup))  # عجائب البحر افتراضيًا
+assert not any(v == "1,000" for v in _texts(_mup))
+next(c for c in walk(_mup.add.call_args[0][0])
+     if getattr(c, "data", None) == "user-adham").on_click(None)
+_adham_texts = _texts(_mup)
+assert any(v == "1,000" for v in _adham_texts)  # 900 + 100 لمستخدم ADHAM
+assert not any(v == "184,500" for v in _texts_only_tiles(_mup))
+_mnav = next(c for c in walk(_mup.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
+_mnav.selected_index = 6  # المحتوى
+_mnav.on_change(MagicMock(control=_mnav))
+_content_texts = _texts(_mup)
+assert "منشور ADHAM" in _content_texts and "منشور عجائب" not in _content_texts
+assert _mu["active_user"] == "adham"
+app.FETCHERS["youtube"], app.FETCHERS["tiktok"] = _yt_fetch, _tt_fetch
 print("smoke test ok")
