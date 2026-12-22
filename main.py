@@ -17,12 +17,16 @@ import httpx
 
 from plugins import (PLUGINS as PUBLISHERS, TEMPLATE as PLUGIN_TEMPLATE, JsonPlugin,
                      PublishError, describe as plugin_describe, parse_spec, plugin_key)
-from providers import IMAGE_PROVIDERS, ProviderError
+from providers import IMAGE, KIND_NAME, PROVIDERS, TEXT, ProviderError, Router
+from providers import store
 
 import version
 
 BUILD = version.BUILD
 SHARED_OPTION = getattr(version, "SHARED_OPTION", True)  # نسخة الكمبيوتر تبدأ فارغة
+
+IMAGE_SIZES = [("ستوري 1080×1920", 1080, 1920), ("مربع 1080×1080", 1080, 1080),
+               ("أفقي 1920×1080", 1920, 1080)]
 
 BG, CARD, LINE, MUTED = "#070B2A", "#111A4A", "#26347A", "#9AA6D8"
 BLUE, CYAN, PURPLE, GREEN = "#0A6CFF", "#19D3FF", "#8B2CF5", "#22E58A"
@@ -1012,7 +1016,7 @@ def main(page: ft.Page):
                     "result": "", "error": "", "busy": False, "edit_key": False,
                     "image": {"busy": False, "error": "", "data": "", "url": "", "path": "",
                               "width": 0, "height": 0, "kb": 0, "prompt": "",
-                              "provider": "pollinations", "size": 0}},
+                              "note": "", "tried": [], "size": 0}},
              "chat": [], "chat_busy": False, "home_all": False, "panel_days": 30,
              "pub": {"text": "", "sel": set(), "results": [], "busy": False, "media": ""},
              "updated": page.client_storage.get("updated")}
@@ -1970,43 +1974,145 @@ def main(page: ft.Page):
                 ft.Row([field, ft.IconButton(ft.Icons.SEND, data="chat-send", bgcolor=PURPLE,
                                              on_click=lambda e: ask(field.value))])]
 
-    # ---------- توليد الصور والفيديو ----------
-    def media_creds(provider):
-        return page.client_storage.get(f"media_key_{provider.key}") or {}
+    # ---------- مزوّدو الذكاء والوكيل الرئيسي ----------
+    def ai_keys():
+        if "ai_keys" not in state:
+            state["ai_keys"] = store.load()
+        return state["ai_keys"]
 
-    def setup_media(key):
-        provider = IMAGE_PROVIDERS[key]
-        saved = media_creds(provider)
-        inputs = {name: ft.TextField(label=label, password=secret, can_reveal_password=secret,
-                                     value=saved.get(name, ""), data=f"media-field-{name}")
-                  for name, label, secret in provider.fields}
+    def save_ai_keys():
+        try:
+            store.save(state["ai_keys"])
+        except OSError as error:
+            notify("تعذر حفظ المفاتيح: " + str(error))
+
+    def ai_pins():
+        return page.client_storage.get("ai_pin") or {}
+
+    def router(task):
+        return Router(PROVIDERS, ai_keys(), pinned=ai_pins(),
+                      preferred=page.client_storage.get("ai_order") or [])
+
+    def open_providers():
+        state["view"] = "providers"
+        render()
+
+    def key_dialog(provider_key, index=None):
+        provider = PROVIDERS[provider_key]
+        entries = ai_keys().get(provider_key) or []
+        current = entries[index] if index is not None and index < len(entries) else {}
+        label = ft.TextField(label="اسم المفتاح (مثل: حسابي الأساسي)",
+                             value=current.get("label", ""), data="key-label")
+        value = ft.TextField(label="المفتاح", password=True, can_reveal_password=True,
+                             value=current.get("key", ""), data="key-value")
 
         def save(e):
-            page.client_storage.set(f"media_key_{key}", {n: (f.value or "").strip()
-                                                         for n, f in inputs.items()})
+            name = (label.value or "").strip() or "مفتاح"
+            secret = (value.value or "").strip()
+            if index is None:
+                if not secret:
+                    notify("الصق المفتاح أولاً")
+                    return
+                store.add(state["ai_keys"], provider_key, name, secret)
+            else:
+                store.update(state["ai_keys"], provider_key, index, name, secret)
+            save_ai_keys()
+            page.close(dialog)
+            render()
+
+        def drop(e):
+            store.remove(state["ai_keys"], provider_key, index)
+            save_ai_keys()
             page.close(dialog)
             render()
 
         dialog = ft.AlertDialog(
-            bgcolor=CARD, title=ft.Text(f"إعداد {provider.name}", rtl=True),
-            content=ft.Column([ft.Text(provider.help + " يُحفظ على جهازك دون تشفير.",
-                                       size=12, rtl=True), *inputs.values()],
+            bgcolor=CARD, title=ft.Text(
+                f"{provider.name}: " + ("تعديل مفتاح" if index is not None else "مفتاح جديد"),
+                rtl=True),
+            content=ft.Column([ft.Text(provider.help, size=12, rtl=True), label, value,
+                               ft.Text("يُحفظ مشفّراً على جهازك، ولا يُكتب في الكود ولا في git.",
+                                       size=11, color=MUTED, rtl=True)],
                               tight=True, width=380, scroll=ft.ScrollMode.AUTO),
             actions=[ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),
-                     ft.ElevatedButton("حفظ", data="media-save", bgcolor=BLUE,
+                     *([ft.TextButton("حذف", data="key-drop", on_click=drop)]
+                       if index is not None else []),
+                     ft.ElevatedButton("حفظ", data="key-save", bgcolor=BLUE,
                                        color="#FFFFFF", on_click=save)])
         page.open(dialog)
 
+    def providers_view():
+        keys = ai_keys()
+        pins = ai_pins()
+
+        def back(e):
+            state["view"] = None
+            render()
+
+        def pin(task, provider_key):
+            updated = dict(ai_pins())
+            if provider_key:
+                updated[task] = provider_key
+            else:
+                updated.pop(task, None)
+            page.client_storage.set("ai_pin", updated)
+            render()
+
+        cards = []
+        for provider_key, provider in PROVIDERS.items():
+            entries = keys.get(provider_key) or []
+            rows = [ft.Row([
+                ft.Column([ft.Text(provider.name, weight=ft.FontWeight.BOLD),
+                           ft.Text("، ".join(KIND_NAME[k] for k in provider.kinds()) or "—",
+                                   size=11, color=CYAN)], spacing=0, expand=True),
+                ft.Text(f"{len(entries)} مفتاح", size=11,
+                        color=GREEN if entries else "#FFB020")])]
+            for i, entry in enumerate(entries):
+                rows.append(ft.Row([
+                    ft.Text(entry.get("label") or "مفتاح", size=12, expand=True),
+                    ft.Text(store.mask(entry.get("key")), size=11, color=MUTED),
+                    ft.IconButton(ft.Icons.EDIT, data=f"key-edit-{provider_key}-{i}",
+                                  on_click=lambda e, k=provider_key, i=i: key_dialog(k, i))]))
+            rows.append(ft.ElevatedButton("إضافة مفتاح", icon=ft.Icons.ADD,
+                                          data=f"key-add-{provider_key}", bgcolor=BLUE,
+                                          color="#FFFFFF",
+                                          on_click=lambda e, k=provider_key: key_dialog(k)))
+            rows += [ft.Text(f"{model.label} · {KIND_NAME[model.kind]} · {price(model)}",
+                             size=11, color=MUTED) for model in provider.models]
+            cards.append(box(ft.Column(rows, spacing=6)))
+
+        def pin_row(task, label):
+            options = [ft.dropdown.Option(key="", text="الوكيل يختار (الأرخص ثم الأفضل)")]
+            options += [ft.dropdown.Option(key=key, text=provider.name)
+                        for key, provider in PROVIDERS.items() if provider.models_of(task)]
+            return ft.Dropdown(label=label, value=pins.get(task) or None, data=f"pin-{task}",
+                               options=options,
+                               on_change=lambda e, t=task: pin(t, e.control.value))
+
+        return [
+            ft.Row([ft.IconButton(ft.Icons.ARROW_BACK, on_click=back),
+                    title("مزوّدي الذكاء", ft.Icons.KEY), ft.Container(expand=True)]),
+            ft.Text("أضف أي عدد من المفاتيح لكل مزوّد. الوكيل الرئيسي يختار المزوّد والموديل "
+                    "لكل مهمة، ويبدّل تلقائياً لو فشل مفتاح أو نفد رصيده.", size=12,
+                    color=MUTED),
+            ft.Text(("المفاتيح مشفّرة بحساب ويندوز (DPAPI) داخل AppData." if store.encrypted()
+                     else "المفاتيح في ملف بصلاحيات المستخدم فقط على هذا النظام."),
+                    size=11, color=GREEN if store.encrypted() else "#FFB020"),
+            box(ft.Column([title("تثبيت مزوّد لمهمة", ft.Icons.PUSH_PIN),
+                           pin_row(IMAGE, "توليد الصور"), pin_row(TEXT, "النصوص والكتابة")])),
+            *cards,
+        ]
+
+    def price(model):
+        if model.cost == 0:
+            return "مجاني"
+        if model.cost is None:
+            return "تكلفة غير معروفة"
+        return "~$" + format(model.cost, ".3g") + " للطلب"
+
     def image_view(head, mode_bar):
         made = state["ai"]["image"]
-        provider = IMAGE_PROVIDERS.get(made["provider"]) or next(iter(IMAGE_PROVIDERS.values()))
-        creds = media_creds(provider)
-        chosen = provider.sizes[made["size"] % len(provider.sizes)]
-
-        def set_provider(e):
-            made["provider"] = e.control.value or provider.key
-            made["size"] = 0
-            render()
+        chosen = IMAGE_SIZES[made["size"] % len(IMAGE_SIZES)]
 
         def set_size(e):
             made["size"] = int(e.control.value or 0)
@@ -2020,23 +2126,26 @@ def main(page: ft.Page):
             if made["busy"]:
                 return
             made["busy"], made["error"] = True, ""
+            made["tried"] = []
             render()
-            size = provider.sizes[made["size"] % len(provider.sizes)]
+            size = IMAGE_SIZES[made["size"] % len(IMAGE_SIZES)]
 
             def work():
                 try:
-                    result = provider.generate(dict(creds), prompt, (size[1], size[2]))
+                    result = router(IMAGE).image(prompt, (size[1], size[2]))
+                    media = result.value
                     folder = os.path.join(tempfile.gettempdir(), "wasla-images")
                     os.makedirs(folder, exist_ok=True)
                     path = os.path.join(
-                        folder, f"ai-{datetime.now():%Y%m%d-%H%M%S}{result.extension}")
+                        folder, f"ai-{datetime.now():%Y%m%d-%H%M%S}{media.extension}")
                     with open(path, "wb") as file:
-                        file.write(result.data)
+                        file.write(media.data)
                     made.update(
-                        data=base64.b64encode(result.data).decode(),
-                        url=result.url, path=path, prompt=prompt,
-                        width=result.width or size[1], height=result.height or size[2],
-                        kb=max(1, len(result.data) // 1024), provider_name=provider.name)
+                        data=base64.b64encode(media.data).decode(), url=media.url,
+                        path=path, prompt=prompt,
+                        width=media.width or size[1], height=media.height or size[2],
+                        kb=max(1, len(media.data) // 1024), note=result.note,
+                        tried=[f"{name}: {message}" for name, _, message, _ in result.tried])
                 except (ProviderError, ValueError, OSError) as error:
                     made["error"] = str(error) or "تعذر توليد الصورة"
                 finally:
@@ -2054,33 +2163,35 @@ def main(page: ft.Page):
 
         items = [
             head, mode_bar,
-            ft.Row([ft.Dropdown(label="المزوّد", value=provider.key, expand=1, data="ai-image-provider",
-                                on_change=set_provider,
-                                options=[ft.dropdown.Option(key=k, text=p.name)
-                                         for k, p in IMAGE_PROVIDERS.items()]),
-                    ft.Dropdown(label="المقاس", value=str(made["size"]), expand=1,
+            ft.Row([ft.Dropdown(label="المقاس", value=str(made["size"]), expand=1,
                                 data="ai-image-size", on_change=set_size,
-                                options=[ft.dropdown.Option(key=str(i), text=s[0])
-                                         for i, s in enumerate(provider.sizes)])]),
+                                options=[ft.dropdown.Option(key=str(i), text=name)
+                                         for i, (name, _, _) in enumerate(IMAGE_SIZES)]),
+                    ft.Container(ft.TextButton("مزوّدي الذكاء", icon=ft.Icons.KEY,
+                                               data="ai-image-key",
+                                               on_click=lambda e: open_providers()),
+                                 padding=ft.padding.only(top=8))]),
             ft.TextField(label="وصف الصورة", data="ai-image-prompt", multiline=True,
                          min_lines=2, max_lines=5, value=state["ai"]["text"],
                          on_change=lambda e: state["ai"].update(text=e.control.value or "")),
             ft.Row([ft.ElevatedButton("جاري التوليد..." if made["busy"] else "ولّد صورة",
                                       icon=ft.Icons.IMAGE, data="ai-image-go", bgcolor=BLUE,
                                       color="#FFFFFF", disabled=made["busy"],
-                                      on_click=generate_image),
-                    ft.TextButton("إعداد المفتاح", icon=ft.Icons.KEY, data="ai-image-key",
-                                  on_click=lambda e: setup_media(provider.key))], wrap=True),
-            ft.Text(provider.help, size=11, color=MUTED)]
+                                      on_click=generate_image)]),
+            ft.Text(f"المزوّد: {pinned_name(IMAGE)}", size=11, color=MUTED)]
         if made["error"]:
             items.append(ft.Text(made["error"], color="#FF6B7A"))
+        if made["tried"]:
+            items.append(ft.Text("جرّب قبله: " + "، ".join(made["tried"]), size=11,
+                                 color="#FFB020"))
         if made["data"]:
             width = int(min(380, 400 * made["width"] / max(made["height"], 1)))
             items.append(box(ft.Column([
                 ft.Image(src_base64=made["data"], width=width, fit=ft.ImageFit.CONTAIN,
                          border_radius=14),
-                ft.Text(f"{made['width']}×{made['height']} · {made['kb']} كيلوبايت · "
-                        f"{made.get('provider_name', provider.name)}", size=11, color=MUTED)],
+                ft.Text(f"{made['width']}×{made['height']} · {made['kb']} كيلوبايت", size=11,
+                        color=MUTED),
+                ft.Text(made.get("note", ""), size=11, color=CYAN)],
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER)))
             items.append(ft.Row([
                 ft.ElevatedButton("حفظ في المحتوى", icon=ft.Icons.SAVE, data="ai-image-save",
@@ -2091,6 +2202,15 @@ def main(page: ft.Page):
                 ft.ElevatedButton("فتح الصورة", icon=ft.Icons.OPEN_IN_NEW, data="ai-image-open",
                                   on_click=lambda e: page.launch_url(made["url"]))], wrap=True))
         return items
+
+    def pinned_name(kind):
+        fixed = ai_pins().get(kind)
+        if fixed and fixed in PROVIDERS:
+            return PROVIDERS[fixed].name
+        ready = [p.name for k, p in PROVIDERS.items() if p.models_of(kind)
+                 and (ai_keys().get(k) or [])]
+        return "الوكيل يختار" + (f" ({len(ready)} جاهز)" if ready else " (لا يوجد مفتاح)")
+
 
     def open_ai(mode=None):
         if mode:
@@ -2110,7 +2230,10 @@ def main(page: ft.Page):
             render()
 
         head = ft.Row([ft.IconButton(ft.Icons.ARROW_BACK, on_click=back),
-                       title("استوديو الذكاء الاصطناعي", ft.Icons.AUTO_AWESOME)])
+                       title("استوديو الذكاء الاصطناعي", ft.Icons.AUTO_AWESOME),
+                       ft.Container(expand=True),
+                       ft.TextButton("مزوّدي الذكاء", icon=ft.Icons.KEY, data="ai-providers",
+                                     on_click=lambda e: open_providers())])
         modes = (("ideas", "أفكار"), ("caption", "وصف ووسوم"), ("prompt", "برومبت صورة/فيديو"),
                  ("image", "توليد صورة"), ("tools", "أدوات AI"), ("report", "تحليل أرقامي"))
 
@@ -2535,7 +2658,7 @@ def main(page: ft.Page):
             page.client_storage.remove("posts")
             for stored in (*KEY_NAME.values(), "ai_provider", "pub_log", "layout",
                            *(f"pub_{k}" for k in publishers()), "custom_plugins",
-                           *(f"media_key_{k}" for k in IMAGE_PROVIDERS),
+                           "ai_pin", "ai_order",
                            *(f"ai_model_{p}" for p in KEY_NAME)):
                 page.client_storage.remove(stored)
             errors.clear()
@@ -2561,6 +2684,8 @@ def main(page: ft.Page):
               if SHARED_OPTION else []),
             ft.ElevatedButton("الإضافات", icon=ft.Icons.EXTENSION, data="open-plugins",
                               on_click=lambda e: open_plugins()),
+            ft.ElevatedButton("مزوّدي الذكاء", icon=ft.Icons.KEY, data="open-providers",
+                              on_click=lambda e: open_providers()),
             ft.Text("شكل الشاشة الرئيسية", weight=ft.FontWeight.BOLD),
             ft.Row([ft.ElevatedButton(
                 label, data=f"layout-{name}", color="#FFFFFF",
@@ -2937,6 +3062,8 @@ def main(page: ft.Page):
                 body.controls = publish_view()
             elif state["view"] == "plugins":
                 body.controls = plugins_view(True)
+            elif state["view"] == "providers":
+                body.controls = providers_view()
             elif state["view"] == "assistant":
                 body.controls = assistant_view()
             elif state["view"] == "income":
