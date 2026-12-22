@@ -154,7 +154,7 @@ class JsonPlugin(Plugin):
         self.fields = [(f["name"], f.get("label") or f["name"], bool(f.get("secret")))
                        for f in spec.get("fields", [])]
 
-    def publish(self, creds, text):
+    def publish(self, creds, text, media=""):
         self.check(text)
         values = {**{n: (creds or {}).get(n, "") for n, _, _ in self.fields}, "text": text}
         request = self.spec["request"]
