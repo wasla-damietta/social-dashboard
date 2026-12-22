@@ -25,6 +25,7 @@ from plugins import (PLUGINS as PUBLISHERS, TEMPLATE as PLUGIN_TEMPLATE, JsonPlu
 from providers import IMAGE, KIND_NAME, PROVIDERS, TEXT, TEXT_PROVIDERS, ProviderError, Router
 from providers import store
 import agents as agents_mod
+import secure
 import api.client as api_client
 import browser.page as browser_page
 import browser.store as browser_store
@@ -1194,7 +1195,11 @@ def main(page: ft.Page):
     page.bgcolor = BG
     page.padding = 0
 
-    accounts = page.client_storage.get("accounts") or {}
+    accounts = secure.open_all(page.client_storage.get("accounts") or {})
+
+    def store_accounts():
+        """يخزّن نسخة مشفّرة، والقيم في الذاكرة تفضل مقروءة."""
+        page.client_storage.set("accounts", secure.seal_all(accounts))
     stats = page.client_storage.get("stats") or {}
     history = page.client_storage.get("history") or {}
     goals = page.client_storage.get("goals") or {}
@@ -1284,7 +1289,7 @@ def main(page: ft.Page):
                 if state["mode"] == "shared":
                     try:
                         merge_shared(load_shared(), accounts, stats, history, errors, hidden)
-                        page.client_storage.set("accounts", accounts)
+                        store_accounts()
                     except (ValueError, KeyError, TypeError, AttributeError):
                         notify("تعذر تحميل أرقام عجائب البحر")
                 for key, creds in list(accounts.items()):
@@ -1334,7 +1339,7 @@ def main(page: ft.Page):
                 notify("أكمل كل الحقول")
                 return
             accounts[key] = creds
-            page.client_storage.set("accounts", accounts)
+            store_accounts()
             page.close(dialog)
             refresh()
 
