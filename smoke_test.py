@@ -1466,4 +1466,48 @@ _content_texts = _texts(_mup)
 assert "منشور ADHAM" in _content_texts and "منشور عجائب" not in _content_texts
 assert _mu["active_user"] == "adham"
 app.FETCHERS["youtube"], app.FETCHERS["tiktok"] = _yt_fetch, _tt_fetch
+# ---------- روابط المساعدين تفتح في المتصفح الداخلي ----------
+assert app.links_in("شوف https://example.com/a و https://example.com/a و https://x.dev/b.") == [
+    "https://example.com/a", "https://x.dev/b"]
+assert app.links_in("مفيش روابط") == []
+
+_opened = []
+_orig_open = app.browser_window.open_window
+app.browser_window.open_window = lambda url, title="المتصفح": _opened.append(url)
+
+deskL = MagicMock()
+deskL.client_storage.get.side_effect = desk_store.get
+deskL.client_storage.set.side_effect = desk_store.__setitem__
+deskL.run_thread.side_effect = lambda work: work()
+deskL.platform = ft.PagePlatform.WINDOWS
+app.main(deskL)
+_lnav = next(c for c in walk(deskL.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
+_lnav.selected_index = 6
+_lnav.on_change(MagicMock(control=_lnav))
+_lc = [c for root in [deskL.add.call_args[0][0]] for c in walk(root)]
+next(c for c in _lc if getattr(c, "data", None) == "open-agents").on_click(None)
+_ag = [c for root in [deskL.add.call_args[0][0]] for c in walk(root)]
+next(c for c in _ag if getattr(c, "data", None) == "agent-input").on_change(
+    MagicMock(control=MagicMock(value="ابحث عن مصادر")))
+ac.assistant_run = lambda base, assistant_id, message, context=None, provider="", model="", history=None, token="": {
+    "assistant_id": assistant_id,
+    "reply": "أفضل مصدر: https://example.com/source\nACTION: reply | c1 | تم",
+    "missing": [], "actions": []}
+next(c for c in _ag if getattr(c, "data", None) == "agent-run").on_click(None)
+_ag = [c for root in [deskL.add.call_args[0][0]] for c in walk(root)]
+_links = [c for c in _ag if str(getattr(c, "data", "")).startswith("agent-link-")]
+assert _links, "لازم يظهر زر لفتح الرابط"
+_links[0].on_click(None)
+assert _opened and _opened[-1] == "https://example.com/source"  # اتفتح جوه المتصفح
+_browser = [c for root in [deskL.add.call_args[0][0]] for c in walk(root)]
+assert any(getattr(c, "data", None) == "browser-address" for c in _browser)  # شاشة المتصفح
+assert any(getattr(c, "data", None) == "browser-engine" for c in _browser)
+app.browser_window.open_window = _orig_open
+# بديل «افتح في متصفح النظام» شغال (مش NameError) لما المحرك مش متاح
+_launched = []
+deskL.launch_url = lambda url: _launched.append(url)
+_out = [c for c in walk(deskL.add.call_args[0][0]) if getattr(c, "data", None) == "browser-outside"]
+if _out:
+    _out[0].on_click(None)
+    assert _launched == ["https://example.com/source"]
 print("smoke test ok")
