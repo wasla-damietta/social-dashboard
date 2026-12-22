@@ -880,7 +880,8 @@ _controls = [c for root in [desk2.add.call_args[0][0]] for c in walk(root)]
 assert any(getattr(c, "data", None) == "browser-address" for c in _controls)
 assert any(getattr(c, "data", None) == "agent-summary" for c in _controls)
 assert any(getattr(c, "data", None) == "agent-fill" for c in _controls)
-assert any(c.__class__.__name__ == "WebView" for c in _controls)
+assert any(getattr(c, "data", None) in ("browser-open", "browser-outside") for c in _controls)
+assert any(isinstance(c, ft.Text) and "المحرك" in (c.value or "") for c in _controls)
 _nav2.selected_index = 8  # الإعدادات: عنوان الباك اند + سطر الجلسات
 _nav2.on_change(MagicMock(control=_nav2))
 _settings = [c for root in [desk2.add.call_args[0][0]] for c in walk(root)]
