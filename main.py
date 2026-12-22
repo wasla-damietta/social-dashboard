@@ -2827,8 +2827,8 @@ def main(page: ft.Page):
         stale = [k for k in linked if k in errors]
         if stale:
             insights.append(f"{len(stale)} حسابات قراءتها غير مباشرة، حدّثها لاحقاً")
-        insight_row = ft.Row([ft.Container(box(ft.Text(t, size=12)), expand=1) for t in insights],
-                             wrap=True)
+        insight_row = ft.Row([box(ft.Text(t, size=12)) for t in insights], wrap=True,
+                             spacing=8)
 
         side = ft.Column([
             ft.Row([ft.Container(tile("المتابعون", total(stats, "followers")), expand=1),
