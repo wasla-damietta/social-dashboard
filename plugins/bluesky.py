@@ -11,7 +11,7 @@ class Bluesky(Plugin):
               ("password", "كلمة مرور تطبيق (App Password) وليست كلمة مرورك", True)]
     help = "أنشئ App Password من إعدادات الحساب > الخصوصية والأمان."
 
-    def publish(self, creds, text):
+    def publish(self, creds, text, media=""):
         session = post_json(f"{HOST}/com.atproto.server.createSession",
                             {"identifier": creds["handle"], "password": creds["password"]}).json()
         token, did = session.get("accessJwt"), session.get("did")
