@@ -14,6 +14,7 @@ import flet.canvas as cv
 import httpx
 
 from plugins import PLUGINS as PUBLISHERS, PublishError
+from socialverse_client import DEFAULT_URL, SocialVerseClient, SocialVerseError
 
 import version
 
@@ -80,6 +81,14 @@ FIELDS.update({
 })
 RELIABLE = set(FIELDS)  # منصات لها قراءة مخصصة، والباقي قراءة عامة تجريبية
 AUTO = set(FIELDS)
+
+# ترجمة عربية لحقول الربط التي يطلبها الباك اند (والباقي يظهر كما هو)
+SV_FIELD_LABELS = {
+    "bot_token": "رمز البوت (من @BotFather)",
+    "bot_token_help": "أنشئ بوتاً من @BotFather وأضفه مشرفاً في قناتك.",
+    "chat_id": "القناة أو المحادثة",
+    "chat_id_help": "اسم قناة عام مثل @my_channel أو رقم المحادثة.",
+}
 
 METRICS = [
     ("views", "إجمالي المشاهدات", ft.Icons.VISIBILITY, ["#5B12B8", "#8B2CF5"]),
@@ -1008,7 +1017,11 @@ def main(page: ft.Page):
                     "result": "", "error": "", "busy": False, "edit_key": False},
              "chat": [], "chat_busy": False, "home_all": False,
              "pub": {"text": "", "sel": set(), "results": [], "busy": False},
+             "sv": {"plugins": [], "accounts": [], "posts": [], "health": None,
+                    "error": "", "busy": False, "text": "", "sel": set(),
+                    "result": [], "loaded": False},
              "updated": page.client_storage.get("updated")}
+    sv = state["sv"]
     mode = page.client_storage.get("mode") or ("shared" if accounts else None)
     if not SHARED_OPTION:
         mode = "own"
@@ -1776,6 +1789,228 @@ def main(page: ft.Page):
               if log else []),
         ]
 
+    def sv_client():
+        return SocialVerseClient(
+            page.client_storage.get("sv_url") or DEFAULT_URL,
+            page.client_storage.get("sv_api_key") or "")
+
+    def sv_fetch():
+        """كل القراءات من الباك اند في مكان واحد."""
+        try:
+            client = sv_client()
+            sv["plugins"] = client.plugins().get("plugins", [])
+            sv["accounts"] = client.accounts()
+            sv["posts"] = client.posts()
+            sv["health"] = client.health()
+            sv["error"] = ""
+        except SocialVerseError as error:
+            sv["error"] = error.message
+            sv["plugins"], sv["accounts"], sv["posts"], sv["health"] = [], [], [], None
+        sv["loaded"] = True
+
+    def sv_task(work, message=None):
+        """ينفّذ طلباً للباك اند خارج خيط الواجهة ثم يحدّث الشاشة."""
+        if sv["busy"]:
+            return
+        sv["busy"] = True
+        render()
+
+        def run():
+            try:
+                work()
+            except SocialVerseError as error:
+                sv["result"] = [("failed", error.message)]
+            finally:
+                sv_fetch()
+                sv["busy"] = False
+                render()
+            if message and not sv["error"]:
+                notify(message)
+
+        page.run_thread(run)
+
+    def sv_toggle(plugin, value):
+        sv_task(lambda: sv_client().set_enabled(plugin["id"], value))
+
+    def sv_open_connect(plugin, fields):
+        inputs, rows = {}, []
+        for field in fields:
+            name = field["name"]
+            secret = bool(field.get("secret"))
+            inputs[name] = ft.TextField(
+                label=SV_FIELD_LABELS.get(name, field.get("label") or name),
+                password=secret, can_reveal_password=secret,
+                hint_text=field.get("placeholder") or "", data=f"sv-field-{name}")
+            rows.append(inputs[name])
+            hint = SV_FIELD_LABELS.get(f"{name}_help") or field.get("help")
+            if hint:
+                rows.append(ft.Text(hint, size=11, color=MUTED))
+
+        def save(e):
+            values = {name: (f.value or "").strip() for name, f in inputs.items()}
+            if any(not value for value in values.values()):
+                notify("أكمل كل الحقول")
+                return
+            page.close(dialog)
+            sv_task(lambda: sv_client().connect(plugin["id"], values), "تم ربط الحساب")
+
+        dialog = ft.AlertDialog(
+            bgcolor=CARD, title=ft.Text(f"ربط {plugin['name']}", rtl=True),
+            content=ft.Column([ft.Text("يُحفظ الرمز مشفّراً في الباك اند، لا على الجهاز.",
+                                       size=12, rtl=True, color=MUTED), *rows],
+                              tight=True, width=400, scroll=ft.ScrollMode.AUTO, rtl=True),
+            actions=[ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),
+                     ft.ElevatedButton("اربط", data=f"sv-connect-save-{plugin['id']}",
+                                       bgcolor=BLUE, color="#FFFFFF", on_click=save)])
+        page.open(dialog)
+
+    def sv_connect(plugin):
+        def work():
+            info = sv_client().connect_start(plugin["id"])
+            if info.get("authorize_url"):
+                page.launch_url(info["authorize_url"])
+                notify("أكمل الموافقة في المتصفح ثم أعد المحاولة")
+                return
+            sv_open_connect(plugin, info.get("fields") or [])
+
+        sv_task(work)
+
+    def sv_disconnect(account):
+        sv_task(lambda: sv_client().disconnect(account["id"]), "تم فصل الحساب")
+
+    def sv_send():
+        text = (sv["text"] or "").strip()
+        if not text:
+            notify("اكتب المنشور أولاً")
+            return
+        if not sv["sel"]:
+            notify("اربط حساباً واختره أولاً")
+            return
+
+        def work():
+            client = sv_client()
+            post = client.create_post(text, sorted(sv["sel"]))
+            outcome = client.publish(post["id"])
+            sv["result"] = [
+                (target.get("status"),
+                 target.get("url") or target.get("error") or target.get("external_post_id") or "")
+                for target in outcome["post"]["targets"]]
+            sv["text"] = ""
+
+        sv_task(work)
+
+    def sv_status_color(status):
+        return {"published": GREEN, "partial": "#FFB020", "failed": "#FF6B7A"}.get(status, MUTED)
+
+    def socialverse_view():
+        def back(e):
+            state["view"] = None
+            render()
+
+        def save_url(e):
+            page.client_storage.set("sv_url", (e.control.value or "").strip())
+
+        def save_key(e):
+            page.client_storage.set("sv_api_key", (e.control.value or "").strip())
+
+        def set_text(e):
+            sv["text"] = e.control.value or ""
+
+        def toggle_account(account_id, value):
+            (sv["sel"].add if value else sv["sel"].discard)(account_id)
+
+        health = sv["health"]
+        if health:
+            link = f"متصل · قاعدة البيانات {health.get('database')} · إضافات {health.get('plugins')}"
+            link_color = GREEN
+        elif sv["error"]:
+            link, link_color = sv["error"], "#FFB020"
+        else:
+            link, link_color = "لم يتم الاتصال بعد", MUTED
+
+        plugin_rows = []
+        for plugin in sv["plugins"]:
+            mine = [a for a in sv["accounts"] if a["plugin_id"] == plugin["id"]]
+            plugin_rows.append(ft.Column([
+                ft.Row([
+                    ft.Switch(value=plugin["enabled"], data=f"sv-enable-{plugin['id']}",
+                              on_change=lambda e, p=plugin: sv_toggle(p, e.control.value)),
+                    ft.Column([
+                        ft.Text(f"{plugin['name']} · {plugin['version']}", size=14,
+                                weight=ft.FontWeight.BOLD),
+                        ft.Text("، ".join(plugin["capabilities"]) + f" · {plugin['auth_type']}",
+                                size=11, color=MUTED)],
+                        spacing=0, expand=True),
+                    ft.ElevatedButton("ربط حساب", icon=ft.Icons.LINK,
+                                      data=f"sv-connect-{plugin['id']}",
+                                      bgcolor=BLUE if plugin["enabled"] else CARD,
+                                      color="#FFFFFF",
+                                      on_click=lambda e, p=plugin: sv_connect(p)),
+                ], spacing=8),
+                *[ft.Row([
+                    ft.Icon(ft.Icons.CHECK_CIRCLE, size=14, color=GREEN),
+                    ft.Text(a["display_name"], size=12, expand=True),
+                    ft.IconButton(ft.Icons.LINK_OFF, icon_size=16, tooltip="فصل",
+                                  data=f"sv-unlink-{a['id']}",
+                                  on_click=lambda e, a=a: sv_disconnect(a)),
+                ], spacing=6) for a in mine],
+            ], spacing=4))
+        if not plugin_rows:
+            plugin_rows = [ft.Text("لا توجد إضافات مثبّتة في الباك اند." if not sv["error"]
+                                   else "شغّل الباك اند ثم اضغط «تحديث».", color=MUTED)]
+
+        account_rows = [ft.Checkbox(
+            label=a["display_name"], value=a["id"] in sv["sel"], data=f"sv-account-{a['id']}",
+            on_change=lambda e, a=a: toggle_account(a["id"], e.control.value))
+            for a in sv["accounts"]]
+        results = [ft.Text(("✓ " if status == "published" else "✗ ") + str(detail),
+                           size=12, color=sv_status_color(status), selectable=True)
+                   for status, detail in sv["result"]]
+        recent = [ft.Row([
+            ft.Text(p["status"], size=11, color=sv_status_color(p["status"]), width=70),
+            ft.Text(p["body"][:60], size=12, expand=True),
+        ]) for p in (sv["posts"] or [])[:8]]
+
+        return [
+            ft.Row([ft.IconButton(ft.Icons.ARROW_BACK, on_click=back),
+                    title("سوشيالفيرس", ft.Icons.HUB)]),
+            box(ft.Column([
+                ft.Text("عنوان الباك اند", size=12, color=MUTED),
+                ft.TextField(value=page.client_storage.get("sv_url") or DEFAULT_URL,
+                             data="sv-url", on_change=save_url, dense=True),
+                ft.TextField(label="مفتاح الوصول (اختياري)", password=True,
+                             can_reveal_password=True, dense=True,
+                             value=page.client_storage.get("sv_api_key") or "",
+                             data="sv-api-key", on_change=save_key),
+                ft.Row([
+                    ft.ElevatedButton("تحديث", icon=ft.Icons.REFRESH, data="sv-refresh",
+                                      on_click=lambda e: sv_task(lambda: None)),
+                    ft.Text(link, size=11, color=link_color, expand=True),
+                ], spacing=8),
+            ], spacing=6)),
+            *([ft.ProgressBar(color=CYAN)] if sv["busy"] else []),
+            box(ft.Column([title("الإضافات", ft.Icons.EXTENSION), *plugin_rows], spacing=10)),
+            box(ft.Column([
+                title("منشور جديد", ft.Icons.EDIT_NOTE),
+                ft.TextField(multiline=True, min_lines=3, max_lines=8, value=sv["text"],
+                             hint_text="اكتب المنشور...", data="sv-text", on_change=set_text),
+                *account_rows,
+                *([ft.Text("لا توجد حسابات مربوطة بعد.", size=12, color=MUTED)]
+                  if not account_rows else []),
+                ft.ElevatedButton("انشر الآن", icon=ft.Icons.SEND, data="sv-send",
+                                  bgcolor=BLUE, color="#FFFFFF", on_click=lambda e: sv_send()),
+                *results,
+            ], spacing=8)),
+            *([box(ft.Column([title("آخر المنشورات", ft.Icons.HISTORY), *recent]))]
+              if recent else []),
+        ]
+
+    def open_socialverse():
+        state["view"] = "socialverse"
+        render()
+        if not sv["loaded"]:
+            sv_task(lambda: None)
+
     def open_assistant():
         state["view"] = "assistant"
         render()
@@ -2088,6 +2323,8 @@ def main(page: ft.Page):
                               on_click=lambda e: edit_post(None)),
             ft.ElevatedButton("نشر على المنصات", icon=ft.Icons.SEND, data="open-publish",
                               on_click=lambda e: open_publish()),
+            ft.ElevatedButton("سوشيالفيرس (الباك اند)", icon=ft.Icons.HUB, data="open-socialverse",
+                              on_click=lambda e: open_socialverse()),
             ft.ElevatedButton("استوديو الذكاء الاصطناعي", icon=ft.Icons.AUTO_AWESOME, data="ai",
                               on_click=lambda e: open_ai()),
             ft.ElevatedButton("قائمة أدوات الذكاء الاصطناعي", icon=ft.Icons.APPS, data="ai-tools",
@@ -2294,6 +2531,9 @@ def main(page: ft.Page):
                         "Facebook وInstagram: أنشئ تطبيقاً في developers.facebook.com "
                         "واستخرج رمز الوصول (قد تنتهي صلاحيته فتحتاج لتجديده)",
                         selectable=True)),
+            ft.ElevatedButton("سوشيالفيرس: ربط الإضافات والنشر", icon=ft.Icons.HUB,
+                              data="open-socialverse-settings",
+                              on_click=lambda e: open_socialverse()),
             ft.ElevatedButton("تحديث الأرقام", icon=ft.Icons.REFRESH, on_click=refresh),
             *([ft.ElevatedButton(
                 "التحويل إلى حساباتي" if state["mode"] == "shared" else "متابعة عجائب البحر",
@@ -2541,6 +2781,8 @@ def main(page: ft.Page):
                 body.controls = ai_view()
             elif state["view"] == "publish":
                 body.controls = publish_view()
+            elif state["view"] == "socialverse":
+                body.controls = socialverse_view()
             elif state["view"] == "assistant":
                 body.controls = assistant_view()
             elif state["view"] == "income":

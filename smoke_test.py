@@ -408,4 +408,109 @@ assert _sent and _sent[-1][1]["text"] == "منشور تجريبي"
 desk.launch_url.assert_called()
 assert any(isinstance(c, ft.Text) and "تيليجرام" in (c.value or "") for c in everything())
 assert desk_store["pub_log"][-1]["to"] == ["تيليجرام", "X"]
-print("smoke test ok")
+
+# ---- سوشيالفيرس: طبقة الاتصال بالباك اند من داخل التطبيق ----
+class FakeBackend:
+    """باك اند وهمي: يسجّل ما يطلبه التطبيق ويرد كأنه السيرفر الحقيقي."""
+
+    def __init__(self, base_url=None, api_key=""):
+        self.base_url = base_url
+        self.enabled = False
+        self.connected = []
+        self.calls = []
+
+    def health(self):
+        return {"status": "ok", "database": "ok", "plugins": 1}
+
+    def plugins(self):
+        return {"plugins": [{"id": "telegram", "name": "Telegram", "version": "1.0.0",
+                             "capabilities": ["publish"], "auth_type": "token",
+                             "enabled": self.enabled, "fields": []}]}
+
+    def accounts(self):
+        return list(self.connected)
+
+    def posts(self):
+        return []
+
+    def set_enabled(self, plugin_id, value):
+        self.calls.append(("enable", plugin_id, value))
+        self.enabled = bool(value)
+        return {}
+
+    def connect_start(self, plugin_id):
+        return {"plugin_id": plugin_id, "auth_type": "token", "fields": [
+            {"name": "bot_token", "label": "Bot token", "secret": True, "required": True,
+             "help": "", "placeholder": ""},
+            {"name": "chat_id", "label": "Chat", "secret": False, "required": True,
+             "help": "", "placeholder": ""}]}
+
+    def connect(self, plugin_id, fields):
+        self.calls.append(("connect", plugin_id, fields))
+        self.connected = [{"id": "acc-1", "plugin_id": plugin_id,
+                           "display_name": "@bot → قناة"}]
+        return {}
+
+    def disconnect(self, account_id):
+        self.calls.append(("disconnect", account_id))
+        self.connected = []
+        return {}
+
+    def create_post(self, body, account_ids):
+        self.calls.append(("create", body, tuple(account_ids)))
+        return {"id": "p1"}
+
+    def publish(self, post_id):
+        self.calls.append(("publish", post_id))
+        return {"post": {"targets": [{"status": "published", "url": "https://t.me/demo/42"}]}}
+
+
+backend = FakeBackend()
+app.SocialVerseClient = lambda *a, **k: backend
+sv_store = {"mode": "own", "accounts": {}, "stats": {}, "history": {}}
+sv_page = MagicMock()
+sv_page.client_storage.get.side_effect = sv_store.get
+sv_page.client_storage.set.side_effect = sv_store.__setitem__
+sv_page.run_thread.side_effect = lambda work: work()
+app.find_desktop_update = lambda current: None
+app.find_update = lambda current: None
+page = sv_page
+app.main(page)
+sv_nav = page.navigation_bar
+sv_nav.selected_index = 3
+sv_nav.on_change(MagicMock(control=sv_nav))
+next(c for c in everything() if c.data == "open-socialverse").on_click(None)
+for control in everything():
+    control.before_update()
+assert any(c.data == "sv-enable-telegram" for c in everything())
+assert any(c.data == "sv-refresh" for c in everything())
+assert any(c.data == "sv-url" for c in everything())
+
+switch = next(c for c in everything() if c.data == "sv-enable-telegram")
+switch.value = True
+switch.on_change(MagicMock(control=switch))
+assert ("enable", "telegram", True) in backend.calls and backend.enabled
+
+next(c for c in everything() if c.data == "sv-connect-telegram").on_click(None)
+dialog = page.open.call_args[0][0]
+assert "ربط" in dialog.title.value
+fields = [c for c in dialog.content.controls if isinstance(c, ft.TextField)]
+assert [f.data for f in fields] == ["sv-field-bot_token", "sv-field-chat_id"]
+fields[0].value = "123:TOKEN"
+fields[1].value = "@demo"
+dialog.actions[-1].on_click(None)
+assert ("connect", "telegram", {"bot_token": "123:TOKEN", "chat_id": "@demo"}) in backend.calls
+assert "123:TOKEN" not in str(sv_store)  # الرمز يبقى في الباك اند، لا على الجهاز
+
+next(c for c in everything() if c.data == "sv-text").on_change(
+    MagicMock(control=MagicMock(value="منشور من التطبيق")))
+check = next(c for c in everything() if c.data == "sv-account-acc-1")
+check.value = True
+check.on_change(MagicMock(control=check))
+next(c for c in everything() if c.data == "sv-send").on_click(None)
+assert ("create", "منشور من التطبيق", ("acc-1",)) in backend.calls
+assert ("publish", "p1") in backend.calls
+assert any(isinstance(c, ft.Text) and "t.me/demo/42" in (c.value or "")
+           for c in everything())
+print("socialverse smoke ok")
+
