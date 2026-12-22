@@ -11,6 +11,8 @@ from urllib.parse import quote
 import flet as ft
 import httpx
 
+from plugins import PLUGINS as PUBLISHERS, PublishError
+
 import version
 
 BUILD = version.BUILD
@@ -1003,6 +1005,7 @@ def main(page: ft.Page):
                     "kind": "صورة", "tool": "", "query": "", "price": "الكل",
                     "result": "", "error": "", "busy": False, "edit_key": False},
              "chat": [], "chat_busy": False, "home_all": False,
+             "pub": {"text": "", "sel": set(), "results": [], "busy": False},
              "updated": page.client_storage.get("updated")}
     mode = page.client_storage.get("mode") or ("shared" if accounts else None)
     if not SHARED_OPTION:
@@ -1323,6 +1326,8 @@ def main(page: ft.Page):
             ft.Row([
                 ft.ElevatedButton("اسأل مساعدك", icon=ft.Icons.CHAT, data="home-assistant",
                                   bgcolor=PURPLE, color="#FFFFFF", on_click=lambda e: open_assistant()),
+                ft.ElevatedButton("انشر", icon=ft.Icons.SEND, data="home-publish",
+                                  bgcolor=BLUE, color="#FFFFFF", on_click=lambda e: open_publish()),
                 ft.ElevatedButton("أفكار منشورات", data="home-ideas", bgcolor=CARD,
                                   color="#FFFFFF", on_click=lambda e: open_ai("ideas")),
                 ft.ElevatedButton("أدوات الذكاء", data="home-tools", bgcolor=CARD,
@@ -1597,6 +1602,177 @@ def main(page: ft.Page):
             weekly_summary(accounts, stats, history))
         return (AI_SYSTEM + " أنت المساعد الشخصي لصاحب الحسابات، وتجيب بالعربية بإيجاز. "
                 "هذه أرقامه الحالية، ولا تخترع أرقاماً غير موجودة فيها:\n" + numbers)
+
+    def pub_creds(key):
+        return page.client_storage.get(f"pub_{key}") or {}
+
+    def open_publish():
+        state["view"] = "publish"
+        render()
+
+    def publish_view():
+        pub = state["pub"]
+
+        def back(e):
+            state["view"] = None
+            render()
+
+        def set_text(e):
+            pub["text"] = e.control.value or ""
+
+        def toggle(key, value):
+            (pub["sel"].add if value else pub["sel"].discard)(key)
+
+        def select(everything):
+            pub["sel"] = set(PUBLISHERS) if everything else set()
+            render()
+
+        def setup(key):
+            plugin = PUBLISHERS[key]
+            saved = pub_creds(key)
+            inputs = {name: ft.TextField(label=label, password=secret, can_reveal_password=secret,
+                                         value=saved.get(name, ""), data=f"pub-field-{name}")
+                      for name, label, secret in plugin.fields}
+
+            def save(e):
+                page.client_storage.set(f"pub_{key}", {n: (f.value or "").strip()
+                                                       for n, f in inputs.items()})
+                page.close(dialog)
+                render()
+
+            dialog = ft.AlertDialog(
+                bgcolor=CARD, title=ft.Text(f"إعداد {plugin.name}", rtl=True),
+                content=ft.Column([ft.Text(plugin.help + " يُحفظ على جهازك دون تشفير.",
+                                           size=12, rtl=True), *inputs.values()],
+                                  tight=True, width=380),
+                actions=[ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),
+                         ft.ElevatedButton("حفظ", data="pub-save", bgcolor=BLUE,
+                                           color="#FFFFFF", on_click=save)])
+            page.open(dialog)
+
+        def improve(e):
+            provider = page.client_storage.get("ai_provider") or (
+                "claude" if page.client_storage.get("ai_key") else "gemini")
+            key = page.client_storage.get(KEY_NAME[provider]) or (
+                "local" if provider == "ollama" else None)
+            if not key:
+                notify("أعدّ مفتاح المساعد أولاً من الذكاء")
+                return
+            if not pub["text"].strip() or pub["busy"]:
+                return
+            pub["busy"] = True
+            render()
+
+            def work():
+                try:
+                    pub["text"] = ai_request(
+                        key, AI_SYSTEM,
+                        "حسّن هذا المنشور بالعربية ليكون أوضح وأجذب، دون إضافة أرقام أو وعود "
+                        "غير موجودة، وأعد النص وحده:\n" + pub["text"],
+                        provider, model=model_of(provider))
+                except ValueError as error:
+                    notify(str(error))
+                finally:
+                    pub["busy"] = False
+                    render()
+
+            page.run_thread(work)
+
+        def run():
+            text, results, done = pub["text"].strip(), [], []
+            for key in [k for k in PUBLISHERS if k in pub["sel"]]:
+                plugin = PUBLISHERS[key]
+                try:
+                    plugin.check(text)
+                    if plugin.kind == "share":
+                        page.launch_url(plugin.share_url(text))
+                        message = "فُتحت صفحة النشر، اضغط «نشر» هناك"
+                    elif not plugin.ready(pub_creds(key)):
+                        raise PublishError("يحتاج إعداداً أولاً (زر الترس)")
+                    else:
+                        message = plugin.publish(pub_creds(key), text)
+                    results.append((plugin.name, True, message))
+                    done.append(plugin.name)
+                except PublishError as error:
+                    results.append((plugin.name, False, str(error)))
+                except Exception:
+                    results.append((plugin.name, False, "خطأ غير متوقع"))
+            if done:
+                log = page.client_storage.get("pub_log") or []
+                log.append({"time": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                            "text": text[:80], "to": done})
+                page.client_storage.set("pub_log", log[-50:])
+            pub["results"], pub["busy"] = results, False
+            render()
+
+        def confirm(e):
+            if pub["busy"]:
+                return
+            if not pub["text"].strip():
+                notify("اكتب المنشور أولاً")
+                return
+            if not pub["sel"]:
+                notify("اختر منصة واحدة على الأقل")
+                return
+            names = "، ".join(PUBLISHERS[k].name for k in PUBLISHERS if k in pub["sel"])
+
+            def go_now(e):
+                page.close(dialog)
+                pub["busy"], pub["results"] = True, []
+                render()
+                page.run_thread(run)
+
+            dialog = ft.AlertDialog(
+                bgcolor=CARD, title=ft.Text("تأكيد النشر", rtl=True),
+                content=ft.Column([
+                    ft.Text(f"سيُنشر على: {names}", rtl=True, weight=ft.FontWeight.BOLD),
+                    ft.Text("النشر علني ولا يمكن سحبه من هنا.", rtl=True, size=12,
+                            color="#FFB020"),
+                    ft.Text(pub["text"].strip(), rtl=True, selectable=True)],
+                    tight=True, width=380),
+                actions=[ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),
+                         ft.ElevatedButton("انشر الآن", data="pub-confirm", bgcolor="#14503F",
+                                           color="#FFFFFF", on_click=go_now)])
+            page.open(dialog)
+
+        rows = []
+        for key, plugin in PUBLISHERS.items():
+            if plugin.kind == "share":
+                note = "يفتح صفحة النشر لتضغط أنت"
+            else:
+                note = "جاهز" if plugin.ready(pub_creds(key)) else "يحتاج إعداداً"
+            rows.append(ft.Row([
+                ft.Checkbox(label=plugin.name, value=key in pub["sel"], data=f"pub-{key}",
+                            on_change=lambda e, k=key: toggle(k, e.control.value)),
+                ft.Text(note, size=11, color=MUTED, expand=True),
+                *([ft.IconButton(ft.Icons.SETTINGS, data=f"pub-setup-{key}",
+                                 on_click=lambda e, k=key: setup(k))]
+                  if plugin.kind == "api" else [])]))
+        shown = [ft.Text(("✓ " if ok else "✗ ") + f"{name}: {message}", size=12,
+                         color=GREEN if ok else "#FF6B7A")
+                 for name, ok, message in pub["results"]]
+        log = (page.client_storage.get("pub_log") or [])[-5:]
+        return [
+            ft.Row([ft.IconButton(ft.Icons.ARROW_BACK, on_click=back),
+                    title("النشر", ft.Icons.SEND)]),
+            ft.TextField(multiline=True, min_lines=4, max_lines=10, value=pub["text"],
+                         hint_text="اكتب المنشور هنا...", data="pub-text", on_change=set_text),
+            ft.Row([ft.ElevatedButton("حسّنه بالمساعد", icon=ft.Icons.AUTO_AWESOME,
+                                      data="pub-ai", bgcolor=PURPLE, color="#FFFFFF",
+                                      on_click=improve),
+                    ft.TextButton("تحديد الكل", data="pub-all", on_click=lambda e: select(True)),
+                    ft.TextButton("إلغاء التحديد", data="pub-none",
+                                  on_click=lambda e: select(False))], wrap=True),
+            box(ft.Column([title("اختر المنصات", ft.Icons.CHECKLIST), *rows])),
+            *([ft.ProgressBar(color=CYAN)] if pub["busy"] else []),
+            ft.ElevatedButton("انشر", icon=ft.Icons.SEND, data="pub-go", bgcolor=BLUE,
+                              color="#FFFFFF", on_click=confirm),
+            *([box(ft.Column([title("النتيجة", ft.Icons.FACT_CHECK), *shown]))] if shown else []),
+            *([box(ft.Column([title("آخر ما نُشر", ft.Icons.HISTORY),
+                              *[ft.Text(f"{x['time']} · {'، '.join(x['to'])}: {x['text']}",
+                                        size=11, color=MUTED) for x in reversed(log)]]))]
+              if log else []),
+        ]
 
     def open_assistant():
         state["view"] = "assistant"
@@ -1908,6 +2084,8 @@ def main(page: ft.Page):
             title("مركز المحتوى", ft.Icons.EDIT_NOTE),
             ft.ElevatedButton("منشور جديد", icon=ft.Icons.ADD, bgcolor=BLUE, color="#FFFFFF",
                               on_click=lambda e: edit_post(None)),
+            ft.ElevatedButton("نشر على المنصات", icon=ft.Icons.SEND, data="open-publish",
+                              on_click=lambda e: open_publish()),
             ft.ElevatedButton("استوديو الذكاء الاصطناعي", icon=ft.Icons.AUTO_AWESOME, data="ai",
                               on_click=lambda e: open_ai()),
             ft.ElevatedButton("قائمة أدوات الذكاء الاصطناعي", icon=ft.Icons.APPS, data="ai-tools",
@@ -2095,7 +2273,8 @@ def main(page: ft.Page):
             page.client_storage.remove("income")
             posts.clear()
             page.client_storage.remove("posts")
-            for stored in (*KEY_NAME.values(), "ai_provider",
+            for stored in (*KEY_NAME.values(), "ai_provider", "pub_log",
+                           *(f"pub_{k}" for k in PUBLISHERS),
                            *(f"ai_model_{p}" for p in KEY_NAME)):
                 page.client_storage.remove(stored)
             errors.clear()
@@ -2223,6 +2402,8 @@ def main(page: ft.Page):
         else:
             if state["view"] == "ai":
                 body.controls = ai_view()
+            elif state["view"] == "publish":
+                body.controls = publish_view()
             elif state["view"] == "assistant":
                 body.controls = assistant_view()
             elif state["view"] == "income":

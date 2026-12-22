@@ -1,0 +1,16 @@
+from .base import Plugin, PublishError, post_json
+
+
+class Mastodon(Plugin):
+    key, name, kind, limit = "mastodon", "Mastodon", "api", 500
+    fields = [("instance", "السيرفر مثل mastodon.social", False),
+              ("token", "رمز الوصول (من الإعدادات > التطوير)", True)]
+    help = "أنشئ تطبيقاً من إعدادات التطوير في حسابك بصلاحية write:statuses."
+
+    def publish(self, creds, text):
+        host = creds["instance"].replace("https://", "").replace("http://", "").strip("/")
+        if not host or "/" in host:
+            raise PublishError("اسم السيرفر غير صحيح")
+        post_json(f"https://{host}/api/v1/statuses", {"status": text},
+                  {"authorization": f"Bearer {creds['token']}"})
+        return "نُشر على Mastodon"

@@ -334,4 +334,58 @@ app.install_desktop_update = lambda url, progress=None: True
 next(c for c in everything() if isinstance(c, ft.ElevatedButton) and c.text == "تحقق من التحديثات").on_click(None)
 desk.open.assert_called()
 
+
+# إضافات النشر: كل منصة ملف مستقل
+import plugins as _pl
+_sent = []
+def _fake_post(url, **k):
+    _sent.append((url, k.get("json"), k.get("headers")))
+    if "createSession" in url:
+        return _R(200, {"accessJwt": "tok", "did": "did:plc:x"})
+    return _R(200, {})
+app.httpx.post = _fake_post
+assert set(_pl.PLUGINS) == {"telegram", "bluesky", "mastodon", "discord", "x", "threads", "whatsapp", "reddit"}
+assert _pl.PLUGINS["telegram"].publish({"token": "T", "chat": "@c"}, "مرحبا")
+assert _sent[-1][0] == "https://api.telegram.org/botT/sendMessage" and _sent[-1][1] == {"chat_id": "@c", "text": "مرحبا"}
+_pl.PLUGINS["bluesky"].publish({"handle": "a.bsky.social", "password": "pw"}, "نص")
+assert "createSession" in _sent[-2][0] and _sent[-1][1]["record"]["text"] == "نص"
+assert _sent[-1][2]["authorization"] == "Bearer tok" and _sent[-1][1]["repo"] == "did:plc:x"
+_pl.PLUGINS["mastodon"].publish({"instance": "https://mastodon.social/", "token": "m"}, "x")
+assert _sent[-1][0] == "https://mastodon.social/api/v1/statuses" and _sent[-1][1] == {"status": "x"}
+_pl.PLUGINS["discord"].publish({"webhook": "https://discord.com/api/webhooks/1/a"}, "x")
+assert _sent[-1][1] == {"content": "x"}
+for _bad in (lambda: _pl.PLUGINS["discord"].publish({"webhook": "http://evil.example/x"}, "x"),
+             lambda: _pl.PLUGINS["mastodon"].publish({"instance": "a/b", "token": "m"}, "x"),
+             lambda: _pl.PLUGINS["x"].check("a" * 281), lambda: _pl.PLUGINS["x"].check("  ")):
+    try:
+        _bad()
+        raise AssertionError("should fail")
+    except _pl.PublishError:
+        pass
+assert _pl.PLUGINS["x"].share_url("a b#") == "https://twitter.com/intent/tweet?text=a%20b%23"
+assert not _pl.PLUGINS["telegram"].ready({}) and _pl.PLUGINS["x"].ready({})
+app.httpx.post = lambda *a, **k: _R(401)
+try:
+    _pl.PLUGINS["telegram"].publish({"token": "T", "chat": "@c"}, "x")
+    raise AssertionError("should fail")
+except _pl.PublishError as error:
+    assert "غير صحيح" in str(error)
+app.httpx.post = _fake_post
+# واجهة النشر على نسخة الكمبيوتر
+nav.selected_index = 0
+nav.on_change(MagicMock(control=nav))
+next(c for c in everything() if c.data == "home-publish").on_click(None)
+next(c for c in everything() if c.data == "pub-text").on_change(MagicMock(control=MagicMock(value="منشور تجريبي")))
+desk_store["pub_telegram"] = {"token": "T", "chat": "@c"}
+next(c for c in everything() if c.data == "pub-telegram").on_change(MagicMock(control=MagicMock(value=True)))
+next(c for c in everything() if c.data == "pub-x").on_change(MagicMock(control=MagicMock(value=True)))
+next(c for c in everything() if c.data == "pub-go").on_click(None)
+_dialog = desk.open.call_args[0][0]
+assert "تأكيد" in _dialog.title.value
+_sent.clear()
+_dialog.actions[-1].on_click(None)
+assert _sent and _sent[-1][1]["text"] == "منشور تجريبي"
+desk.launch_url.assert_called()
+assert any(isinstance(c, ft.Text) and "تيليجرام" in (c.value or "") for c in everything())
+assert desk_store["pub_log"][-1]["to"] == ["تيليجرام", "X"]
 print("smoke test ok")
