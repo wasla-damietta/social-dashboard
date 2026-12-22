@@ -1098,4 +1098,75 @@ _after_login = [c for root in [desk4.add.call_args[0][0]] for c in walk(root)]
 assert any(isinstance(c, ft.Text) and "مسجّل دخول" in (c.value or "") for c in _after_login)
 assert any(getattr(c, "data", None) == "api-signout" for c in _after_login)
 print("auth ok")
+# ---------- الوارد والإحصائيات والميديا ----------
+ac.load_session = lambda: {"base": "https://api.example.com", "token": "t0k",
+                           "email": "m@example.com"}
+ac.inbox = lambda base, unread=False, kind="", account_id="", token="": [
+    {"id": "c1", "author": "سارة", "platform": "tiktok", "text": "فيديو جميل",
+     "kind": "comment", "unread": True}]
+_replies = []
+ac.inbox_reply = lambda base, item_id, text, token="": (
+    _replies.append((item_id, text)), {"id": item_id, "status": "sent"})[1]
+ac.inbox_suggest = lambda base, item_id, token="": {"id": item_id, "text": "شكراً ليك!"}
+ac.inbox_read = lambda base, item_id, token="": {"id": item_id}
+ac.inbox_classify = lambda base, item_id, token="": {"id": item_id}
+ac.inbox_sync = lambda base, token="": {"synced": 3}
+ac.stats_health = lambda base, token="": {"has_data": False}
+ac.stats_sync = lambda base, token="": {"ok": True}
+ac.stats_summary = lambda base, days=30, token="": {"followers": 452134, "views": 15500000,
+                                                   "engagement": 96142, "posts": 68}
+ac.stats_platforms = lambda base, token="": [{"platform": "tiktok", "followers": 96800,
+                                              "engagement": 1240}]
+ac.stats_posts = lambda base, token="": [{"title": "مقطع قصير", "likes": 120, "comments": 8}]
+ac.stats_best_times = lambda base, token="": [{"day": "الأحد", "hour": "20:00", "score": 91}]
+ac.stats_report = lambda base, token="", period="weekly": {"text": "التقرير الأسبوعي: نمو 4%"}
+ac.media_list = lambda base, token="": [{"id": "m1", "filename": "shot.png", "kind": "image",
+                                        "size": 1024, "url": "https://api.example.com/m1.png"}]
+ac.media_delete = lambda base, media_id, token="": {"deleted": True}
+
+desk5 = MagicMock()
+desk5.client_storage.get.side_effect = desk_store.get
+desk5.client_storage.set.side_effect = desk_store.__setitem__
+desk5.run_thread.side_effect = lambda work: work()
+desk5.platform = ft.PagePlatform.WINDOWS
+app.main(desk5)
+_nav5 = next(c for c in walk(desk5.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
+_nav5.selected_index = 6  # المحتوى
+_nav5.on_change(MagicMock(control=_nav5))
+_c5 = [c for root in [desk5.add.call_args[0][0]] for c in walk(root)]
+next(c for c in _c5 if getattr(c, "data", None) == "open-inbox").on_click(None)
+_inb = [c for root in [desk5.add.call_args[0][0]] for c in walk(root)]
+assert any(isinstance(c, ft.Text) and "فيديو جميل" in (c.value or "") for c in _inb)
+next(c for c in _inb if getattr(c, "data", None) == "inbox-suggest-c1").on_click(None)
+_inb = [c for root in [desk5.add.call_args[0][0]] for c in walk(root)]
+assert any(isinstance(c, ft.TextField) and c.value == "شكراً ليك!" for c in _inb)
+next(c for c in _inb if getattr(c, "data", None) == "inbox-send-c1").on_click(None)
+assert _replies == [("c1", "شكراً ليك!")]
+next(c for c in _inb if getattr(c, "data", None) == "inbox-read-c1").on_click(None)
+next(c for c in _inb if getattr(c, "data", None) == "inbox-sync").on_click(None)
+
+# الإحصائيات: مفيش بيانات
+_nav5.selected_index = 6
+_nav5.on_change(MagicMock(control=_nav5))
+_c5 = [c for root in [desk5.add.call_args[0][0]] for c in walk(root)]
+next(c for c in _c5 if getattr(c, "data", None) == "open-stats").on_click(None)
+_st = [c for root in [desk5.add.call_args[0][0]] for c in walk(root)]
+assert any(isinstance(c, ft.Text) and c.value == "لسه مفيش بيانات" for c in _st)
+
+# الإحصائيات: فيه بيانات
+ac.stats_health = lambda base, token="": {"has_data": True}
+next(c for c in _st if getattr(c, "data", None) == "stats-load").on_click(None)
+_st = [c for root in [desk5.add.call_args[0][0]] for c in walk(root)]
+assert any(isinstance(c, ft.Text) and c.value == "452134" for c in _st)
+assert any(isinstance(c, ft.Text) and "التقرير الأسبوعي" in (c.value or "") for c in _st)
+
+# مكتبة الميديا
+_nav5.selected_index = 6
+_nav5.on_change(MagicMock(control=_nav5))
+_c5 = [c for root in [desk5.add.call_args[0][0]] for c in walk(root)]
+next(c for c in _c5 if getattr(c, "data", None) == "open-media").on_click(None)
+_md = [c for root in [desk5.add.call_args[0][0]] for c in walk(root)]
+assert any(isinstance(c, ft.Text) and c.value == "shot.png" for c in _md)
+next(c for c in _md if getattr(c, "data", None) == "media-del-m1").on_click(None)
+print("inbox/stats/media ok")
 print("smoke test ok")
