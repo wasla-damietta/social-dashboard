@@ -1195,6 +1195,15 @@ def metric_texts(key, info):
 
 
 
+LINK = re.compile(r"https?://[^\s<>\"'\)\]]+")
+
+
+def links_in(text):
+    """كل الروابط في نص مساعد — بلا تكرار."""
+    found = [link.rstrip(".,،)") for link in LINK.findall(text or "")]
+    return list(dict.fromkeys(found))
+
+
 def main(page: ft.Page):
     page.title = "عداد المنصات"
     page.theme_mode = ft.ThemeMode.DARK
@@ -2979,10 +2988,12 @@ def main(page: ft.Page):
     def agent_bubble(message):
         mine = message.get("role") == "user"
         who = "أنت" if mine else (message.get("by") or "المساعد")
+        text = message.get("text", "")
         return ft.Container(
             ft.Column([ft.Text(who, size=10, color=MUTED),
-                       ft.Text(message.get("text", ""), size=12, selectable=True,
-                               text_align=ft.TextAlign.RIGHT)], spacing=2),
+                       ft.Text(text, size=12, selectable=True,
+                               text_align=ft.TextAlign.RIGHT),
+                       *link_buttons(text, "agent-link")], spacing=2),
             bgcolor=BLUE if mine else CARD, border_radius=10, padding=10)
 
     def agents_view():
@@ -3030,6 +3041,7 @@ def main(page: ft.Page):
                 ft.Text(("مقترح: رد على تعليق" if action["kind"] == "reply"
                          else "مقترح: جدولة منشور"), size=11, color="#FFC531"),
                 ft.Text(action["text"], size=12, selectable=True),
+                *link_buttons(action["text"], "action-link"),
                 ft.Row([ft.Text(f"الهدف: {action['target'] or '—'}", size=10, color=MUTED),
                         *([ft.Text(f"الموعد: {action['when']}", size=10, color=MUTED)]
                           if action.get("when") else []),
@@ -3484,6 +3496,39 @@ def main(page: ft.Page):
                 data["note"] = f"مش قادر أحمّل الصفحة: {error}"
         visit(url, tab.get("title", ""))
         render()
+
+    def open_link(url):
+        """أي رابط من المساعدين يفتح جوه المتصفح الداخلي، مش في متصفح النظام."""
+        data = browser_data()
+        data["tabs"].append({"url": url, "title": url[:50], "web": None})
+        data["active"] = len(data["tabs"]) - 1
+        data["address"] = url
+        state["view"] = "browser"
+        try:
+            browser_window.open_window(url)
+            data["engine"] = "ok"
+            data["note"] = "فتحت الرابط في المتصفح الداخلي"
+        except Exception as error:
+            data["note"] = f"المتصفح مش جاهز — الرابط في التاب: {error}"
+        render()
+
+    def open_outside(url=None):
+        """بديل أخير لو محرك المتصفح نفسه مش متاح على الجهاز."""
+        target = url or active_tab()["url"]
+        try:
+            page.launch_url(target)
+        except Exception:
+            notify("مش قادر أفتح المتصفح الخارجي")
+
+    def link_buttons(text, prefix="link"):
+        found = links_in(text)
+        if not found:
+            return []
+        return [ft.Row([*[ft.TextButton(
+            "افتح: " + (link.split("//")[-1].split("/")[0] + "/…"),
+            data=f"{prefix}-{index}", icon=ft.Icons.OPEN_IN_BROWSER,
+            on_click=lambda e, u=link: open_link(u)) for index, link in enumerate(found[:4])]],
+            wrap=True)]
 
     def engine_status():
         """(نص الحالة، اللون) — بيتعرض في شاشة المتصفح بالحرف."""
