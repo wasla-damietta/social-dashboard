@@ -703,6 +703,57 @@ desk.set_clipboard.assert_called()
 next(c for c in everything() if c.data == "ai-image-open").on_click(None)
 desk.launch_url.assert_called()
 
+# ---------- الوصف العربي يُترجم قبل توليد الصورة ----------
+assert app.arabic_prompt("مركب شراعي") and not app.arabic_prompt("a sailboat")
+_seen_prompts = []
+
+
+def _capture(creds, prompt, size, seed=None, model=None):
+    _seen_prompts.append(prompt)
+    return _pv.Media(b"\x89PNGx", "image/png", width=size[0], height=size[1])
+
+
+def _fake_text(creds, system, turns, model=None):
+    assert turns[0][1] == "مركب شراعي في بحر أزرق"
+    return "a sailboat on a blue sea at sunset"
+
+
+_pv.PROVIDERS["pollinations"].generate = _capture
+_pv.PROVIDERS["openai"].chat = _fake_text
+
+nav.selected_index = 6
+nav.on_change(MagicMock(control=nav))
+next(c for c in everything() if c.data == "ai").on_click(None)
+next(c for c in everything() if c.data == "ai-providers").on_click(None)
+next(c for c in everything() if c.data == "key-add-openai").on_click(None)
+_d = desk.open.call_args[0][0]
+_dfind(_d, "key-label").value = "نص"
+_dfind(_d, "key-value").value = "sk-text"
+_dfind(_d, "key-save").on_click(None)
+nav.selected_index = 6
+nav.on_change(MagicMock(control=nav))
+next(c for c in everything() if c.data == "ai").on_click(None)
+next(c for c in everything() if isinstance(c, ft.ElevatedButton) and c.text == "توليد صورة").on_click(None)
+next(c for c in everything() if c.data == "ai-image-prompt").on_change(
+    MagicMock(control=MagicMock(value="مركب شراعي في بحر أزرق")))
+_seen_prompts.clear()
+next(c for c in everything() if c.data == "ai-image-go").on_click(None)
+assert _seen_prompts == ["a sailboat on a blue sea at sunset"], _seen_prompts
+assert any(isinstance(c, ft.Text) and "a sailboat on a blue sea" in (c.value or "")
+           for c in everything())
+
+next(c for c in everything() if c.data == "ai-providers").on_click(None)
+next(c for c in everything() if str(c.data).startswith("key-edit-openai")).on_click(None)
+_dfind(desk.open.call_args[0][0], "key-drop").on_click(None)
+nav.selected_index = 6
+nav.on_change(MagicMock(control=nav))
+next(c for c in everything() if c.data == "ai").on_click(None)
+next(c for c in everything() if isinstance(c, ft.ElevatedButton) and c.text == "توليد صورة").on_click(None)
+_seen_prompts.clear()
+next(c for c in everything() if c.data == "ai-image-go").on_click(None)
+assert _seen_prompts == ["مركب شراعي في بحر أزرق"], _seen_prompts
+assert any(isinstance(c, ft.Text) and "لا يفهم العربية" in (c.value or "") for c in everything())
+
 # ---------- شاشة «مزوّدي الذكاء»: مفتاحان لمزوّدين مختلفين ----------
 next(c for c in everything() if c.data == "ai-providers").on_click(None)
 assert any(c.data == "key-add-openai" for c in everything())
