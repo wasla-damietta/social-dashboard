@@ -27,6 +27,7 @@ from providers import store
 import api.client as api_client
 import browser.page as browser_page
 import browser.store as browser_store
+import browser.window as browser_window
 
 import version
 
@@ -2651,7 +2652,7 @@ def main(page: ft.Page):
                     *([ft.TextField(label="الرد", data=f"inbox-text-{ident}", text_size=12,
                                     value=api["reply_text"] if api["reply_for"] == ident else "",
                                     on_change=lambda e: api.__setitem__(
-                                        "reply_text", e.control.value or ""), expand=True,
+                                        "reply_text", e.control.value or ""), width=260,
                                     multiline=True, min_lines=1, max_lines=4)]),
                     ft.ElevatedButton("إرسال", data=f"inbox-send-{ident}", bgcolor=GREEN,
                                       color="#04251A",
@@ -2670,11 +2671,13 @@ def main(page: ft.Page):
                                       "اتصنّف من جديد")),
                 ], wrap=True),
             ])))
+        if not items:
+            items.append(box(ft.Text("مفيش تعليقات هنا.", size=12, color=MUTED)))
         return [head, controls,
                 *([ft.ProgressBar(color=CYAN)] if api["busy"] else []),
                 *([ft.Text(api["error"], size=12, color="#FF6B7A")] if api["error"] else []),
                 *([ft.Text(api["status"], size=12, color=CYAN)] if api["status"] else []),
-                *(items or [box(ft.Text("مفيش تعليقات هنا.", size=12, color=MUTED))])]
+                *items]
 
     # ---------- الإحصائيات ----------
     def open_stats():
@@ -2895,7 +2898,7 @@ def main(page: ft.Page):
                 "page": {}, "note": "", "question": "", "draft": "",
                 "favorites": stored.get("favorites", []),
                 "history": stored.get("history", []),
-                "show": "assistant"}
+                "show": "assistant", "engine": "unknown"}
         return state["browser"]
 
     def save_browser():
@@ -2925,46 +2928,94 @@ def main(page: ft.Page):
         tab["url"] = url
         data["address"] = url
         data["page"] = {}
-        if tab.get("web") is not None:
-            tab["web"].load_request(url)
+        if browser_window.is_open():
+            try:
+                browser_window.open_window(url)
+            except (browser_window.WindowError, OSError) as error:
+                data["note"] = f"مش قادر أحمّل الصفحة: {error}"
         visit(url, tab.get("title", ""))
         render()
 
-    def landed(tab):
-        """بعد انتهاء تحميل الصفحة: نحدّث الرابط والعنوان."""
+    def engine_status():
+        """(نص الحالة، اللون) — بيتعرض في شاشة المتصفح بالحرف."""
+        if not browser_window.available():
+            return "المحرك مش متاح على الجهاز ده", "#FF6B7A"
+        name = browser_window.engine_name()
+        if browser_window.is_open():
+            return f"المحرك: {name} — النافذة مفتوحة", GREEN
+        return f"المحرك: {name} — النافذة مقفولة", "#FFC531"
+
+    def open_engine(url=None):
         data = browser_data()
+        target = url or active_tab()["url"]
         try:
-            current = tab["web"].get_current_url() if tab.get("web") else tab["url"]
-            page_title = tab["web"].get_title() if tab.get("web") else tab.get("title", "")
-        except (AttributeError, TimeoutError):
-            current, page_title = tab["url"], tab.get("title", "")
-        tab["url"] = current or tab["url"]
-        tab["title"] = (page_title or tab["title"] or tab["url"])[:80]
-        if data["tabs"].index(tab) == data["active"]:
-            data["address"] = tab["url"]
-        visit(tab["url"], tab["title"])
+            browser_window.open_window(target)
+            data["engine"] = "ok"
+            data["note"] = "فتحت نافذة المتصفح"
+        except Exception as error:
+            data["engine"] = "missing"
+            data["note"] = f"مش قادر أفتح نافذة المتصفح: {error}"
         render()
 
-    def console_message(e):
-        kind, payload = browser_page.parse(getattr(e, "message", "") or getattr(e, "data", ""))
+    def close_engine():
         data = browser_data()
-        if kind == "page" and payload and not payload.get("error"):
-            data["page"] = payload
-            data["note"] = "قرأت الصفحة من المتصفح"
-            render()
-        elif kind == "act":
-            raw = (payload or {}).get("raw", "")
-            data["note"] = ("مفيش حقل أو زر مطابق في الصفحة" if raw == "missing"
-                            else "تم التصرف في الصفحة")
-            render()
+        browser_window.close_window()
+        data["note"] = "قفلت نافذة المتصفح"
+        render()
 
-    def webview(tab):
-        if tab.get("web") is None:
-            tab["web"] = WebViewControl(
-                url=tab["url"], expand=True, enable_javascript=True,
-                on_page_ended=lambda e, t=tab: landed(t),
-                on_console_message=console_message)
-        return tab["web"]
+    def read_now():
+        data = browser_data()
+        try:
+            page_data = browser_window.read_page()
+            data["page"] = page_data
+            data["engine"] = "ok"
+            data["note"] = f"قرأت الصفحة: {(page_data.get('title') or '')[:60]}"
+        except (browser_window.WindowError, OSError) as error:
+            data["note"] = f"مش قادر أقرا الصفحة: {error}"
+        render()
+
+    def browser_stage(tab):
+        opened = browser_window.is_open()
+        text, color = engine_status()
+        if not browser_window.available():
+            body = ft.Column([
+                ft.Text("محرك المتصفح مش متاح على الجهاز ده", size=14,
+                        weight=ft.FontWeight.BOLD),
+                ft.Text("المتصفح المدمج محتاج WebView2 (ويندوز 10/11) وحزمة pywebview. "
+                        "لو مش موجودة، افتح الصفحة في متصفح النظام.", size=11, color=MUTED,
+                        text_align=ft.TextAlign.CENTER),
+                ft.ElevatedButton("افتح في متصفح النظام", icon=ft.Icons.OPEN_IN_NEW,
+                                  data="browser-outside", bgcolor=BLUE, color="#FFFFFF",
+                                  on_click=lambda e: open_outside())],
+                alignment=ft.MainAxisAlignment.CENTER,
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=8)
+        elif opened:
+            body = ft.Column([
+                ft.Icon(ft.Icons.CHECK_CIRCLE, color=GREEN, size=28),
+                ft.Text("نافذة المتصفح مفتوحة", size=14, weight=ft.FontWeight.BOLD),
+                ft.Text(tab["url"], size=11, color=MUTED, text_align=ft.TextAlign.CENTER),
+                ft.Row([ft.ElevatedButton("اقرأ الصفحة", data="browser-read",
+                                          bgcolor=PURPLE, color="#FFFFFF",
+                                          on_click=lambda e: read_now()),
+                        ft.ElevatedButton("أغلق النافذة", data="browser-close",
+                                          bgcolor=CARD, on_click=lambda e: close_engine())],
+                       alignment=ft.MainAxisAlignment.CENTER, wrap=True),
+                ft.Text("المساعد بيقرا الصفحة من النافذة مباشرة (evaluate_js).",
+                        size=10, color=MUTED)],
+                alignment=ft.MainAxisAlignment.CENTER,
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=8)
+        else:
+            body = ft.Column([
+                ft.Icon(ft.Icons.PUBLIC, color=CYAN, size=28),
+                ft.Text("افتح نافذة المتصفح", size=14, weight=ft.FontWeight.BOLD),
+                ft.Text("نافذة WebView2 حقيقية، والمساعد يتحكم فيها من هنا.", size=11,
+                        color=MUTED),
+                ft.ElevatedButton("افتح المتصفح", icon=ft.Icons.OPEN_IN_NEW, data="browser-open",
+                                  bgcolor=BLUE, color="#FFFFFF",
+                                  on_click=lambda e: open_engine())],
+                alignment=ft.MainAxisAlignment.CENTER,
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=8)
+        return ft.Container(body, expand=True, bgcolor=CARD, border_radius=12, padding=20)
 
     def tab_add(e=None, url=None):
         data = browser_data()
@@ -3000,8 +3051,16 @@ def main(page: ft.Page):
         render()
 
     def current_page():
-        """محتوى الصفحة من المتصفح إن توفّر، وإلا قراءة عامة من الشبكة."""
+        """محتوى الصفحة من نافذة المتصفح إن كانت مفتوحة، وإلا قراءة من الشبكة."""
         data = browser_data()
+        if browser_window.is_open():
+            try:
+                page_data = browser_window.read_page()
+                if (page_data or {}).get("text"):
+                    data["engine"] = "ok"
+                    return page_data
+            except (browser_window.WindowError, OSError):
+                pass
         if data["page"] and data["page"].get("text"):
             return data["page"]
         return browser_page.fetch_page(active_tab()["url"])
@@ -3032,16 +3091,18 @@ def main(page: ft.Page):
 
         page.run_thread(work)
 
-    def do_action(script, note):
+    def do_action(kind, value, note):
         data = browser_data()
-        tab = active_tab()
-        if tab.get("web") is None:
-            data["note"] = ("مش قادر أنفّذ في الصفحة — المتصفح المدمج مش متاح هنا. "
-                            "افتح الصفحة في نسخة ويندوز.")
+        if not browser_window.is_open():
+            data["note"] = ("نافذة المتصفح مقفولة — افتحها الأول عشان أقدر أنفّذ في الصفحة.")
             render()
             return
-        tab["web"].run_javascript(script)
-        data["note"] = note
+        try:
+            ok = (browser_window.fill_field(0, value) if kind == "fill"
+                  else browser_window.click_text(value))
+            data["note"] = note if ok else "مفيش حقل أو زر مطابق في الصفحة"
+        except (browser_window.WindowError, OSError) as error:
+            data["note"] = f"مش قادر أنفّذ في الصفحة: {error}"
         render()
 
     def fill_field(e=None):
@@ -3050,7 +3111,7 @@ def main(page: ft.Page):
         if not text:
             notify("اكتب النص أولاً")
             return
-        do_action(browser_page.fill_script(0, text), "أُرسل النص إلى أول حقل في الصفحة")
+        do_action("fill", text, "أُرسل النص إلى أول حقل في الصفحة")
 
     def click_button(e=None):
         data = browser_data()
@@ -3058,7 +3119,7 @@ def main(page: ft.Page):
         if not target:
             notify("اكتب نص الزر أو الرابط أولاً")
             return
-        do_action(browser_page.click_script(target), f"ضغطت على «{target}»")
+        do_action("click", target, f"ضغطت على «{target}»")
 
     def browser_view():
         data = browser_data()
@@ -3094,14 +3155,14 @@ def main(page: ft.Page):
                           on_click=lambda e: (tab["web"].reload() if tab.get("web")
                                               else navigate(tab["url"]))),
             address,
+            ft.IconButton(ft.Icons.OPEN_IN_NEW, data="browser-outside-bar", tooltip="افتح في متصفح النظام",
+                          on_click=lambda e: open_outside()),
             ft.IconButton(ft.Icons.STAR if starred else ft.Icons.STAR_BORDER,
                           data="browser-star", on_click=star),
             ft.ElevatedButton("اذهب", data="browser-go", bgcolor=BLUE, color="#FFFFFF",
                               on_click=lambda e: navigate(address.value))])
 
-        stage = ft.Stack([ft.Container(webview(t) if i == data["active"] else ft.Container(),
-                                       expand=True) for i, t in enumerate(data["tabs"])],
-                         expand=True)
+        stage = browser_stage(tab)
 
         panel_items = [
             title("المساعد", ft.Icons.SMART_TOY),
@@ -3141,9 +3202,14 @@ def main(page: ft.Page):
               if data["show"] == "history" else []),
         ]
 
+        engine_text, engine_color = engine_status()
         return [
             ft.Row([title("المتصفح", ft.Icons.PUBLIC), ft.Container(expand=True),
                     ft.Text("جلسة محفوظة على جهازك", size=11, color=MUTED)]),
+            ft.Row([ft.Text("●", size=12, color=engine_color),
+                    ft.Text(engine_text, size=12, color=engine_color, data="browser-engine"),
+                    ft.Text("· لو المحرك مش شغال، استخدم «افتح في متصفح النظام».",
+                            size=11, color=MUTED)], wrap=True),
             tabs_row, bar,
             ft.Row([ft.Container(ft.Column([stage], expand=True), expand=3, height=560,
                                  border=ft.border.all(1, LINE), border_radius=14),
