@@ -13,7 +13,8 @@ import flet as ft
 import flet.canvas as cv
 import httpx
 
-from plugins import PLUGINS as PUBLISHERS, PublishError
+from plugins import (PLUGINS as PUBLISHERS, TEMPLATE as PLUGIN_TEMPLATE, JsonPlugin,
+                     PublishError, describe as plugin_describe, parse_spec, plugin_key)
 
 import version
 
@@ -1612,8 +1613,143 @@ def main(page: ft.Page):
         state["view"] = "publish"
         render()
 
+    def publishers():
+        """الإضافات المدمجة + الخارجية المحفوظة (الوصفية فقط)."""
+        found = dict(PUBLISHERS)
+        for spec in page.client_storage.get("custom_plugins") or []:
+            try:
+                plugin = JsonPlugin(parse_spec(json.dumps(spec)))
+            except (PublishError, KeyError, TypeError):
+                continue
+            found[plugin.key] = plugin
+        return found
+
+    def setup_plugin(key):
+        plugin = publishers()[key]
+        saved = pub_creds(key)
+        inputs = {name: ft.TextField(label=label, password=secret, can_reveal_password=secret,
+                                     value=saved.get(name, ""), data=f"pub-field-{name}")
+                  for name, label, secret in plugin.fields}
+
+        def save(e):
+            page.client_storage.set(f"pub_{key}", {n: (f.value or "").strip()
+                                                   for n, f in inputs.items()})
+            page.close(dialog)
+            render()
+
+        dialog = ft.AlertDialog(
+            bgcolor=CARD, title=ft.Text(f"إعداد {plugin.name}", rtl=True),
+            content=ft.Column([ft.Text(plugin.help + " يُحفظ على جهازك دون تشفير.",
+                                       size=12, rtl=True), *inputs.values()],
+                              tight=True, width=380, scroll=ft.ScrollMode.AUTO),
+            actions=[ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),
+                     ft.ElevatedButton("حفظ", data="pub-save", bgcolor=BLUE,
+                                       color="#FFFFFF", on_click=save)])
+        page.open(dialog)
+
+    def open_plugins():
+        state["view"] = "plugins"
+        render()
+
+    def remove_plugin(key):
+        specs = page.client_storage.get("custom_plugins") or []
+        page.client_storage.set("custom_plugins", [x for x in specs if plugin_key(x) != key])
+        page.client_storage.remove(f"pub_{key}")
+        state["pub"]["sel"].discard(key)
+        render()
+
+    def confirm_plugin(spec):
+        def save(e):
+            specs = [x for x in (page.client_storage.get("custom_plugins") or [])
+                     if plugin_key(x) != plugin_key(spec)]
+            page.client_storage.set("custom_plugins", [*specs, spec])
+            page.close(dialog)
+            render()
+            notify("أُضيفت الإضافة، اضغط الترس لإدخال بياناتها")
+
+        dialog = ft.AlertDialog(
+            bgcolor=CARD, title=ft.Text("تأكيد إضافة إضافة خارجية", rtl=True),
+            content=ft.Column([
+                ft.Text(spec["name"], weight=ft.FontWeight.BOLD, rtl=True),
+                *[ft.Text(line, size=12, rtl=True) for line in plugin_describe(spec)],
+                ft.Text("لا تضف إلا ما تثق بمصدره: ما تكتبه من نص وبيانات سيُرسل إلى الجهة "
+                        "المذكورة أعلاه. الإضافة لا تنفذ أي كود.", size=12, color="#FFB020",
+                        rtl=True)], tight=True, width=380, scroll=ft.ScrollMode.AUTO),
+            actions=[ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),
+                     ft.ElevatedButton("أوافق وأضيف", data="plug-confirm", bgcolor="#14503F",
+                                       color="#FFFFFF", on_click=save)])
+        page.open(dialog)
+
+    def add_plugin_dialog():
+        field = ft.TextField(multiline=True, min_lines=8, max_lines=14, text_size=12,
+                             hint_text="الصق وصف الإضافة (JSON) هنا", data="plug-json")
+        error = ft.Text("", size=12, color="#FF6B7A", rtl=True)
+
+        def fill_template(e):
+            field.value = json.dumps(PLUGIN_TEMPLATE, ensure_ascii=False, indent=2)
+            page.update()
+
+        def check(e):
+            try:
+                spec = parse_spec(field.value or "")
+            except PublishError as problem:
+                error.value = str(problem)
+                page.update()
+                return
+            page.close(dialog)
+            confirm_plugin(spec)
+
+        dialog = ft.AlertDialog(
+            bgcolor=CARD, title=ft.Text("إضافة إضافة", rtl=True),
+            content=ft.Column([
+                ft.Text("إضافة وصفية بصيغة JSON تصف طلب نشر واحداً. لا تنفذ أي كود، وتُعرض "
+                        "عليك الجهة قبل الحفظ.", size=12, rtl=True),
+                ft.TextButton("قالب جاهز", icon=ft.Icons.DESCRIPTION, data="plug-template",
+                              on_click=fill_template), field, error],
+                tight=True, width=420, scroll=ft.ScrollMode.AUTO),
+            actions=[ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),
+                     ft.ElevatedButton("متابعة", data="plug-check", bgcolor=BLUE,
+                                       color="#FFFFFF", on_click=check)])
+        page.open(dialog)
+
+    def plugins_view(overlay=True):
+        pubs = publishers()
+        rows = []
+        for key, plugin in pubs.items():
+            external = key.startswith("custom_")
+            if plugin.kind == "api":
+                status = "جاهزة" if plugin.ready(pub_creds(key)) else "تحتاج إعداداً"
+                kind = "نشر مباشر"
+            else:
+                status, kind = "بلا إعداد", "فتح صفحة النشر"
+            rows.append(box(ft.Row([
+                ft.Column([ft.Text(plugin.name, weight=ft.FontWeight.BOLD),
+                           ft.Text(f"{kind} · {status}" + (" · خارجية" if external else ""),
+                                   size=11, color=MUTED)], spacing=0, expand=True),
+                *([ft.IconButton(ft.Icons.SETTINGS, data=f"plug-setup-{key}",
+                                 on_click=lambda e, k=key: setup_plugin(k))]
+                  if plugin.kind == "api" else []),
+                *([ft.IconButton(ft.Icons.DELETE, data=f"plug-del-{key}",
+                                 on_click=lambda e, k=key: remove_plugin(k))]
+                  if external else [])])))
+
+        def back(e):
+            state["view"] = None
+            render()
+
+        return [
+            ft.Row([*([ft.IconButton(ft.Icons.ARROW_BACK, on_click=back)] if overlay else []),
+                    title("الإضافات", ft.Icons.EXTENSION), ft.Container(expand=True),
+                    ft.ElevatedButton("إضافة إضافة", icon=ft.Icons.ADD, data="plug-add",
+                                      bgcolor=BLUE, color="#FFFFFF",
+                                      on_click=lambda e: add_plugin_dialog())]),
+            ft.Text("إضافات النشر المدمجة، ويمكنك إضافة إضافة خارجية وصفية.", size=12,
+                    color=MUTED),
+            *rows]
+
     def publish_view():
         pub = state["pub"]
+        pubs = publishers()
 
         def back(e):
             state["view"] = None
@@ -1626,31 +1762,8 @@ def main(page: ft.Page):
             (pub["sel"].add if value else pub["sel"].discard)(key)
 
         def select(everything):
-            pub["sel"] = set(PUBLISHERS) if everything else set()
+            pub["sel"] = set(pubs) if everything else set()
             render()
-
-        def setup(key):
-            plugin = PUBLISHERS[key]
-            saved = pub_creds(key)
-            inputs = {name: ft.TextField(label=label, password=secret, can_reveal_password=secret,
-                                         value=saved.get(name, ""), data=f"pub-field-{name}")
-                      for name, label, secret in plugin.fields}
-
-            def save(e):
-                page.client_storage.set(f"pub_{key}", {n: (f.value or "").strip()
-                                                       for n, f in inputs.items()})
-                page.close(dialog)
-                render()
-
-            dialog = ft.AlertDialog(
-                bgcolor=CARD, title=ft.Text(f"إعداد {plugin.name}", rtl=True),
-                content=ft.Column([ft.Text(plugin.help + " يُحفظ على جهازك دون تشفير.",
-                                           size=12, rtl=True), *inputs.values()],
-                                  tight=True, width=380),
-                actions=[ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),
-                         ft.ElevatedButton("حفظ", data="pub-save", bgcolor=BLUE,
-                                           color="#FFFFFF", on_click=save)])
-            page.open(dialog)
 
         def improve(e):
             provider = page.client_storage.get("ai_provider") or (
@@ -1682,8 +1795,8 @@ def main(page: ft.Page):
 
         def run():
             text, results, done = pub["text"].strip(), [], []
-            for key in [k for k in PUBLISHERS if k in pub["sel"]]:
-                plugin = PUBLISHERS[key]
+            for key in [k for k in pubs if k in pub["sel"]]:
+                plugin = pubs[key]
                 try:
                     plugin.check(text)
                     if plugin.kind == "share":
@@ -1716,7 +1829,7 @@ def main(page: ft.Page):
             if not pub["sel"]:
                 notify("اختر منصة واحدة على الأقل")
                 return
-            names = "، ".join(PUBLISHERS[k].name for k in PUBLISHERS if k in pub["sel"])
+            names = "، ".join(pubs[k].name for k in pubs if k in pub["sel"])
 
             def go_now(e):
                 page.close(dialog)
@@ -1738,7 +1851,7 @@ def main(page: ft.Page):
             page.open(dialog)
 
         rows = []
-        for key, plugin in PUBLISHERS.items():
+        for key, plugin in pubs.items():
             if plugin.kind == "share":
                 note = "يفتح صفحة النشر لتضغط أنت"
             else:
@@ -1748,7 +1861,7 @@ def main(page: ft.Page):
                             on_change=lambda e, k=key: toggle(k, e.control.value)),
                 ft.Text(note, size=11, color=MUTED, expand=True),
                 *([ft.IconButton(ft.Icons.SETTINGS, data=f"pub-setup-{key}",
-                                 on_click=lambda e, k=key: setup(k))]
+                                 on_click=lambda e, k=key: setup_plugin(k))]
                   if plugin.kind == "api" else [])]))
         shown = [ft.Text(("✓ " if ok else "✗ ") + f"{name}: {message}", size=12,
                          color=GREEN if ok else "#FF6B7A")
@@ -1756,7 +1869,9 @@ def main(page: ft.Page):
         log = (page.client_storage.get("pub_log") or [])[-5:]
         return [
             ft.Row([ft.IconButton(ft.Icons.ARROW_BACK, on_click=back),
-                    title("النشر", ft.Icons.SEND)]),
+                    title("النشر", ft.Icons.SEND), ft.Container(expand=True),
+                    ft.TextButton("الإضافات", icon=ft.Icons.EXTENSION, data="pub-plugins",
+                                  on_click=lambda e: open_plugins())]),
             ft.TextField(multiline=True, min_lines=4, max_lines=10, value=pub["text"],
                          hint_text="اكتب المنشور هنا...", data="pub-text", on_change=set_text),
             ft.Row([ft.ElevatedButton("حسّنه بالمساعد", icon=ft.Icons.AUTO_AWESOME,
@@ -2276,7 +2391,7 @@ def main(page: ft.Page):
             posts.clear()
             page.client_storage.remove("posts")
             for stored in (*KEY_NAME.values(), "ai_provider", "pub_log", "layout",
-                           *(f"pub_{k}" for k in PUBLISHERS),
+                           *(f"pub_{k}" for k in publishers()), "custom_plugins",
                            *(f"ai_model_{p}" for p in KEY_NAME)):
                 page.client_storage.remove(stored)
             errors.clear()
@@ -2300,6 +2415,8 @@ def main(page: ft.Page):
                 icon=ft.Icons.SWAP_HORIZ,
                 on_click=lambda e: choose("own" if state["mode"] == "shared" else "shared"))]
               if SHARED_OPTION else []),
+            ft.ElevatedButton("الإضافات", icon=ft.Icons.EXTENSION, data="open-plugins",
+                              on_click=lambda e: open_plugins()),
             ft.Text("شكل الشاشة الرئيسية", weight=ft.FontWeight.BOLD),
             ft.Row([ft.ElevatedButton(
                 label, data=f"layout-{name}", color="#FFFFFF",
@@ -2659,8 +2776,9 @@ def main(page: ft.Page):
                 box(ft.Column(body_items, spacing=10))]
 
     if desktop:
-        views = [home, games_tab, ai_tab, growth_tab, reports, index, content_tab, settings]
-        TAB.update(reports=4, index=5, content=6, settings=7)
+        views = [home, games_tab, ai_tab, growth_tab, reports, index, content_tab,
+                 lambda: plugins_view(False), settings]
+        TAB.update(reports=4, index=5, content=6, settings=8)
     else:
         views = [home, reports, index, content_tab, settings]
 
@@ -2673,6 +2791,8 @@ def main(page: ft.Page):
                 body.controls = ai_view()
             elif state["view"] == "publish":
                 body.controls = publish_view()
+            elif state["view"] == "plugins":
+                body.controls = plugins_view(True)
             elif state["view"] == "assistant":
                 body.controls = assistant_view()
             elif state["view"] == "income":
@@ -2699,7 +2819,9 @@ def main(page: ft.Page):
         *(((ft.Icons.SPORTS_ESPORTS, "الألعاب والبث"), (ft.Icons.SMART_TOY, "الذكاء"),
            (ft.Icons.TRENDING_UP, "النمو")) if desktop else ()),
         (ft.Icons.BAR_CHART, "التقارير"), (ft.Icons.EXPLORE, "الفهرس"),
-        (ft.Icons.EDIT_NOTE, "المحتوى"), (ft.Icons.SETTINGS, "الإعدادات")]
+        (ft.Icons.EDIT_NOTE, "المحتوى"),
+        *(((ft.Icons.EXTENSION, "الإضافات"),) if desktop else ()),
+        (ft.Icons.SETTINGS, "الإعدادات")]
     if desktop:
         # قائمة جانبية ثابتة في كل واجهات الكمبيوتر
         nav = ft.NavigationRail(

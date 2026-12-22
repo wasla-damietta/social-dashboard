@@ -8,6 +8,7 @@ from .threads import Threads
 from .whatsapp import WhatsApp
 from .x import X
 from .base import Plugin, PublishError
+from .custom import JsonPlugin, TEMPLATE, describe, parse_spec, plugin_key
 
 PLUGINS = {p.key: p for p in (Telegram(), Bluesky(), Mastodon(), Discord(),
                               X(), Threads(), WhatsApp(), Reddit())}

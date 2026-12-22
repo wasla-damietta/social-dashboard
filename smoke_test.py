@@ -313,7 +313,7 @@ assert next(c for c in walk(desk.add.call_args[0][0]) if isinstance(c, ft.Naviga
 page = desk
 nav = next(c for c in walk(desk.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
 assert desk.navigation_bar is not nav  # كمبيوتر: قائمة جانبية بدل الشريط السفلي
-assert len(nav.destinations) == 8 and desk.window.width > 900
+assert len(nav.destinations) == 9 and desk.window.width > 900
 for _tab in range(len(nav.destinations)):  # كل تبويبات الكمبيوتر تُرسم دون أخطاء
     nav.selected_index = _tab
     nav.on_change(MagicMock(control=nav))
@@ -455,4 +455,85 @@ assert _sent and _sent[-1][1]["text"] == "منشور تجريبي"
 desk.launch_url.assert_called()
 assert any(isinstance(c, ft.Text) and "تيليجرام" in (c.value or "") for c in everything())
 assert desk_store["pub_log"][-1]["to"] == ["تيليجرام", "X"]
+
+# إضافات خارجية وصفية (بلا تنفيذ كود)
+import json as _json
+_spec = _pl.parse_spec(_json.dumps(_pl.TEMPLATE))
+_sent.clear()
+_pl.JsonPlugin(_spec).publish({"token": "TK"}, "نص {token}")
+assert _sent[-1][0] == "https://example.com/api/posts"
+assert _sent[-1][1] == {"content": "نص {token}"}  # لا استبدال ثانٍ داخل نص المستخدم
+assert _sent[-1][2] == {"authorization": "Bearer TK"}
+_share = _pl.JsonPlugin(_pl.parse_spec(_json.dumps(
+    {"name": "س", "kind": "share", "share_url": "https://example.org/s?t={text}"})))
+assert _share.share_url("a b") == "https://example.org/s?t=a%20b" and _share.ready({})
+
+
+def _mutated(change):
+    spec = _json.loads(_json.dumps(_pl.TEMPLATE))
+    change(spec)
+    return _json.dumps(spec)
+
+
+for _change in (lambda s: s["request"].update(url="http://example.com/x"),
+                lambda s: s["request"].update(url="https://127.0.0.1/x"),
+                lambda s: s["request"].update(url="https://localhost/x"),
+                lambda s: s["request"].update(url="https://{token}.example.com/x"),
+                lambda s: s["request"].update(url="https://u:p@example.com/x"),
+                lambda s: s["request"].update(body={"a": "b"}),
+                lambda s: s["request"]["body"].update(x="{other}"),
+                lambda s: s["fields"].append({"name": "text", "label": "x"}),
+                lambda s: s.update(kind="exec")):
+    try:
+        _pl.parse_spec(_mutated(_change))
+        raise AssertionError("should be rejected")
+    except _pl.PublishError:
+        pass
+try:
+    _pl.parse_spec("{bad")
+    raise AssertionError("should be rejected")
+except _pl.PublishError:
+    pass
+
+
+def _dfind(root, data):
+    stack = [root]
+    while stack:
+        control = stack.pop()
+        if getattr(control, "data", None) == data:
+            return control
+        for attr in ("content", "controls", "actions", "title"):
+            value = getattr(control, attr, None)
+            if isinstance(value, list):
+                stack += value
+            elif value is not None and not isinstance(value, str):
+                stack.append(value)
+    raise AssertionError(data)
+
+
+nav.selected_index = 7  # تبويب الإضافات
+nav.on_change(MagicMock(control=nav))
+assert any(c.data == "plug-setup-telegram" for c in everything())
+next(c for c in everything() if c.data == "plug-add").on_click(None)
+_d = desk.open.call_args[0][0]
+_dfind(_d, "plug-json").value = "{bad"
+_opened = desk.open.call_count
+_dfind(_d, "plug-check").on_click(None)
+assert desk.open.call_count == _opened  # JSON خاطئ: يبقى الحوار مع رسالة
+_dfind(_d, "plug-template").on_click(None)
+_dfind(_d, "plug-check").on_click(None)
+_confirm = desk.open.call_args[0][0]
+assert "تأكيد" in _confirm.title.value
+_dfind(_confirm, "plug-confirm").on_click(None)
+assert len(desk_store["custom_plugins"]) == 1
+_key = _pl.plugin_key(desk_store["custom_plugins"][0])
+assert any(c.data == f"plug-del-{_key}" for c in everything())
+nav.selected_index = 0
+nav.on_change(MagicMock(control=nav))
+next(c for c in everything() if c.data == "hub-new").on_click(None)
+assert any(c.data == f"pub-{_key}" for c in everything())
+nav.selected_index = 7
+nav.on_change(MagicMock(control=nav))
+next(c for c in everything() if c.data == f"plug-del-{_key}").on_click(None)
+assert desk_store["custom_plugins"] == []
 print("smoke test ok")
