@@ -6,7 +6,7 @@ class Discord(Plugin):
     fields = [("webhook", "رابط الويب هوك للقناة", True)]
     help = "إعدادات القناة > التكاملات > ويب هوك > نسخ الرابط."
 
-    def publish(self, creds, text):
+    def publish(self, creds, text, media=""):
         if not creds["webhook"].startswith("https://discord.com/api/webhooks/"):
             raise PublishError("رابط الويب هوك غير صحيح")
         post_json(creds["webhook"], {"content": text})
