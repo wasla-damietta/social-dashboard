@@ -266,6 +266,9 @@ def fetch_facebook(c):
 
 
 def fetch_instagram(c):
+    if not c.get("token"):
+        # حساب باسم المستخدم فقط: قراءة عامة بدل ما نفشل
+        return fetch_instagram_public(c)
     api = "https://graph.instagram.com/me"
     me = get_json(api, {"fields": "followers_count", "access_token": c["token"]})
     data = {"followers": int(me["followers_count"])}
@@ -609,7 +612,7 @@ def find_update(current):
 
 
 DESKTOP_RELEASES = ("https://api.github.com/repos/wasla-damietta/social-dashboard/"
-                    "releases?per_page=100")
+                    "releases?per_page=30")
 
 
 def find_desktop_update(current):
@@ -644,18 +647,10 @@ def find_payload(root, exe_name):
 
 
 def update_script(source, target, exe_path, pid):
-    """نص دفعي: ينتظر إغلاق التطبيق (ويُنهيه إن بقي عالقاً)، ثم ينسخ الملفات ويعيد التشغيل."""
     return ("@echo off\r\n"
-            "set /a n=0\r\n"
             f":wait\r\ntasklist /FI \"PID eq {pid}\" 2>NUL | find \"{pid}\" >NUL\r\n"
-            "if errorlevel 1 goto copy\r\n"
-            "set /a n+=1\r\n"
-            f"if %n% GEQ 6 taskkill /F /PID {pid} >NUL 2>&1\r\n"
-            "ping -n 2 127.0.0.1 >NUL\r\n"
-            "if %n% LSS 40 goto wait\r\n"
-            ":copy\r\n"
-            f"robocopy \"{source}\" \"{target}\" /E /IS /IT /R:30 /W:1 "
-            "/LOG:\"%TEMP%\\socialcounter-update.log\" >NUL\r\n"
+            "if not errorlevel 1 (timeout /t 1 /nobreak >NUL & goto wait)\r\n"
+            f"robocopy \"{source}\" \"{target}\" /E /IS /IT /R:3 /W:1 >NUL\r\n"
             f"start \"\" \"{exe_path}\"\r\n"
             f"rmdir /S /Q \"{os.path.dirname(source)}\" 2>NUL\r\n")
 
@@ -753,7 +748,11 @@ def base(key):
 
 
 def number_of(key):
-    return int(key.split("#")[1]) if "#" in key else 1
+    """رقم الحساب بعد # — ولو اللاحقة اسم (مثل #adham) بترجع 1."""
+    if "#" not in key:
+        return 1
+    part = key.split("#", 1)[1]
+    return int(part) if part.isdigit() else 1
 
 
 def plat(key):
@@ -1204,6 +1203,77 @@ def main(page: ft.Page):
     page.padding = 0
 
     accounts = secure.open_all(page.client_storage.get("accounts") or {})
+    profiles = page.client_storage.get("profiles") or [{"id": "shared", "name": "عجائب البحر"}]
+
+    def active_user():
+        return page.client_storage.get("active_user") or "shared"
+
+    def user_keys():
+        who = active_user()
+        return [k for k in order_keys(accounts)
+                if (accounts.get(k) or {}).get("profile", "shared") == who]
+
+    def u_stats():
+        keys = set(user_keys())
+        return {k: v for k, v in stats.items() if k in keys}
+
+    def mine(items):
+        who = active_user()
+        return [p for p in items if (p.get("profile") or "shared") == who]
+
+    def switch_user(who):
+        page.client_storage.set("active_user", who)
+        render()
+
+    def add_user(name):
+        who = "u" + str(int(datetime.now().timestamp()))
+        profiles.append({"id": who, "name": name})
+        page.client_storage.set("profiles", profiles)
+        page.client_storage.set("active_user", who)
+        notify(f"اتعمل مستخدم: {name}")
+        render()
+
+    def user_bar():
+        return ft.Row([
+            *[ft.ElevatedButton(item["name"], data=f"user-{item['id']}",
+                                bgcolor=BLUE if item["id"] == active_user() else CARD,
+                                color="#FFFFFF" if item["id"] == active_user() else None,
+                                on_click=lambda e, w=item["id"]: switch_user(w))
+              for item in profiles],
+            ft.IconButton(ft.Icons.PERSON_ADD, data="user-add", tooltip="مستخدم جديد",
+                          on_click=lambda e: user_dialog())], wrap=True, spacing=6)
+
+    def user_dialog():
+        field = ft.TextField(label="اسم المستخدم", data="user-name")
+
+        def save(e):
+            name = (field.value or "").strip()
+            if not name:
+                notify("اكتب الاسم")
+                return
+            page.close(dialog)
+            add_user(name)
+
+        dialog = ft.AlertDialog(
+            bgcolor=CARD, title=ft.Text("مستخدم جديد", rtl=True),
+            content=ft.Column([field], tight=True, width=300),
+            actions=[ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),
+                     ft.ElevatedButton("أضف", data="user-save", bgcolor=BLUE,
+                                       color="#FFFFFF", on_click=save)])
+        page.open(dialog)
+
+    def seed_adham():
+        """ملف ADHAM وحساباته التلاتة — مرة واحدة بس، بلا أي أسرار."""
+        if any(item["id"] == "adham" for item in profiles):
+            return
+        profiles.append({"id": "adham", "name": "ADHAM"})
+        page.client_storage.set("profiles", profiles)
+        for platform, creds in (
+                ("tiktok", {"user": "@a7d7hh"}),
+                ("youtube", {"channel": "@A7D7H"}),
+                ("instagram", {"user": "adham_mohamed411"})):
+            accounts[platform + "#adham"] = {**creds, "label": "ADHAM", "profile": "adham"}
+        store_accounts()
 
     def store_accounts():
         """يخزّن نسخة مشفّرة، والقيم في الذاكرة تفضل مقروءة."""
@@ -1346,59 +1416,10 @@ def main(page: ft.Page):
                        if n not in ("label", "manual") and (base(key), n) not in optional):
                 notify("أكمل كل الحقول")
                 return
-            commit(creds)
-
-        def commit(creds):
-            accounts[key] = creds
-            try:
-                store_accounts()
-            except Exception as error:
-                if saved:
-                    accounts[key] = saved
-                else:
-                    accounts.pop(key, None)
-                problem.value = f"تعذر حفظ الحساب على الجهاز: {error}"
-                problem.visible = True
-                page.update()
-                return
+            accounts[key] = {**creds, "profile": active_user()}
+            store_accounts()
             page.close(dialog)
             refresh()
-
-        def check(e):
-            """يجرّب القراءة قبل الحفظ ويعرض سبب الفشل بدل ما يربط وهو مش شغال."""
-            creds = {name: (field.value or "").strip() for name, field in inputs.items()}
-            optional = {("youtube", "key"), ("twitch", "user")}
-            if not all(v for n, v in creds.items()
-                       if n not in ("label", "manual") and (base(key), n) not in optional):
-                notify("أكمل كل الحقول")
-                return
-            problem.visible = False
-            go_button.disabled = True
-            go_button.text = "بجرّب القراءة..."
-            page.update()
-
-            def work():
-                try:
-                    FETCHERS[base(key)](creds)
-                except ValueError as error:
-                    problem.value = f"فشلت القراءة: {error}\nتقدر تحفظ الربط وتجرب لاحقاً."
-                    problem.visible = True
-                    go_button.disabled = False
-                    go_button.text = "حفظ رغم ذلك"
-                    go_button.on_click = lambda ev: commit(creds)
-                    page.update()
-                    return
-                except Exception as error:
-                    problem.value = f"مشكلة في الاتصال: {error}\nتقدر تحفظ الربط وتجرب لاحقاً."
-                    problem.visible = True
-                    go_button.disabled = False
-                    go_button.text = "حفظ رغم ذلك"
-                    go_button.on_click = lambda ev: commit(creds)
-                    page.update()
-                    return
-                commit(creds)
-
-            page.run_thread(work)
 
         def unlink(e):
             if accounts.get(key, {}).get("shared"):
@@ -1411,17 +1432,14 @@ def main(page: ft.Page):
             page.close(dialog)
             render()
 
-        problem = ft.Text("", size=12, color="#FF6B7A", visible=False)
-        go_button = ft.ElevatedButton("حفظ وربط", bgcolor=BLUE, color="#FFFFFF",
-                                      data="connect-save", on_click=check)
         actions = [ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),
-                   go_button]
+                   ft.ElevatedButton("حفظ وربط", bgcolor=BLUE, color="#FFFFFF", on_click=save)]
         if key in accounts:
             actions.insert(0, ft.TextButton("فصل الحساب", on_click=unlink))
         dialog = ft.AlertDialog(
             bgcolor=CARD,
             title=ft.Text(f"ربط {account_name(key, saved, True)}", rtl=True),
-            content=ft.Column(list(inputs.values()) + [problem] + (
+            content=ft.Column(list(inputs.values()) + (
                 [ft.Text("قراءة تجريبية من الصفحة العامة: تنجح مع بعض المنصات فقط. "
                          "إن فشلت فاكتب العدد يدوياً.", size=11, color=MUTED)]
                 if base(key) not in RELIABLE else []) + ([ft.TextButton(
@@ -1471,7 +1489,7 @@ def main(page: ft.Page):
 
     def metric_card(metric, label, icon, colors):
         change = growth(history, date.today()) if metric == "followers" else None
-        sources = list(dict.fromkeys(plat(k)[1] for k in order_keys(accounts)
+        sources = list(dict.fromkeys(plat(k)[1] for k in user_keys()
                                       if metric in stats.get(k, {})))
         if change is not None:
             note = f"{change:+.1f}% خلال 30 يوم"
@@ -1485,7 +1503,7 @@ def main(page: ft.Page):
             ft.Column([
                 ft.Container(ft.Icon(icon, color="#FFFFFF", size=22), bgcolor="#33FFFFFF",
                              border_radius=10, padding=7),
-                ft.Text("—" if total(stats, metric) is None else f"{total(stats, metric):,}",
+                ft.Text("—" if total(u_stats(), metric) is None else f"{total(u_stats(), metric):,}",
                         size=28, weight=ft.FontWeight.BOLD, max_lines=1),
                 ft.Text(label, size=13),
                 ft.Container(ft.Text(note, size=10, max_lines=1,
@@ -1534,7 +1552,7 @@ def main(page: ft.Page):
                 height=90, alignment=ft.alignment.center)
         start = date.fromisoformat(days[0])
         series, legend = [], []
-        for key in keys or order_keys(accounts):
+        for key in keys or user_keys():
             points = [ft.LineChartDataPoint((date.fromisoformat(d) - start).days, history[d][key])
                       for d in days if key in history[d]]
             if points:
@@ -1556,7 +1574,7 @@ def main(page: ft.Page):
         ])
 
     def home_classic():
-        linked = order_keys(accounts)
+        linked = user_keys()
         if not linked:
             status = "اربط حسابك الأول من الفهرس"
         elif state["busy"]:
@@ -1617,7 +1635,7 @@ def main(page: ft.Page):
                 ft.Icon(ft.Icons.INFO, color="#FFB020", size=18),
                 ft.Text("غير مباشر: " + " · ".join(stale), size=12, color="#FFB020",
                         expand=True)])))
-        posts = total(stats, "posts")
+        posts = total(u_stats(), "posts")
         if posts is not None:
             items.append(box(ft.Row([title("إجمالي المنشورات", ft.Icons.ARTICLE),
                                      ft.Text(f"{posts:,}", size=20, weight=ft.FontWeight.BOLD)],
@@ -1643,7 +1661,7 @@ def main(page: ft.Page):
         if summary_lines:
             items.append(box(ft.Column([title("ملخص الأسبوع", ft.Icons.INSIGHTS)]
                                        + [ft.Text(line) for line in summary_lines])))
-        for key in order_keys(accounts):
+        for key in user_keys():
             data = stats.get(key, {})
             lines = [ft.Row([badge(key, 36),
                              ft.Text(account_name(key, accounts[key], True), size=16)])]
@@ -1780,7 +1798,7 @@ def main(page: ft.Page):
         render()
 
     def edit_post(post):
-        bases = list(dict.fromkeys(base(k) for k in order_keys(accounts)))
+        bases = list(dict.fromkeys(base(k) for k in user_keys()))
         if post and post["platform"] and post["platform"] not in bases:
             bases.append(post["platform"])
         title_field = ft.TextField(label="العنوان", value=post["title"] if post else "")
@@ -1809,7 +1827,8 @@ def main(page: ft.Page):
             if post:
                 post.update(fields)
             else:
-                posts.append({"id": max((p["id"] for p in posts), default=0) + 1, **fields})
+                posts.append({"id": max((p["id"] for p in posts), default=0) + 1,
+                              "profile": active_user(), **fields})
             page.close(dialog)
             save_posts()
 
@@ -2471,6 +2490,7 @@ def main(page: ft.Page):
 
         def save_image(e):
             posts.append({"id": max((p["id"] for p in posts), default=0) + 1,
+                          "profile": active_user(),
                           "title": (made["prompt"] or "صورة")[:60], "text": made["prompt"],
                           "image": made["path"], "platform": "", "date": "", "status": "فكرة"})
             page.client_storage.set("posts", posts)
@@ -2796,7 +2816,7 @@ def main(page: ft.Page):
                                   posts_count=len(api.get("posts") or []),
                                   inbox_count=len(api.get("inbox") or []),
                                   stats=api.get("stats") or {},
-                                  local_posts=len(posts))
+                                  local_posts=len(mine(posts)))
 
     def open_agents():
         state["view"] = "agents"
@@ -3288,7 +3308,7 @@ def main(page: ft.Page):
                 title("أداء المنشورات", ft.Icons.TRENDING_UP),
                 *[ft.Text(f"{p.get('title') or p.get('preview') or 'منشور'} — "
                           f"{p.get('likes', 0)} إعجاب · {p.get('comments', 0)} تعليق", size=12)
-                  for p in posts[:10]]])))
+                  for p in mine(posts)[:10]]])))
         if best:
             rows.append(box(ft.Column([
                 title("أفضل أوقات النشر", ft.Icons.SCHEDULE),
@@ -3483,11 +3503,7 @@ def main(page: ft.Page):
             data["note"] = "فتحت نافذة المتصفح"
         except Exception as error:
             data["engine"] = "missing"
-            try:
-                page.launch_url(target)
-                data["note"] = "النافذة المدمجة مش شغالة هنا، فتحت الصفحة في متصفح النظام"
-            except Exception:
-                data["note"] = f"مش قادر أفتح نافذة المتصفح: {error}"
+            data["note"] = f"مش قادر أفتح نافذة المتصفح: {error}"
         render()
 
     def close_engine():
@@ -3678,8 +3694,6 @@ def main(page: ft.Page):
                                data="browser-address",
                                on_submit=lambda e: navigate(e.control.value))
         bar = ft.Row([
-            ft.IconButton(ft.Icons.HOME, data="browser-home", tooltip="الرئيسية",
-                          on_click=lambda e: go(0)),
             ft.IconButton(ft.Icons.ARROW_BACK, data="browser-back",
                           on_click=lambda e: (tab["web"].go_back() if tab.get("web") else None,
                                               render())),
@@ -3880,6 +3894,7 @@ def main(page: ft.Page):
             first = next((x.strip("#*- ") for x in ai["result"].splitlines() if x.strip("#*- ")),
                          ai["text"])
             posts.append({"id": max((p["id"] for p in posts), default=0) + 1,
+                          "profile": active_user(),
                           "title": first[:60], "text": ai["result"],
                           "platform": ai["platform"], "date": "", "status": "فكرة"})
             page.client_storage.set("posts", posts)
@@ -3893,7 +3908,7 @@ def main(page: ft.Page):
             ai["edit_key"] = True
             render()
 
-        bases = list(dict.fromkeys(base(k) for k in order_keys(accounts)))
+        bases = list(dict.fromkeys(base(k) for k in user_keys()))
         items = [head, mode_row(), *provider_row()]
         if ai["mode"] == "tools":
             rows = ft.Column(spacing=8, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
@@ -3989,9 +4004,10 @@ def main(page: ft.Page):
     def content_tab():
         today = str(date.today())
         week_end = str(date.today() + timedelta(days=7))
-        coming = [p for p in posts if p["status"] == "مجدول" and today <= p["date"] <= week_end]
-        late = [p for p in posts if p["status"] == "مجدول" and p["date"] and p["date"] < today]
+        coming = [p for p in mine(posts) if p["status"] == "مجدول" and today <= p["date"] <= week_end]
+        late = [p for p in mine(posts) if p["status"] == "مجدول" and p["date"] and p["date"] < today]
         items = [
+            user_bar(),
             title("مركز المحتوى", ft.Icons.EDIT_NOTE),
             ft.ElevatedButton("منشور جديد", icon=ft.Icons.ADD, bgcolor=BLUE, color="#FFFFFF",
                               on_click=lambda e: edit_post(None)),
@@ -4027,7 +4043,7 @@ def main(page: ft.Page):
             if late:
                 note += f" · متأخر: {len(late)}"
             items.append(ft.Text(note, size=12, color="#FFB020" if late else MUTED))
-        shown = [p for p in sort_posts(posts)
+        shown = [p for p in sort_posts(mine(posts))
                  if state["post_filter"] in ("الكل", p["status"])]
         for post in shown:
             overdue = post["status"] == "مجدول" and post["date"] and post["date"] < today
@@ -4123,8 +4139,8 @@ def main(page: ft.Page):
     def platform_card(key):
         name, arabic = ALL[key][0], ALL[key][1]
         about = ALL[key][2] or next((head for head, keys in CATEGORIES.items() if key in keys), "")
-        mine = [k for k in order_keys(accounts) if base(k) == key]
-        linked = bool(mine)
+        own = [k for k in user_keys() if base(k) == key]
+        linked = bool(own)
         head = ft.Row([
             badge(key, 38),
             ft.Column([
@@ -4142,12 +4158,12 @@ def main(page: ft.Page):
             head,
             ft.Text(about, size=11, color=MUTED, max_lines=1),
             ft.ElevatedButton(
-                (f"مربوط · {len(mine)} حسابات" if len(mine) > 1 else "مربوط · التفاصيل")
+                (f"مربوط · {len(own)} حسابات" if len(own) > 1 else "مربوط · التفاصيل")
                 if linked else ("ربط الحساب" if key in RELIABLE else "ربط تجريبي"),
                 icon=ft.Icons.CHECK if linked else ft.Icons.LINK, data="card",
                 color="#FFFFFF", bgcolor="#14503F" if linked else (BLUE if key in RELIABLE else PURPLE),
                 width=200, disabled=not (linked or key in AUTO),
-                on_click=lambda e: show(mine[0]) if linked else connect(key)),
+                on_click=lambda e: show(own[0]) if linked else connect(key)),
             *more,
         ], horizontal_alignment=ft.CrossAxisAlignment.CENTER))
 
@@ -4284,22 +4300,23 @@ def main(page: ft.Page):
         return page.client_storage.get("layout") or "classic"
 
     def home():
-        return {"hub": home_hub, "panel": home_panel}.get(layout_name(), home_classic)()
+        body = {"hub": home_hub, "panel": home_panel}.get(layout_name(), home_classic)()
+        return [user_bar(), *body]
 
     def post_state(key):
         """حالة آخر منشور للمنصة: (النص، اللون)."""
-        mine = [p for p in posts if p.get("platform") == base(key)]
+        own = [p for p in mine(posts) if p.get("platform") == base(key)]
         today_text = str(date.today())
-        if any(p["status"] == "مجدول" and p["date"] >= today_text for p in mine):
+        if any(p["status"] == "مجدول" and p["date"] >= today_text for p in own):
             return "مجدول", "#FFC531"
-        if any(p["status"] == "منشور" for p in mine):
+        if any(p["status"] == "منشور" for p in own):
             return "منشور", GREEN
-        if mine:
+        if own:
             return "مسودة", "#4C8DFF"
         return "", MUTED
 
     def home_hub():
-        linked = order_keys(accounts)
+        linked = user_keys()
         compact = not desktop
         width, height = (340, 380) if compact else (600, 440)
         node_w, node_h = (104, 50) if compact else (136, 58)
@@ -4347,7 +4364,7 @@ def main(page: ft.Page):
                                   ft.Text(f"{value:,}" if value is not None else "—", size=20,
                                           weight=ft.FontWeight.BOLD)], spacing=0))
 
-        counts = {name: sum(1 for p in posts if p["status"] == name) for name in POST_STATUS}
+        counts = {name: sum(1 for p in mine(posts) if p["status"] == name) for name in POST_STATUS}
         palette = {"منشور": GREEN, "مجدول": "#FFC531", "فكرة": "#4C8DFF"}
         sections = [ft.PieChartSection(counts[n], color=palette[n], radius=22, title="")
                     for n in POST_STATUS if counts[n]]
@@ -4362,7 +4379,7 @@ def main(page: ft.Page):
                   for x in (page.client_storage.get("pub_log") or [])]
         events += [(p.get("date") or "", f"{p['status']} · "
                     f"{ALL[p['platform']][1] if p.get('platform') in ALL else 'عام'}",
-                    p["title"]) for p in posts]
+                    p["title"]) for p in mine(posts)]
         events = sorted(events, key=lambda x: x[0], reverse=True)[:5]
         activity = ft.Column([ft.Column([ft.Text(a, size=12, weight=ft.FontWeight.BOLD),
                                          ft.Text(f"{b} · {t}", size=11, color=MUTED, max_lines=1)],
@@ -4376,7 +4393,7 @@ def main(page: ft.Page):
             v, k = max(gains)
             insights.append(f"أكثر منصة نمواً هذا الأسبوع: {account_name(k, accounts[k], True)} ({v:+,})")
         week_end = str(date.today() + timedelta(days=7))
-        coming = [p for p in posts if p["status"] == "مجدول" and str(date.today()) <= p["date"] <= week_end]
+        coming = [p for p in mine(posts) if p["status"] == "مجدول" and str(date.today()) <= p["date"] <= week_end]
         insights.append(f"لديك {len(coming)} منشورات مجدولة هذا الأسبوع")
         stale = [k for k in linked if k in errors]
         if stale:
@@ -4385,10 +4402,10 @@ def main(page: ft.Page):
                              spacing=8)
 
         side = ft.Column([
-            ft.Row([ft.Container(tile("المتابعون", total(stats, "followers")), expand=1),
-                    ft.Container(tile("المشاهدات", total(stats, "views")), expand=1)]),
-            ft.Row([ft.Container(tile("الإعجابات", total(stats, "likes")), expand=1),
-                    ft.Container(tile("المنشورات", total(stats, "posts")), expand=1)]),
+            ft.Row([ft.Container(tile("المتابعون", total(u_stats(), "followers")), expand=1),
+                    ft.Container(tile("المشاهدات", total(u_stats(), "views")), expand=1)]),
+            ft.Row([ft.Container(tile("الإعجابات", total(u_stats(), "likes")), expand=1),
+                    ft.Container(tile("المنشورات", total(u_stats(), "posts")), expand=1)]),
             box(ft.Column([title("حالة المحتوى", ft.Icons.DONUT_LARGE),
                            ft.Row([donut, legend], alignment=ft.MainAxisAlignment.SPACE_AROUND)])),
             box(ft.Column([title("آخر النشاط", ft.Icons.HISTORY), activity])),
@@ -4410,7 +4427,7 @@ def main(page: ft.Page):
                 box(ft.Column([title("رؤى سريعة", ft.Icons.LIGHTBULB), insight_row]))]
 
     def home_panel():
-        linked = order_keys(accounts)
+        linked = user_keys()
         today_text = str(date.today())
         month = today_text[:7]
         month_income = [x for x in income if x["date"].startswith(month)]
@@ -4435,11 +4452,11 @@ def main(page: ft.Page):
         followers_note = "" if change is None else (
             f"{'↑' if change >= 0 else '↓'} {abs(change):.1f}% خلال 30 يوم")
         cards = [
-            gradient_card("إجمالي المتابعين", short(total(stats, "followers")), followers_note,
+            gradient_card("إجمالي المتابعين", short(total(u_stats(), "followers")), followers_note,
                           ft.Icons.GROUPS, ["#06348F", "#0A6CFF"], "panel-card-followers"),
-            gradient_card("إجمالي الإعجابات", short(total(stats, "likes")), "",
+            gradient_card("إجمالي الإعجابات", short(total(u_stats(), "likes")), "",
                           ft.Icons.THUMB_UP, ["#5B12B8", "#8B2CF5"], "panel-card-likes"),
-            gradient_card("إجمالي التعليقات", short(total(stats, "comments")), "",
+            gradient_card("إجمالي التعليقات", short(total(u_stats(), "comments")), "",
                           ft.Icons.CHAT_BUBBLE, ["#06603F", "#10A86C"], "panel-card-comments"),
             gradient_card("الدخل هذا الشهر",
                           f"{sum(x['amount'] for x in month_income):,.2f}" if month_income else "—",
@@ -4467,7 +4484,7 @@ def main(page: ft.Page):
                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN, wrap=True),
             chart(days_back=state["panel_days"])]))
 
-        coming = sorted((p for p in posts if p["status"] == "مجدول" and p["date"] >= today_text
+        coming = sorted((p for p in mine(posts) if p["status"] == "مجدول" and p["date"] >= today_text
                          and p["date"]), key=lambda p: (p["date"], p["id"]))[:3]
         upcoming_box = box(ft.Column([
             title("المنشورات القادمة", ft.Icons.EVENT),
@@ -4541,26 +4558,26 @@ def main(page: ft.Page):
         ]
 
     def games_tab():
-        mine = [k for k in order_keys(accounts) if base(k) in GAME_KEYS]
+        game_keys = [k for k in user_keys() if base(k) in GAME_KEYS]
         items = [ft.Row([title("الألعاب والبث", ft.Icons.SPORTS_ESPORTS),
                          ft.IconButton(ft.Icons.ADD, bgcolor=CARD, data="games-add",
                                        on_click=lambda e: go(TAB["index"]))],
                         alignment=ft.MainAxisAlignment.SPACE_BETWEEN)]
-        if not mine:
+        if not game_keys:
             items.append(box(ft.Column([
                 ft.Text("لم تربط أي منصة ألعاب بعد (تويتش، كيك، ستيم، شطرنج...).", size=13),
                 ft.ElevatedButton("ربط منصة ألعاب", icon=ft.Icons.LINK, data="games-link",
                                   bgcolor=BLUE, color="#FFFFFF",
                                   on_click=lambda e: go(TAB["index"]))])))
             return items
-        count = total({k: stats.get(k, {}) for k in mine}, "followers")
+        count = total({k: stats.get(k, {}) for k in game_keys}, "followers")
         items.append(box(ft.Row([
             ft.Column([ft.Text("متابعو منصات الألعاب", size=12, color=MUTED),
                        ft.Text(f"{count:,}" if count is not None else "—", size=26,
                                weight=ft.FontWeight.BOLD)], spacing=0, expand=True),
-            ft.Text(f"{len(mine)} حساب", color=MUTED)])))
+            ft.Text(f"{len(game_keys)} حساب", color=MUTED)])))
         live_rows = []
-        for key in mine:
+        for key in game_keys:
             if base(key) != "twitch":
                 continue
             data = stats.get(key) or {}
@@ -4574,7 +4591,7 @@ def main(page: ft.Page):
             title("البث المباشر", ft.Icons.SENSORS),
             *(live_rows or [ft.Text("مفيش قناة تويتش مربوطة — اربطها بـClient ID وSecret "
                                     "عشان تظهر حالة البث والمشاهدين هنا.", size=12, color=MUTED)])])))
-        items += columns([detail_card(k) for k in mine])
+        items += columns([detail_card(k) for k in game_keys])
         return items
 
     def ai_tab():
@@ -4603,7 +4620,7 @@ def main(page: ft.Page):
         ]
 
     def growth_tab():
-        linked = order_keys(accounts)
+        linked = user_keys()
         rows = []
         for key in linked:
             info = stats.get(key, {})
@@ -4673,7 +4690,7 @@ def main(page: ft.Page):
                 body.controls = detail() if state["detail"] else views[state["tab"]]()
         if state["busy"]:
             body.controls.insert(0, ft.ProgressBar(color=CYAN))
-        nav.visible = state["mode"] is not None
+        nav.visible = state["mode"] is not None and state["view"] != "browser"
         page.update()
 
     def go(tab):
@@ -4724,6 +4741,7 @@ def main(page: ft.Page):
         page.navigation_bar = nav
         page.add(ft.SafeArea(ft.Container(body, padding=12, expand=True), expand=True))
     nav.visible = state["mode"] is not None
+    seed_adham()
     render()
     if state["mode"]:
         refresh()
