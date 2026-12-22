@@ -27,6 +27,14 @@ SHARED_OPTION = getattr(version, "SHARED_OPTION", True)  # نسخة الكمبي
 
 IMAGE_SIZES = [("ستوري 1080×1920", 1080, 1920), ("مربع 1080×1080", 1080, 1080),
                ("أفقي 1920×1080", 1920, 1080)]
+ARABIC = re.compile(r"[\u0600-\u06FF]")
+TRANSLATE_SYSTEM = ("You turn an Arabic description into one short, concrete English prompt for an "
+                    "image model. Keep the subject, style and lighting. Reply with the English "
+                    "prompt only: no quotes, no explanation, no extra lines.")
+
+
+def arabic_prompt(text):
+    return bool(ARABIC.search(text or ""))
 
 BG, CARD, LINE, MUTED = "#070B2A", "#111A4A", "#26347A", "#9AA6D8"
 BLUE, CYAN, PURPLE, GREEN = "#0A6CFF", "#19D3FF", "#8B2CF5", "#22E58A"
@@ -1016,7 +1024,8 @@ def main(page: ft.Page):
                     "result": "", "error": "", "busy": False, "edit_key": False,
                     "image": {"busy": False, "error": "", "data": "", "url": "", "path": "",
                               "width": 0, "height": 0, "kb": 0, "prompt": "",
-                              "note": "", "tried": [], "size": 0}},
+                              "note": "", "tried": [], "capped": "", "translated": "",
+                              "size": 0}},
              "chat": [], "chat_busy": False, "home_all": False, "panel_days": 30,
              "pub": {"text": "", "sel": set(), "results": [], "busy": False, "media": ""},
              "updated": page.client_storage.get("updated")}
@@ -2132,7 +2141,17 @@ def main(page: ft.Page):
 
             def work():
                 try:
-                    result = router(IMAGE).image(prompt, (size[1], size[2]))
+                    used, translated = prompt, ""
+                    if arabic_prompt(prompt):
+                        try:
+                            done = router(TEXT).text(TRANSLATE_SYSTEM, [("user", prompt)])
+                            if done.value.strip():
+                                used = done.value.strip()
+                                translated = used
+                        except ProviderError:
+                            translated = ("الموديل لا يفهم العربية: أضف مفتاح مزوّد نص "
+                                          "لترجمة الوصف تلقائياً، أو اكتب الوصف بالإنجليزية.")
+                    result = router(IMAGE).image(used, (size[1], size[2]))
                     media = result.value
                     folder = os.path.join(tempfile.gettempdir(), "wasla-images")
                     os.makedirs(folder, exist_ok=True)
@@ -2145,6 +2164,7 @@ def main(page: ft.Page):
                         path=path, prompt=prompt,
                         width=media.width or size[1], height=media.height or size[2],
                         kb=max(1, len(media.data) // 1024), note=result.note,
+                        capped=getattr(media, "capped", ""), translated=translated,
                         tried=[f"{name}: {message}" for name, _, message, _ in result.tried])
                 except (ProviderError, ValueError, OSError) as error:
                     made["error"] = str(error) or "تعذر توليد الصورة"
@@ -2191,7 +2211,9 @@ def main(page: ft.Page):
                          border_radius=14),
                 ft.Text(f"{made['width']}×{made['height']} · {made['kb']} كيلوبايت", size=11,
                         color=MUTED),
-                ft.Text(made.get("note", ""), size=11, color=CYAN)],
+                ft.Text(made.get("note", ""), size=11, color=CYAN),
+                *([ft.Text(made["capped"], size=11, color="#FFB020")] if made.get("capped") else []),
+                *([ft.Text(made["translated"], size=11, color=MUTED)] if made.get("translated") else [])],
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER)))
             items.append(ft.Row([
                 ft.ElevatedButton("حفظ في المحتوى", icon=ft.Icons.SAVE, data="ai-image-save",
