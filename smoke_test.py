@@ -106,6 +106,18 @@ for control in _hub:
     control.before_update()
 assert any(c.data == "hub-center" for c in _hub)
 assert any(str(c.data).startswith("hub-node-") for c in _hub)
+store["layout"] = "panel"  # شكل «اللوحة» على الهاتف مع حسابات
+nav.selected_index = 0
+nav.on_change(MagicMock(control=nav))
+_pn = everything()
+for control in _pn:
+    control.before_update()
+assert any(c.data == "panel-card-followers" for c in _pn)
+next(c for c in everything() if c.data == "panel-days-7").on_click(None)
+next(c for c in everything() if c.data == "panel-tile-video").on_click(None)
+assert page.update.called
+nav.selected_index = 0
+nav.on_change(MagicMock(control=nav))
 store["layout"] = "classic"
 nav.selected_index = 1
 nav.on_change(MagicMock(control=nav))
@@ -298,7 +310,8 @@ desk.platform = ft.PagePlatform.WINDOWS
 app.main(desk)
 assert desk.navigation_bar.visible is True and not desk_store.get("accounts")
 page = desk
-nav = desk.navigation_bar
+nav = next(c for c in walk(desk.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
+assert desk.navigation_bar is not nav  # كمبيوتر: قائمة جانبية بدل الشريط السفلي
 assert len(nav.destinations) == 8 and desk.window.width > 900
 for _tab in range(len(nav.destinations)):  # كل تبويبات الكمبيوتر تُرسم دون أخطاء
     nav.selected_index = _tab
@@ -355,6 +368,39 @@ _dh = everything()
 for control in _dh:
     control.before_update()
 assert any(c.data == "hub-new" for c in _dh)  # بلا حسابات: رسالة ربط بدل المركز
+nav.selected_index = len(nav.destinations) - 1
+nav.on_change(MagicMock(control=nav))
+next(c for c in everything() if c.data == "layout-panel").on_click(None)
+assert desk_store["layout"] == "panel"
+nav.selected_index = 0
+nav.on_change(MagicMock(control=nav))
+_dp = everything()
+for control in _dp:
+    control.before_update()
+assert any(c.data == "panel-card-income" for c in _dp) and any(c.data == "panel-new" for c in _dp)
+for _n in (90, 30):
+    next(c for c in everything() if c.data == f"panel-days-{_n}").on_click(None)
+next(c for c in everything() if c.data == "panel-ai-start").on_click(None)
+nav.selected_index = 0
+nav.on_change(MagicMock(control=nav))
+next(c for c in everything() if c.data == "panel-tile-publish").on_click(None)
+assert any(c.data == "pub-go" for c in everything())
+nav.selected_index = 0
+nav.on_change(MagicMock(control=nav))
+nav.trailing.content.on_click(None)  # زر «منشور جديد» في القائمة الجانبية
+assert any(c.data == "pub-go" for c in everything())
+nav.selected_index = 0
+nav.on_change(MagicMock(control=nav))
+# القائمة الجانبية موجودة في كل شكل
+for _layout in ("classic", "hub", "panel"):
+    desk_store["layout"] = _layout
+    for _tab in range(len(nav.destinations)):
+        nav.selected_index = _tab
+        nav.on_change(MagicMock(control=nav))
+        assert everything()
+desk_store["layout"] = "hub"
+nav.selected_index = 0
+nav.on_change(MagicMock(control=nav))
 # إضافات النشر: كل منصة ملف مستقل
 import plugins as _pl
 _sent = []

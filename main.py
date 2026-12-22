@@ -1006,7 +1006,7 @@ def main(page: ft.Page):
              "ai": {"mode": "ideas", "text": "", "platform": "", "language": "العربية",
                     "kind": "صورة", "tool": "", "query": "", "price": "الكل",
                     "result": "", "error": "", "busy": False, "edit_key": False},
-             "chat": [], "chat_busy": False, "home_all": False,
+             "chat": [], "chat_busy": False, "home_all": False, "panel_days": 30,
              "pub": {"text": "", "sel": set(), "results": [], "busy": False},
              "updated": page.client_storage.get("updated")}
     mode = page.client_storage.get("mode") or ("shared" if accounts else None)
@@ -1249,8 +1249,8 @@ def main(page: ft.Page):
                 bgcolor="#E58A00" if problem else "#10A86C", left=0, bottom=0),
         ], width=size, height=size)
 
-    def chart(keys=None):
-        since = str(date.today() - timedelta(days=30))
+    def chart(keys=None, days_back=30):
+        since = str(date.today() - timedelta(days=days_back))
         days = sorted(d for d in history if d >= since)
         if len(days) < 2:
             return ft.Container(
@@ -2305,7 +2305,8 @@ def main(page: ft.Page):
                 label, data=f"layout-{name}", color="#FFFFFF",
                 bgcolor=BLUE if layout_name() == name else CARD,
                 on_click=lambda e, n=name: (page.client_storage.set("layout", n), render()))
-                for name, label in (("classic", "الكلاسيكية"), ("hub", "المركز"))]),
+                for name, label in (("classic", "الكلاسيكية"), ("hub", "المركز"),
+                                    ("panel", "اللوحة"))], wrap=True),
             ft.ElevatedButton("تحقق من التحديثات", icon=ft.Icons.SYSTEM_UPDATE,
                               on_click=lambda e: check_update(True)),
             *([ft.Switch(label="تحديث تلقائي عند فتح التطبيق", data="auto-update",
@@ -2321,7 +2322,7 @@ def main(page: ft.Page):
         return page.client_storage.get("layout") or "classic"
 
     def home():
-        return home_hub() if layout_name() == "hub" else home_classic()
+        return {"hub": home_hub, "panel": home_panel}.get(layout_name(), home_classic)()
 
     def post_state(key):
         """حالة آخر منشور للمنصة: (النص، اللون)."""
@@ -2446,6 +2447,137 @@ def main(page: ft.Page):
         return [head, main_area,
                 box(ft.Column([title("رؤى سريعة", ft.Icons.LIGHTBULB), insight_row]))]
 
+    def home_panel():
+        linked = order_keys(accounts)
+        today_text = str(date.today())
+        month = today_text[:7]
+        month_income = [x for x in income if x["date"].startswith(month)]
+        change = growth(history, date.today())
+
+        def set_days(n):
+            state["panel_days"] = n
+            render()
+
+        def gradient_card(label, value, note, icon, colors, data):
+            return ft.Container(
+                ft.Column([
+                    ft.Icon(icon, color="#FFFFFF", size=28),
+                    ft.Text(value, size=26, weight=ft.FontWeight.BOLD, color="#FFFFFF"),
+                    ft.Text(label, size=12, color="#FFFFFF"),
+                    ft.Text(note or " ", size=11, color="#D6FFE8")],
+                    spacing=2, horizontal_alignment=ft.CrossAxisAlignment.CENTER),
+                gradient=ft.LinearGradient(begin=ft.alignment.top_right,
+                                           end=ft.alignment.bottom_left, colors=colors),
+                border_radius=18, padding=14, data=data)
+
+        followers_note = "" if change is None else (
+            f"{'↑' if change >= 0 else '↓'} {abs(change):.1f}% خلال 30 يوم")
+        cards = [
+            gradient_card("إجمالي المتابعين", short(total(stats, "followers")), followers_note,
+                          ft.Icons.GROUPS, ["#06348F", "#0A6CFF"], "panel-card-followers"),
+            gradient_card("إجمالي الإعجابات", short(total(stats, "likes")), "",
+                          ft.Icons.THUMB_UP, ["#5B12B8", "#8B2CF5"], "panel-card-likes"),
+            gradient_card("إجمالي التعليقات", short(total(stats, "comments")), "",
+                          ft.Icons.CHAT_BUBBLE, ["#06603F", "#10A86C"], "panel-card-comments"),
+            gradient_card("الدخل هذا الشهر",
+                          f"{sum(x['amount'] for x in month_income):,.2f}" if month_income else "—",
+                          f"{len(month_income)} عملية" if month_income else "من متتبع الدخل",
+                          ft.Icons.PAYMENTS, ["#9A5200", "#E58A00"], "panel-card-income"),
+        ]
+
+        strip = box(ft.Row([
+            *[ft.Container(ft.Column([dot_badge(k, 40), ft.Text(
+                account_name(k, accounts.get(k)), size=10, max_lines=1, width=64,
+                text_align=ft.TextAlign.CENTER, overflow=ft.TextOverflow.ELLIPSIS)],
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=2),
+                data=f"panel-acc-{k}", on_click=lambda e, k=k: show(k)) for k in linked],
+            ft.IconButton(ft.Icons.ADD, bgcolor=CARD, data="panel-add",
+                          on_click=lambda e: go(TAB["index"]))],
+            scroll=ft.ScrollMode.AUTO, spacing=14))
+
+        chart_box = box(ft.Column([
+            ft.Row([title("أداء الحسابات", ft.Icons.SHOW_CHART),
+                    ft.Row([ft.TextButton(f"{n} يوم", data=f"panel-days-{n}",
+                                          style=ft.ButtonStyle(
+                                              color=CYAN if state["panel_days"] == n else MUTED),
+                                          on_click=lambda e, n=n: set_days(n))
+                            for n in (7, 30, 90)], spacing=0)],
+                   alignment=ft.MainAxisAlignment.SPACE_BETWEEN, wrap=True),
+            chart(days_back=state["panel_days"])]))
+
+        coming = sorted((p for p in posts if p["status"] == "مجدول" and p["date"] >= today_text
+                         and p["date"]), key=lambda p: (p["date"], p["id"]))[:3]
+        upcoming_box = box(ft.Column([
+            title("المنشورات القادمة", ft.Icons.EVENT),
+            *([ft.Column([ft.Text(p["title"], weight=ft.FontWeight.BOLD, max_lines=2),
+                          ft.Text(f"{p['date']} · " + (ALL[p["platform"]][1]
+                                                      if p.get("platform") in ALL else "عام"),
+                                  size=11, color=MUTED)], spacing=0) for p in coming]
+              or [ft.Text("لا منشورات مجدولة", size=12, color=MUTED)]),
+            ft.ElevatedButton("عرض الجدول", icon=ft.Icons.CALENDAR_MONTH, data="panel-schedule",
+                              bgcolor=BLUE, color="#FFFFFF",
+                              on_click=lambda e: go(TAB["content"]))]))
+
+        ai_box = box(ft.Column([
+            title("الذكاء الاصطناعي", ft.Icons.AUTO_AWESOME),
+            *[ft.Row([ft.Icon(ft.Icons.CHECK_CIRCLE, color=GREEN, size=16), ft.Text(t, size=12)])
+              for t in ("كتابة منشورات", "اقتراح وسوم", "تحليل أرقامك", "خطة للأسبوع القادم")],
+            ft.ElevatedButton("ابدأ الآن", icon=ft.Icons.AUTO_FIX_HIGH, data="panel-ai-start",
+                              bgcolor=PURPLE, color="#FFFFFF",
+                              on_click=lambda e: open_assistant())]))
+
+        def make(kind):
+            state["ai"]["kind"] = kind
+            open_ai("prompt")
+
+        def tile(label, icon, colors, action, data):
+            return ft.Container(
+                ft.Column([ft.Icon(icon, color="#FFFFFF", size=26),
+                           ft.Text(label, size=12, color="#FFFFFF")],
+                          horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=4),
+                gradient=ft.LinearGradient(begin=ft.alignment.top_right,
+                                           end=ft.alignment.bottom_left, colors=colors),
+                border_radius=14, padding=14, alignment=ft.alignment.center, data=data,
+                on_click=lambda e: action())
+
+        content_box = box(ft.Column([
+            title("إدارة المحتوى", ft.Icons.PLAY_CIRCLE),
+            *pairs([
+                tile("إنشاء فيديو", ft.Icons.MOVIE, ["#5B12B8", "#8B2CF5"],
+                     lambda: make("فيديو"), "panel-tile-video"),
+                tile("تصميم صورة", ft.Icons.IMAGE, ["#06348F", "#0A6CFF"],
+                     lambda: make("صورة"), "panel-tile-image"),
+                tile("جدولة النشر", ft.Icons.CALENDAR_MONTH, ["#06603F", "#10A86C"],
+                     lambda: go(TAB["content"]), "panel-tile-schedule"),
+                tile("نشر الآن", ft.Icons.SEND, ["#9A5200", "#E58A00"],
+                     open_publish, "panel-tile-publish")])]))
+
+        week = weekly_summary(accounts, stats, history)
+        week_box = box(ft.Column([
+            title("ملخص الأسبوع", ft.Icons.INSIGHTS),
+            *([ft.Text(line, size=12) for line in list(week)[:4]]
+              or [ft.Text("يظهر الملخص بعد تسجيل أرقام أسبوع", size=12, color=MUTED)])]))
+
+        head = ft.Row([
+            ft.Column([ft.Text("لوحة التحكم", size=22, weight=ft.FontWeight.BOLD),
+                       ft.Text(f"آخر تحديث: {state['updated'] or '—'}", size=11, color=MUTED)],
+                      spacing=0, expand=True),
+            ft.IconButton(ft.Icons.REFRESH, on_click=refresh),
+            ft.ElevatedButton("منشور جديد", icon=ft.Icons.ADD, data="panel-new", bgcolor=GREEN,
+                              color="#04251A", on_click=lambda e: open_publish())])
+        if not desktop:
+            return [head, strip, *pairs(cards), chart_box, upcoming_box, ai_box, content_box,
+                    week_box]
+        return [
+            head, strip,
+            ft.Row([ft.Container(c, expand=1) for c in cards], spacing=10),
+            ft.Row([ft.Container(chart_box, expand=3), ft.Container(upcoming_box, expand=2)],
+                   spacing=10, vertical_alignment=ft.CrossAxisAlignment.START),
+            ft.Row([ft.Container(ai_box, expand=1), ft.Container(content_box, expand=1),
+                    ft.Container(week_box, expand=1)],
+                   spacing=10, vertical_alignment=ft.CrossAxisAlignment.START),
+        ]
+
     def games_tab():
         mine = [k for k in order_keys(accounts) if base(k) in GAME_KEYS]
         items = [ft.Row([title("الألعاب والبث", ft.Icons.SPORTS_ESPORTS),
@@ -2562,19 +2694,39 @@ def main(page: ft.Page):
         state["detail"] = key
         render()
 
-    nav = ft.NavigationBar(
-        bgcolor=CARD, indicator_color=BLUE,
-        on_change=lambda e: go(e.control.selected_index),
-        destinations=[
-            ft.NavigationBarDestination(icon=icon, label=label)
-            for icon, label in (
-                (ft.Icons.HOME, "الرئيسية"),
-                *(((ft.Icons.SPORTS_ESPORTS, "الألعاب والبث"), (ft.Icons.SMART_TOY, "الذكاء"),
-                   (ft.Icons.TRENDING_UP, "النمو")) if desktop else ()),
-                (ft.Icons.BAR_CHART, "التقارير"), (ft.Icons.EXPLORE, "الفهرس"),
-                (ft.Icons.EDIT_NOTE, "المحتوى"), (ft.Icons.SETTINGS, "الإعدادات"))])
-    page.navigation_bar = nav
-    page.add(ft.SafeArea(ft.Container(body, padding=12, expand=True), expand=True))
+    DESTINATIONS = [
+        (ft.Icons.HOME, "الرئيسية"),
+        *(((ft.Icons.SPORTS_ESPORTS, "الألعاب والبث"), (ft.Icons.SMART_TOY, "الذكاء"),
+           (ft.Icons.TRENDING_UP, "النمو")) if desktop else ()),
+        (ft.Icons.BAR_CHART, "التقارير"), (ft.Icons.EXPLORE, "الفهرس"),
+        (ft.Icons.EDIT_NOTE, "المحتوى"), (ft.Icons.SETTINGS, "الإعدادات")]
+    if desktop:
+        # قائمة جانبية ثابتة في كل واجهات الكمبيوتر
+        nav = ft.NavigationRail(
+            selected_index=0, extended=True, min_extended_width=190, bgcolor=CARD,
+            indicator_color=BLUE, label_type=ft.NavigationRailLabelType.NONE,
+            on_change=lambda e: go(e.control.selected_index),
+            leading=ft.Container(ft.Row([ft.Icon(ft.Icons.AUTO_AWESOME, color=CYAN),
+                                         ft.Text("عداد المنصات", weight=ft.FontWeight.BOLD)]),
+                                 padding=ft.padding.only(top=12, bottom=12)),
+            trailing=ft.Container(
+                ft.ElevatedButton("منشور جديد", icon=ft.Icons.SEND, data="rail-publish",
+                                  bgcolor=BLUE, color="#FFFFFF",
+                                  on_click=lambda e: open_publish()), padding=12),
+            destinations=[ft.NavigationRailDestination(icon=icon, label=label)
+                          for icon, label in DESTINATIONS])
+        page.add(ft.SafeArea(ft.Row([
+            nav, ft.VerticalDivider(width=1, color=LINE),
+            ft.Container(body, padding=12, expand=True)], expand=True,
+            vertical_alignment=ft.CrossAxisAlignment.STRETCH), expand=True))
+    else:
+        nav = ft.NavigationBar(
+            bgcolor=CARD, indicator_color=BLUE,
+            on_change=lambda e: go(e.control.selected_index),
+            destinations=[ft.NavigationBarDestination(icon=icon, label=label)
+                          for icon, label in DESTINATIONS])
+        page.navigation_bar = nav
+        page.add(ft.SafeArea(ft.Container(body, padding=12, expand=True), expand=True))
     nav.visible = state["mode"] is not None
     render()
     if state["mode"]:
