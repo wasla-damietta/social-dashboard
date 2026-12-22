@@ -308,7 +308,8 @@ desk.client_storage.set.side_effect = desk_store.__setitem__
 desk.run_thread.side_effect = lambda work: work()
 desk.platform = ft.PagePlatform.WINDOWS
 app.main(desk)
-assert desk.navigation_bar.visible is True and not desk_store.get("accounts")
+assert next(c for c in walk(desk.add.call_args[0][0]) if isinstance(c, ft.NavigationRail)).visible is True \
+    and not desk_store.get("accounts")
 page = desk
 nav = next(c for c in walk(desk.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
 assert desk.navigation_bar is not nav  # كمبيوتر: قائمة جانبية بدل الشريط السفلي
