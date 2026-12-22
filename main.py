@@ -13,17 +13,28 @@ from urllib.parse import quote
 
 import flet as ft
 import flet.canvas as cv
+
+try:  # flet 0.28: ft.WebView مُهمَل، والمكوّن نفسه في النواة
+    from flet.core.webview import WebView as WebViewControl
+except ImportError:  # إصدارات أخرى
+    WebViewControl = ft.WebView
 import httpx
 
 from plugins import (PLUGINS as PUBLISHERS, TEMPLATE as PLUGIN_TEMPLATE, JsonPlugin,
                      PublishError, describe as plugin_describe, parse_spec, plugin_key)
 from providers import IMAGE, KIND_NAME, PROVIDERS, TEXT, ProviderError, Router
 from providers import store
+import browser.page as browser_page
+import browser.store as browser_store
 
 import version
 
 BUILD = version.BUILD
 SHARED_OPTION = getattr(version, "SHARED_OPTION", True)  # نسخة الكمبيوتر تبدأ فارغة
+
+HOME_PAGE = "https://www.google.com"
+ASSISTANT_SYSTEM = ("أنت مساعد داخل متصفح. تجيب بالعربية بإيجاز عملي، وتعتمد فقط على محتوى "
+                    "الصفحة المعروضة. لا تخترع معلومات غير موجودة فيها.")
 
 IMAGE_SIZES = [("ستوري 1080×1920", 1080, 1920), ("مربع 1080×1080", 1080, 1080),
                ("أفقي 1920×1080", 1920, 1080)]
@@ -1028,6 +1039,7 @@ def main(page: ft.Page):
                               "size": 0}},
              "chat": [], "chat_busy": False, "home_all": False, "panel_days": 30,
              "pub": {"text": "", "sel": set(), "results": [], "busy": False, "media": ""},
+             "browser": None,
              "updated": page.client_storage.get("updated")}
     mode = page.client_storage.get("mode") or ("shared" if accounts else None)
     if not SHARED_OPTION:
@@ -2234,6 +2246,268 @@ def main(page: ft.Page):
         return "الوكيل يختار" + (f" ({len(ready)} جاهز)" if ready else " (لا يوجد مفتاح)")
 
 
+    # ---------- المتصفح الداخلي والمساعد ----------
+    def browser_data():
+        if state.get("browser") is None:
+            stored = browser_store.load()
+            state["browser"] = {
+                "tabs": [{"url": HOME_PAGE, "title": "البداية", "web": None}],
+                "active": 0, "address": HOME_PAGE, "answer": "", "busy": False,
+                "page": {}, "note": "", "question": "", "draft": "",
+                "favorites": stored.get("favorites", []),
+                "history": stored.get("history", []),
+                "show": "assistant"}
+        return state["browser"]
+
+    def save_browser():
+        data = browser_data()
+        try:
+            browser_store.save({"favorites": data["favorites"], "history": data["history"]})
+        except OSError as error:
+            notify("تعذر حفظ بيانات المتصفح: " + str(error))
+
+    def active_tab():
+        data = browser_data()
+        return data["tabs"][data["active"]]
+
+    def visit(url, page_title=""):
+        data = browser_data()
+        browser_store.add_visit(data, url, page_title, f"{datetime.now():%Y-%m-%d %H:%M}")
+        save_browser()
+
+    def navigate(url):
+        data = browser_data()
+        url = (url or "").strip()
+        if not url:
+            return
+        if not url.startswith(("http://", "https://")):
+            url = "https://" + url if "." in url else "https://www.google.com/search?q=" + quote(url)
+        tab = active_tab()
+        tab["url"] = url
+        data["address"] = url
+        data["page"] = {}
+        if tab.get("web") is not None:
+            tab["web"].load_request(url)
+        visit(url, tab.get("title", ""))
+        render()
+
+    def landed(tab):
+        """بعد انتهاء تحميل الصفحة: نحدّث الرابط والعنوان."""
+        data = browser_data()
+        try:
+            current = tab["web"].get_current_url() if tab.get("web") else tab["url"]
+            page_title = tab["web"].get_title() if tab.get("web") else tab.get("title", "")
+        except (AttributeError, TimeoutError):
+            current, page_title = tab["url"], tab.get("title", "")
+        tab["url"] = current or tab["url"]
+        tab["title"] = (page_title or tab["title"] or tab["url"])[:80]
+        if data["tabs"].index(tab) == data["active"]:
+            data["address"] = tab["url"]
+        visit(tab["url"], tab["title"])
+        render()
+
+    def console_message(e):
+        kind, payload = browser_page.parse(getattr(e, "message", "") or getattr(e, "data", ""))
+        data = browser_data()
+        if kind == "page" and payload and not payload.get("error"):
+            data["page"] = payload
+            data["note"] = "قرأت الصفحة من المتصفح"
+            render()
+        elif kind == "act":
+            data["note"] = "تم التصرف في الصفحة"
+            render()
+
+    def webview(tab):
+        if tab.get("web") is None:
+            tab["web"] = WebViewControl(
+                url=tab["url"], expand=True, enable_javascript=True,
+                on_page_ended=lambda e, t=tab: landed(t),
+                on_console_message=console_message)
+        return tab["web"]
+
+    def tab_add(e=None, url=None):
+        data = browser_data()
+        data["tabs"].append({"url": url or HOME_PAGE, "title": "تبويب جديد", "web": None})
+        data["active"] = len(data["tabs"]) - 1
+        data["address"] = data["tabs"][-1]["url"]
+        render()
+
+    def tab_close(index):
+        data = browser_data()
+        if len(data["tabs"]) <= 1:
+            notify("لا يمكن إغلاق التبويب الأخير")
+            return
+        data["tabs"].pop(index)
+        data["active"] = max(0, min(data["active"], len(data["tabs"]) - 1))
+        data["address"] = data["tabs"][data["active"]]["url"]
+        render()
+
+    def tab_pick(index):
+        data = browser_data()
+        data["active"] = index
+        data["address"] = data["tabs"][index]["url"]
+        data["page"] = {}
+        render()
+
+    def star(e=None):
+        data = browser_data()
+        tab = active_tab()
+        browser_store.toggle_favorite(data, tab["url"], tab.get("title", ""))
+        save_browser()
+        notify("أُضيف إلى المفضلة" if browser_store.is_favorite(data, tab["url"])
+               else "أُزيل من المفضلة")
+        render()
+
+    def current_page():
+        """محتوى الصفحة من المتصفح إن توفّر، وإلا قراءة عامة من الشبكة."""
+        data = browser_data()
+        if data["page"] and data["page"].get("text"):
+            return data["page"]
+        return browser_page.fetch_page(active_tab()["url"])
+
+    def ask_agent(question=""):
+        data = browser_data()
+        if data["busy"]:
+            return
+        data["busy"], data["answer"] = True, ""
+        render()
+
+        def work():
+            try:
+                page = current_page()
+                data["page"] = page
+                result = router(TEXT).text(
+                    ASSISTANT_SYSTEM,
+                    [("user", browser_page.page_prompt(
+                        page, question or "لخّص الصفحة في خمس نقاط عملية بالعربية."))])
+                data["answer"] = f"{result.value}\n\n— {result.note}"
+            except (ProviderError, browser_page.PageError, ValueError, OSError) as error:
+                data["answer"] = "تعذر: " + str(error)
+            finally:
+                data["busy"] = False
+                render()
+
+        page.run_thread(work)
+
+    def do_action(script, note):
+        data = browser_data()
+        tab = active_tab()
+        if tab.get("web") is None:
+            data["note"] = "التصرف في الصفحة يحتاج نافذة المتصفح (ويندوز / WebView2)"
+            render()
+            return
+        tab["web"].run_javascript(script)
+        data["note"] = note
+        render()
+
+    def fill_field(e=None):
+        data = browser_data()
+        text = (data["draft"] or "").strip()
+        if not text:
+            notify("اكتب النص أولاً")
+            return
+        do_action(browser_page.fill_script(0, text), "أُرسل النص إلى أول حقل في الصفحة")
+
+    def click_button(e=None):
+        data = browser_data()
+        target = (data["draft"] or "").strip()
+        if not target:
+            notify("اكتب نص الزر أو الرابط أولاً")
+            return
+        do_action(browser_page.click_script(target), f"ضغطت على «{target}»")
+
+    def browser_view():
+        data = browser_data()
+        tab = active_tab()
+        favorites = data["favorites"]
+        starred = browser_store.is_favorite(data, tab["url"])
+
+        tabs_row = ft.Row(
+            [*[ft.Container(
+                ft.Row([ft.Text(t.get("title") or t["url"], size=11, max_lines=1,
+                                overflow=ft.TextOverflow.ELLIPSIS, expand=True),
+                        ft.IconButton(ft.Icons.CLOSE, icon_size=14, data=f"tab-close-{i}",
+                                      on_click=lambda e, i=i: tab_close(i))], spacing=0),
+                data=f"tab-{i}", padding=ft.padding.symmetric(2, 8), border_radius=10,
+                bgcolor=CARD if i == data["active"] else BG,
+                border=ft.border.all(1, CYAN if i == data["active"] else LINE),
+                on_click=lambda e, i=i: tab_pick(i))
+              for i, t in enumerate(data["tabs"])],
+            ft.IconButton(ft.Icons.ADD, icon_size=16, data="tab-add", on_click=tab_add)],
+            scroll=ft.ScrollMode.AUTO, spacing=6)
+
+        address = ft.TextField(value=data["address"], expand=True, text_size=12,
+                               data="browser-address",
+                               on_submit=lambda e: navigate(e.control.value))
+        bar = ft.Row([
+            ft.IconButton(ft.Icons.ARROW_BACK, data="browser-back",
+                          on_click=lambda e: (tab["web"].go_back() if tab.get("web") else None,
+                                              render())),
+            ft.IconButton(ft.Icons.ARROW_FORWARD, data="browser-forward",
+                          on_click=lambda e: (tab["web"].go_forward() if tab.get("web") else None,
+                                              render())),
+            ft.IconButton(ft.Icons.REFRESH, data="browser-reload",
+                          on_click=lambda e: (tab["web"].reload() if tab.get("web")
+                                              else navigate(tab["url"]))),
+            address,
+            ft.IconButton(ft.Icons.STAR if starred else ft.Icons.STAR_BORDER,
+                          data="browser-star", on_click=star),
+            ft.ElevatedButton("اذهب", data="browser-go", bgcolor=BLUE, color="#FFFFFF",
+                              on_click=lambda e: navigate(address.value))])
+
+        stage = ft.Stack([ft.Container(webview(t) if i == data["active"] else ft.Container(),
+                                       expand=True) for i, t in enumerate(data["tabs"])],
+                         expand=True)
+
+        panel_items = [
+            title("المساعد", ft.Icons.SMART_TOY),
+            ft.Row([ft.ElevatedButton("لخّص الصفحة", data="agent-summary", bgcolor=PURPLE,
+                                      color="#FFFFFF", on_click=lambda e: ask_agent()),
+                    ft.ElevatedButton("اقترح رداً", data="agent-reply", bgcolor=CARD,
+                                      on_click=lambda e: ask_agent(
+                                          "اقترح رداً قصيراً مناسباً لهذه الصفحة، "
+                                          "بالعربية، جاهزاً للنسخ."))], wrap=True),
+            ft.TextField(hint_text="اسأل عن الصفحة...", data="agent-question", text_size=12,
+                         value=data["question"],
+                         on_change=lambda e: data.update(question=e.control.value or ""),
+                         on_submit=lambda e: ask_agent(e.control.value)),
+            ft.TextField(label="نص للتصرف", data="agent-draft", text_size=12,
+                         value=data["draft"],
+                         on_change=lambda e: data.update(draft=e.control.value or "")),
+            ft.Row([ft.TextButton("املأ أول حقل", data="agent-fill", on_click=fill_field),
+                    ft.TextButton("اضغط زراً", data="agent-click", on_click=click_button)],
+                   wrap=True),
+            *([ft.ProgressBar(color=PURPLE)] if data["busy"] else []),
+            *([ft.Text(data["note"], size=11, color=CYAN)] if data["note"] else []),
+            *([box(ft.Text(data["answer"], size=12, selectable=True))] if data["answer"] else []),
+            ft.Divider(color=LINE),
+            ft.Row([ft.Text("المفضلة", size=12, weight=ft.FontWeight.BOLD),
+                    ft.TextButton("السجل", data="browser-history",
+                                  on_click=lambda e: (data.update(show="history"), render()))]),
+            *[ft.TextButton(f"★ {item['title']}", data=f"fav-{i}",
+                            on_click=lambda e, u=item["url"]: navigate(u))
+              for i, item in enumerate(favorites[:8])],
+            *([] if favorites else [ft.Text("لا مفضلة بعد — اضغط النجمة", size=11,
+                                            color=MUTED)]),
+            *([ft.Text("آخر الصفحات", size=12, weight=ft.FontWeight.BOLD)]
+              if data["show"] == "history" else []),
+            *([ft.TextButton(item["title"], data=f"hist-{i}",
+                             on_click=lambda e, u=item["url"]: navigate(u))
+               for i, item in enumerate(data["history"][:10])]
+              if data["show"] == "history" else []),
+        ]
+
+        return [
+            ft.Row([title("المتصفح", ft.Icons.PUBLIC), ft.Container(expand=True),
+                    ft.Text("جلسة محفوظة على جهازك", size=11, color=MUTED)]),
+            tabs_row, bar,
+            ft.Row([ft.Container(ft.Column([stage], expand=True), expand=3, height=560,
+                                 border=ft.border.all(1, LINE), border_radius=14),
+                    ft.Container(ft.Column(panel_items, spacing=8,
+                                           scroll=ft.ScrollMode.AUTO), expand=2, height=560)],
+                   vertical_alignment=ft.CrossAxisAlignment.START),
+        ]
+
     def open_ai(mode=None):
         if mode:
             state["ai"]["mode"] = mode
@@ -3068,10 +3342,12 @@ def main(page: ft.Page):
 
     if desktop:
         views = [home, games_tab, ai_tab, growth_tab, reports, index, content_tab,
-                 lambda: plugins_view(False), settings]
+                 lambda: plugins_view(False), settings, browser_view]
         TAB.update(reports=4, index=5, content=6, settings=8)
+        BROWSER_TAB = 9
     else:
         views = [home, reports, index, content_tab, settings]
+        BROWSER_TAB = -1
 
 
     def render():
@@ -3086,6 +3362,8 @@ def main(page: ft.Page):
                 body.controls = plugins_view(True)
             elif state["view"] == "providers":
                 body.controls = providers_view()
+            elif state["view"] == "browser":
+                body.controls = browser_view()
             elif state["view"] == "assistant":
                 body.controls = assistant_view()
             elif state["view"] == "income":
@@ -3099,7 +3377,7 @@ def main(page: ft.Page):
     def go(tab):
         state["tab"] = tab
         state["detail"] = None
-        state["view"] = None
+        state["view"] = "browser" if tab == BROWSER_TAB else None
         nav.selected_index = tab
         render()
 
@@ -3114,7 +3392,8 @@ def main(page: ft.Page):
         (ft.Icons.BAR_CHART, "التقارير"), (ft.Icons.EXPLORE, "الفهرس"),
         (ft.Icons.EDIT_NOTE, "المحتوى"),
         *(((ft.Icons.EXTENSION, "الإضافات"),) if desktop else ()),
-        (ft.Icons.SETTINGS, "الإعدادات")]
+        (ft.Icons.SETTINGS, "الإعدادات"),
+        *(((ft.Icons.PUBLIC, "المتصفح"),) if desktop else ())]
     if desktop:
         # قائمة جانبية ثابتة في كل واجهات الكمبيوتر
         nav = ft.NavigationRail(
