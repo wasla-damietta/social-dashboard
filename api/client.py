@@ -112,3 +112,57 @@ def adaptation_of(result):
         if note:
             out.append((item.get("platform", ""), note))
     return out
+
+
+# ---------- جلسة المستخدم: التوكن على الجهاز مش في الكود ----------
+SESSION = "api_session.dat"
+
+
+def session_path():
+    from providers import store as key_store
+    import os
+    return os.path.join(key_store.folder(), SESSION)
+
+
+def save_session(base, token, email=""):
+    """يحفظ التوكن مشفّرًا (DPAPI على ويندوز) مع العنوان والإيميل."""
+    from providers import store as key_store
+    import json
+    import os
+    target = session_path()
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    blob = key_store.protect(json.dumps({"base": clean_base(base), "token": token,
+                                         "email": email}, ensure_ascii=False))
+    with open(target, "w", encoding="utf-8") as handle:
+        handle.write(blob)
+    return target
+
+
+def load_session():
+    from providers import store as key_store
+    import json
+    try:
+        with open(session_path(), encoding="utf-8") as handle:
+            raw = key_store.unprotect(handle.read().strip())
+        data = json.loads(raw)
+    except (OSError, ValueError, TypeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def clear_session():
+    import os
+    try:
+        os.remove(session_path())
+    except OSError:
+        pass
+
+
+def login(base, email, password, register=False):
+    """توكن Bearer من /auth/register أو /auth/login."""
+    path = "/api/v1/auth/register" if register else "/api/v1/auth/login"
+    data = _request(base, "POST", path, body={"email": email, "password": password})
+    token = (data or {}).get("access_token") or (data or {}).get("token") or ""
+    if not token:
+        raise ApiError("الباك اند لم يرجع توكن")
+    return token
