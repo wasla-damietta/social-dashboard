@@ -1,2 +1,4 @@
 flet==0.28.3
 httpx
+pywebview>=5.0
+pythonnet>=3.0; sys_platform == "win32"
