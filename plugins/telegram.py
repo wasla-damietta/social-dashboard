@@ -7,7 +7,7 @@ class Telegram(Plugin):
               ("chat", "القناة أو المجموعة مثل @channel", False)]
     help = "أنشئ بوتاً من @BotFather وأضفه مشرفاً في قناتك."
 
-    def publish(self, creds, text):
+    def publish(self, creds, text, media=""):
         post_json(f"https://api.telegram.org/bot{creds['token']}/sendMessage",
                   {"chat_id": creds["chat"], "text": text})
         return "نُشر على تيليجرام"
