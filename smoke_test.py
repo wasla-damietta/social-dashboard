@@ -12,9 +12,12 @@ store = {
                  "youtube#2": {"key": "k", "channel": "@d", "label": "الأطفال"}},
     "stats": {"youtube#2": {"followers": 20, "views": 5}, "youtube": {"followers": 1500, "views": 2_000_000, "likes": 5, "comments": 1}},
     "posts": [
-        {"id": 1, "title": "فيديو", "text": "فكرة", "platform": "youtube", "date": str(today), "status": "مجدول"},
-        {"id": 2, "title": "قديم", "text": "x", "platform": "", "date": "2020-01-01", "status": "مجدول"},
-        {"id": 3, "title": "منشور", "text": "y", "platform": "tiktok", "date": "", "status": "منشور"},
+        {"id": 1, "title": "فيديو", "text": "فكرة", "platform": "youtube", "date": str(today),
+         "status": "مجدول", "profile": "adham"},
+        {"id": 2, "title": "قديم", "text": "x", "platform": "", "date": "2020-01-01",
+         "status": "مجدول", "profile": "adham"},
+        {"id": 3, "title": "منشور", "text": "y", "platform": "tiktok", "date": "",
+         "status": "منشور", "profile": "adham"},
     ],
     "history": {str(today - timedelta(days=1)): {"youtube": 1000}, str(today): {"youtube": 1500}},
 }
@@ -1361,13 +1364,15 @@ assert "client_secret" in app.SECRET_FIELDS and "bot" in app.SECRET_FIELDS
 assert app.FIELDS["twitch"][0][0] == "client_id"
 assert app.FIELDS["steam"][0][0] == "key" and app.FIELDS["discord"][0][0] == "bot"
 # شاشة الألعاب: صف البث المباشر من بيانات تويتش
+_tw_fetch = app.FETCHERS["twitch"]
+app.FETCHERS["twitch"] = lambda creds: (_ for _ in ()).throw(ValueError("skip"))
+_gs_store = {"mode": "own", "layout": "hub",
+             "accounts": {"twitch": {"client_id": "i", "client_secret": "s", "user": "@c",
+                                     "profile": "adham"}},
+             "stats": {"twitch": {"followers": 12345, "views": 777, "live": 1}}}
 _gs = MagicMock()
-_gs.client_storage.get.side_effect = lambda k: {
-    "mode": "own", "layout": "hub",
-    "accounts": {"twitch": {"client_id": "i", "client_secret": "s", "user": "@c"}},
-    "stats": {"twitch": {"followers": 12345, "views": 777, "live": 1}},
-}.get(k)
-_gs.client_storage.set.side_effect = lambda k, v: None
+_gs.client_storage.get.side_effect = _gs_store.get
+_gs.client_storage.set.side_effect = _gs_store.__setitem__
 _gs.run_thread.side_effect = lambda work: work()
 _gs.platform = ft.PagePlatform.WINDOWS
 app.main(_gs)
@@ -1376,6 +1381,7 @@ _gnav.selected_index = 1  # الألعاب والبث
 _gnav.on_change(MagicMock(control=_gnav))
 _g = [c for root in [_gs.add.call_args[0][0]] for c in walk(root)]
 assert any(getattr(c, "data", None) == "live-twitch" for c in _g)
+app.FETCHERS["twitch"] = _tw_fetch
 _live = next(c for c in _g if getattr(c, "data", None) == "live-twitch")
 assert "مباشر" in _live.value and "777" in _live.value
 # أسماء الأرقام على مقاس منصات الألعاب
@@ -1452,18 +1458,15 @@ def _texts(page_obj):
     return [c.value for c in walk(page_obj.add.call_args[0][0]) if isinstance(c, ft.Text)]
 
 
-assert any(v == "184,500" for v in _texts(_mup))  # عجائب البحر افتراضيًا
-assert not any(v == "1,000" for v in _texts(_mup))
-next(c for c in walk(_mup.add.call_args[0][0])
-     if getattr(c, "data", None) == "user-adham").on_click(None)
-_adham_texts = _texts(_mup)
-assert any(v == "1,000" for v in _adham_texts)  # 900 + 100 لمستخدم ADHAM
-assert not any(v == "184,500" for v in _texts_only_tiles(_mup))
-_mnav = next(c for c in walk(_mup.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
-_mnav.selected_index = 6  # المحتوى
-_mnav.on_change(MagicMock(control=_mnav))
-_content_texts = _texts(_mup)
-assert "منشور ADHAM" in _content_texts and "منشور عجائب" not in _content_texts
+# نسخة الكمبيوتر لمستخدم واحد: ADHAM — بيانات عجائب البحر اتشالت
+_texts_now = _texts(_mup)
+assert any(v == "1,000" for v in _texts_now)          # 900 + 100 لـADHAM
+assert not any(v == "184,500" for v in _texts_now)    # حساب عجائب البحر مش موجود
+assert "youtube" not in _mu["accounts"]               # اتشال من التخزين
+assert [p["name"] for p in _mu["profiles"]] == ["ADHAM"]
+assert _mu["active_user"] == "adham"
+assert all((p.get("profile") or "shared") == "adham" for p in _mu["posts"])
+assert "منشور عجائب" not in _texts(_mup)  # منشورات عجائب البحر مش ظاهرة
 assert _mu["active_user"] == "adham"
 app.FETCHERS["youtube"], app.FETCHERS["tiktok"] = _yt_fetch, _tt_fetch
 # ---------- روابط المساعدين تفتح في المتصفح الداخلي ----------
