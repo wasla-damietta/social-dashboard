@@ -3431,7 +3431,11 @@ def main(page: ft.Page):
             data["note"] = "فتحت نافذة المتصفح"
         except Exception as error:
             data["engine"] = "missing"
-            data["note"] = f"مش قادر أفتح نافذة المتصفح: {error}"
+            try:
+                page.launch_url(target)
+                data["note"] = "النافذة المدمجة مش شغالة هنا، فتحت الصفحة في متصفح النظام"
+            except Exception:
+                data["note"] = f"مش قادر أفتح نافذة المتصفح: {error}"
         render()
 
     def close_engine():
@@ -3622,6 +3626,8 @@ def main(page: ft.Page):
                                data="browser-address",
                                on_submit=lambda e: navigate(e.control.value))
         bar = ft.Row([
+            ft.IconButton(ft.Icons.HOME, data="browser-home", tooltip="الرئيسية",
+                          on_click=lambda e: go(0)),
             ft.IconButton(ft.Icons.ARROW_BACK, data="browser-back",
                           on_click=lambda e: (tab["web"].go_back() if tab.get("web") else None,
                                               render())),
@@ -4615,7 +4621,7 @@ def main(page: ft.Page):
                 body.controls = detail() if state["detail"] else views[state["tab"]]()
         if state["busy"]:
             body.controls.insert(0, ft.ProgressBar(color=CYAN))
-        nav.visible = state["mode"] is not None and state["view"] != "browser"
+        nav.visible = state["mode"] is not None
         page.update()
 
     def go(tab):

@@ -6,6 +6,7 @@ WebView2 حقيقية، والمساعد بيقرا الصفحة ويتصرف ف
 """
 import sys
 import threading
+import time
 
 import browser.page as browser_page
 
@@ -54,10 +55,29 @@ def open_window(url, title="المتصفح"):
         STATE["window"] = window
         if not STATE["started"]:
             STATE["started"] = True
+            STATE["error"] = ""
             gui = "edgechromium" if sys.platform.startswith("win") else None
             STATE["gui"] = gui or ""
             kwargs = {"gui": gui} if gui else {}
-            threading.Thread(target=lambda: webview.start(**kwargs), daemon=True).start()
+
+            def run():
+                try:
+                    webview.start(**kwargs)
+                except BaseException as error:  # الحلقة لازم تشتغل في الخيط الرئيسي
+                    STATE["error"] = str(error) or error.__class__.__name__
+                finally:
+                    STATE["window"] = None
+                    STATE["started"] = False
+
+            threading.Thread(target=run, daemon=True).start()
+            # لو الحلقة فشلت (مثلاً مش على الخيط الرئيسي) بتفشل فورًا — نستنى ثانية ونتأكد
+            for _ in range(10):
+                time.sleep(0.1)
+                if STATE["error"]:
+                    break
+            if STATE["error"]:
+                STATE["window"] = None
+                raise WindowError(STATE["error"])
         return window
 
 
