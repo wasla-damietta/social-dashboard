@@ -1,0 +1,23 @@
+"""فيسبوك: نشر نص أو صورة على صفحة عبر Graph API."""
+from .base import Plugin, post_json
+
+GRAPH = "https://graph.facebook.com/v21.0"
+
+
+class Facebook(Plugin):
+    key, name, kind, limit = "facebook", "فيسبوك (صفحة)", "api", 63206
+    media = "image"
+    fields = [("token", "رمز وصول الصفحة", True),
+              ("page", "معرّف الصفحة (Page ID)", False)]
+    help = ("من developers.facebook.com أنشئ تطبيقاً، ثم خُذ رمز وصول الصفحة بصلاحية "
+            "pages_manage_posts وضع معرّف الصفحة هنا.")
+
+    def publish(self, creds, text, media=""):
+        self.check(text)
+        token, page = creds["token"], (creds.get("page") or "").strip()
+        if media:
+            post_json(f"{GRAPH}/{page}/photos",
+                      {"url": media, "caption": text, "access_token": token})
+            return "نُشرت الصورة على صفحة فيسبوك"
+        post_json(f"{GRAPH}/{page}/feed", {"message": text, "access_token": token})
+        return "نُشر على صفحة فيسبوك"
