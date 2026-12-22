@@ -12,6 +12,7 @@ class Plugin:
     key = ""
     name = ""
     kind = "api"          # api: نشر مباشر بإعداد منك، share: يفتح صفحة النشر لتضغط أنت
+    media = ""            # "" نص فقط، image يحتاج رابط صورة، video يحتاج رابط فيديو
     fields = []           # [(اسم الحقل، وصفه، سري؟)]
     limit = 0             # الحد الأقصى للحروف، 0 = غير معروف
     help = ""
@@ -25,8 +26,8 @@ class Plugin:
         if self.limit and len(text) > self.limit:
             raise PublishError(f"النص أطول من الحد ({len(text)} من {self.limit} حرفاً)")
 
-    def publish(self, creds, text):
-        """ينشر ويعيد جملة نجاح؛ يرفع PublishError عند الفشل."""
+    def publish(self, creds, text, media=""):
+        """ينشر ويعيد جملة نجاح؛ يرفع PublishError عند الفشل. media رابط صورة أو فيديو عام."""
         raise PublishError("غير مدعوم")
 
     def share_url(self, text):
@@ -45,6 +46,23 @@ def post_json(url, payload, headers=None):
     if response.status_code >= 300:
         raise PublishError(f"رفضت المنصة الطلب ({response.status_code})")
     return response
+
+
+def get_json(url, params=None):
+    try:
+        response = httpx.get(url, params=params or {}, timeout=30)
+    except httpx.HTTPError:
+        raise PublishError("تعذر الاتصال بالإنترنت")
+    if response.status_code in (401, 403):
+        raise PublishError("المفتاح أو الرمز غير صحيح أو غير مسموح له")
+    if response.status_code == 429:
+        raise PublishError("تجاوزت الحد، حاول لاحقاً")
+    if response.status_code >= 300:
+        raise PublishError(f"رفضت المنصة الطلب ({response.status_code})")
+    try:
+        return response.json()
+    except ValueError:
+        raise PublishError("رد غير متوقع من المنصة")
 
 
 def q(text):
