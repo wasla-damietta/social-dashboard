@@ -69,6 +69,7 @@ assert app.account_link("telegram", {"chat": "@abc"}, {}) == "https://t.me/abc"
 assert app.daily_change(store["history"], "youtube") == 500
 page = MagicMock()
 page.client_storage.get.side_effect = store.get
+page.client_storage.set.side_effect = store.__setitem__
 page.run_thread.side_effect = lambda work: work()
 _orig_find_desktop = app.find_desktop_update
 app.find_desktop_update = lambda current: None
@@ -1402,4 +1403,13 @@ assert app.FETCHERS["kick"] is app.fetch_kick
 assert app.FETCHERS["facebook gaming"] is app.fetch_facebook_gaming
 assert "client_secret" in app.SECRET_FIELDS
 app.httpx.get, app.httpx.post = _og, _op
+# تشفير بيانات الحساب (DPAPI على ويندوز، plain:base64 على غيره)
+import secure as sc
+
+_sealed = sc.seal_account({"key": "secret-key", "channel": "@c"})
+assert _sealed["key"].startswith(("dpapi1:", "plain:")) and _sealed["channel"] == "@c"
+assert sc.open_account(_sealed)["key"] == "secret-key"
+assert sc.open_account({"key": "already-plain"})["key"] == "already-plain"
+_once = sc.seal_account({"key": "plain-key"})["key"]
+assert sc.seal_account({"key": _once})["key"] == _once  # مش بيتشفّر مرتين
 print("smoke test ok")
