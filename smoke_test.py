@@ -98,6 +98,15 @@ for tab in range(5):
     if tab == 2:
         for button in [c for c in controls if isinstance(c, ft.ElevatedButton)]:
             button.on_click(None)
+store["layout"] = "hub"  # شكل «المركز» مع حسابات مربوطة
+nav.selected_index = 0
+nav.on_change(MagicMock(control=nav))
+_hub = everything()
+for control in _hub:
+    control.before_update()
+assert any(c.data == "hub-center" for c in _hub)
+assert any(str(c.data).startswith("hub-node-") for c in _hub)
+store["layout"] = "classic"
 nav.selected_index = 1
 nav.on_change(MagicMock(control=nav))
 cards = [c for c in everything() if isinstance(c, ft.Container) and c.on_click]
@@ -335,6 +344,17 @@ next(c for c in everything() if isinstance(c, ft.ElevatedButton) and c.text == "
 desk.open.assert_called()
 
 
+# الاختيار بين الشكلين من الإعدادات (نسخة الكمبيوتر)
+nav.selected_index = len(nav.destinations) - 1
+nav.on_change(MagicMock(control=nav))
+next(c for c in everything() if c.data == "layout-hub").on_click(None)
+assert desk_store["layout"] == "hub"
+nav.selected_index = 0
+nav.on_change(MagicMock(control=nav))
+_dh = everything()
+for control in _dh:
+    control.before_update()
+assert any(c.data == "hub-center" for c in _dh) and any(c.data == "hub-new" for c in _dh)
 # إضافات النشر: كل منصة ملف مستقل
 import plugins as _pl
 _sent = []

@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import re
 import subprocess
@@ -9,6 +10,7 @@ from datetime import date, datetime, timedelta
 from urllib.parse import quote
 
 import flet as ft
+import flet.canvas as cv
 import httpx
 
 from plugins import PLUGINS as PUBLISHERS, PublishError
@@ -1277,7 +1279,7 @@ def main(page: ft.Page):
             ft.Row(legend, wrap=True, spacing=12),
         ])
 
-    def home():
+    def home_classic():
         linked = order_keys(accounts)
         if not linked:
             status = "اربط حسابك الأول من الفهرس"
@@ -2273,7 +2275,7 @@ def main(page: ft.Page):
             page.client_storage.remove("income")
             posts.clear()
             page.client_storage.remove("posts")
-            for stored in (*KEY_NAME.values(), "ai_provider", "pub_log",
+            for stored in (*KEY_NAME.values(), "ai_provider", "pub_log", "layout",
                            *(f"pub_{k}" for k in PUBLISHERS),
                            *(f"ai_model_{p}" for p in KEY_NAME)):
                 page.client_storage.remove(stored)
@@ -2298,6 +2300,12 @@ def main(page: ft.Page):
                 icon=ft.Icons.SWAP_HORIZ,
                 on_click=lambda e: choose("own" if state["mode"] == "shared" else "shared"))]
               if SHARED_OPTION else []),
+            ft.Text("شكل الشاشة الرئيسية", weight=ft.FontWeight.BOLD),
+            ft.Row([ft.ElevatedButton(
+                label, data=f"layout-{name}", color="#FFFFFF",
+                bgcolor=BLUE if layout_name() == name else CARD,
+                on_click=lambda e, n=name: (page.client_storage.set("layout", n), render()))
+                for name, label in (("classic", "الكلاسيكية"), ("hub", "المركز"))]),
             ft.ElevatedButton("تحقق من التحديثات", icon=ft.Icons.SYSTEM_UPDATE,
                               on_click=lambda e: check_update(True)),
             *([ft.Switch(label="تحديث تلقائي عند فتح التطبيق", data="auto-update",
@@ -2308,6 +2316,135 @@ def main(page: ft.Page):
             ft.Text(f"الإصدار {BUILD}", size=12, color=MUTED),
             ft.ElevatedButton("حذف كل البيانات", icon=ft.Icons.DELETE, on_click=clear),
         ]
+
+    def layout_name():
+        return page.client_storage.get("layout") or "classic"
+
+    def home():
+        return home_hub() if layout_name() == "hub" else home_classic()
+
+    def post_state(key):
+        """حالة آخر منشور للمنصة: (النص، اللون)."""
+        mine = [p for p in posts if p.get("platform") == base(key)]
+        today_text = str(date.today())
+        if any(p["status"] == "مجدول" and p["date"] >= today_text for p in mine):
+            return "مجدول", "#FFC531"
+        if any(p["status"] == "منشور" for p in mine):
+            return "منشور", GREEN
+        if mine:
+            return "مسودة", "#4C8DFF"
+        return "", MUTED
+
+    def home_hub():
+        linked = order_keys(accounts)
+        compact = not desktop
+        width, height = (340, 380) if compact else (600, 440)
+        node_w, node_h = (104, 50) if compact else (136, 58)
+        cx, cy = width / 2, height / 2
+        shown = linked[:8]
+        lines, nodes = [], []
+        for i, key in enumerate(shown):
+            angle = -math.pi / 2 + 2 * math.pi * i / max(len(shown), 1)
+            rx, ry = (width - node_w) / 2, (height - node_h) / 2
+            x, y = cx + rx * math.cos(angle), cy + ry * math.sin(angle)
+            lines.append(cv.Line(cx, cy, x, y, paint=ft.Paint(
+                color="#1C8C68", stroke_width=1.5, style=ft.PaintingStyle.STROKE)))
+            label, color = post_state(key)
+            nodes.append(ft.Container(
+                ft.Column([
+                    ft.Row([badge(key, 26), ft.Text(
+                        account_name(key, accounts.get(key), True), size=11,
+                        weight=ft.FontWeight.BOLD, max_lines=1, expand=True,
+                        overflow=ft.TextOverflow.ELLIPSIS)], spacing=6),
+                    ft.Text(label or "—", size=10, color=color)],
+                    spacing=2, tight=True),
+                left=x - node_w / 2, top=y - node_h / 2, width=node_w, height=node_h,
+                bgcolor=CARD, border=ft.border.all(1, "#1B3A44"), border_radius=14,
+                padding=8, data=f"hub-node-{key}", on_click=lambda e, k=key: show(k)))
+        radius = 44 if compact else 64
+        center = ft.Container(
+            ft.Column([ft.Icon(ft.Icons.AUTO_AWESOME, color=CYAN, size=26),
+                       ft.Text("عداد المنصات", size=12 if compact else 15,
+                               weight=ft.FontWeight.BOLD, text_align=ft.TextAlign.CENTER)],
+                      alignment=ft.MainAxisAlignment.CENTER,
+                      horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=2),
+            left=cx - radius, top=cy - radius, width=radius * 2, height=radius * 2,
+            border_radius=radius, border=ft.border.all(2, "#19D3A0"), bgcolor="#0C2A33",
+            data="hub-center")
+        hub = ft.Stack([cv.Canvas(lines, width=width, height=height), center, *nodes],
+                       width=width, height=height)
+        if not shown:
+            hub = box(ft.Column([
+                ft.Text("اربط حساباتك لتظهر هنا حول المركز.", color=MUTED),
+                ft.ElevatedButton("ربط منصة", bgcolor=BLUE, color="#FFFFFF",
+                                  on_click=lambda e: go(TAB["index"]))]))
+
+        def tile(label, value):
+            return box(ft.Column([ft.Text(label, size=11, color=MUTED),
+                                  ft.Text(f"{value:,}" if value is not None else "—", size=20,
+                                          weight=ft.FontWeight.BOLD)], spacing=0))
+
+        counts = {name: sum(1 for p in posts if p["status"] == name) for name in POST_STATUS}
+        palette = {"منشور": GREEN, "مجدول": "#FFC531", "فكرة": "#4C8DFF"}
+        sections = [ft.PieChartSection(counts[n], color=palette[n], radius=22, title="")
+                    for n in POST_STATUS if counts[n]]
+        donut = ft.PieChart(sections=sections, sections_space=2, center_space_radius=34,
+                            width=120, height=120) if sections else ft.Text(
+            "لا منشورات بعد", size=12, color=MUTED)
+        legend = ft.Column([ft.Row([ft.Container(width=10, height=10, bgcolor=palette[n],
+                                                 border_radius=5),
+                                    ft.Text(f"{n}: {counts[n]}", size=12)])
+                            for n in POST_STATUS], spacing=4)
+        events = [(x["time"], "نُشر على " + "، ".join(x["to"]), x["text"])
+                  for x in (page.client_storage.get("pub_log") or [])]
+        events += [(p.get("date") or "", f"{p['status']} · "
+                    f"{ALL[p['platform']][1] if p.get('platform') in ALL else 'عام'}",
+                    p["title"]) for p in posts]
+        events = sorted(events, key=lambda x: x[0], reverse=True)[:5]
+        activity = ft.Column([ft.Column([ft.Text(a, size=12, weight=ft.FontWeight.BOLD),
+                                         ft.Text(f"{b} · {t}", size=11, color=MUTED, max_lines=1)],
+                                        spacing=0) for t, a, b in events] or [
+            ft.Text("لا نشاط بعد", size=12, color=MUTED)], spacing=8)
+
+        insights = []
+        gains = [(follower_delta(history, k, 7), k) for k in linked]
+        gains = [(v, k) for v, k in gains if v]
+        if gains:
+            v, k = max(gains)
+            insights.append(f"أكثر منصة نمواً هذا الأسبوع: {account_name(k, accounts[k], True)} ({v:+,})")
+        week_end = str(date.today() + timedelta(days=7))
+        coming = [p for p in posts if p["status"] == "مجدول" and str(date.today()) <= p["date"] <= week_end]
+        insights.append(f"لديك {len(coming)} منشورات مجدولة هذا الأسبوع")
+        stale = [k for k in linked if k in errors]
+        if stale:
+            insights.append(f"{len(stale)} حسابات قراءتها غير مباشرة، حدّثها لاحقاً")
+        insight_row = ft.Row([ft.Container(box(ft.Text(t, size=12)), expand=1) for t in insights],
+                             wrap=True)
+
+        side = ft.Column([
+            ft.Row([ft.Container(tile("المتابعون", total(stats, "followers")), expand=1),
+                    ft.Container(tile("المشاهدات", total(stats, "views")), expand=1)]),
+            ft.Row([ft.Container(tile("الإعجابات", total(stats, "likes")), expand=1),
+                    ft.Container(tile("المنشورات", total(stats, "posts")), expand=1)]),
+            box(ft.Column([title("حالة المحتوى", ft.Icons.DONUT_LARGE),
+                           ft.Row([donut, legend], alignment=ft.MainAxisAlignment.SPACE_AROUND)])),
+            box(ft.Column([title("آخر النشاط", ft.Icons.HISTORY), activity])),
+        ], spacing=10)
+        head = ft.Row([
+            ft.Column([ft.Text("أهلاً بعودتك", size=22, weight=ft.FontWeight.BOLD),
+                       ft.Text(f"آخر تحديث: {state['updated'] or '—'}", size=11, color=MUTED)],
+                      spacing=0, expand=True),
+            ft.IconButton(ft.Icons.REFRESH, on_click=refresh),
+            ft.ElevatedButton("منشور جديد", icon=ft.Icons.ADD, data="hub-new", bgcolor=GREEN,
+                              color="#04251A", on_click=lambda e: open_publish())])
+        center_hub = ft.Row([hub], alignment=ft.MainAxisAlignment.CENTER)
+        main_area = (ft.Row([ft.Column([center_hub], expand=3,
+                                       horizontal_alignment=ft.CrossAxisAlignment.CENTER),
+                             ft.Container(side, expand=2)],
+                            vertical_alignment=ft.CrossAxisAlignment.START)
+                     if desktop else ft.Column([center_hub, side]))
+        return [head, main_area,
+                box(ft.Column([title("رؤى سريعة", ft.Icons.LIGHTBULB), insight_row]))]
 
     def games_tab():
         mine = [k for k in order_keys(accounts) if base(k) in GAME_KEYS]
