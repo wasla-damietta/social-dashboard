@@ -609,7 +609,7 @@ def find_update(current):
 
 
 DESKTOP_RELEASES = ("https://api.github.com/repos/wasla-damietta/social-dashboard/"
-                    "releases?per_page=30")
+                    "releases?per_page=100")
 
 
 def find_desktop_update(current):
@@ -644,10 +644,18 @@ def find_payload(root, exe_name):
 
 
 def update_script(source, target, exe_path, pid):
+    """نص دفعي: ينتظر إغلاق التطبيق (ويُنهيه إن بقي عالقاً)، ثم ينسخ الملفات ويعيد التشغيل."""
     return ("@echo off\r\n"
+            "set /a n=0\r\n"
             f":wait\r\ntasklist /FI \"PID eq {pid}\" 2>NUL | find \"{pid}\" >NUL\r\n"
-            "if not errorlevel 1 (timeout /t 1 /nobreak >NUL & goto wait)\r\n"
-            f"robocopy \"{source}\" \"{target}\" /E /IS /IT /R:3 /W:1 >NUL\r\n"
+            "if errorlevel 1 goto copy\r\n"
+            "set /a n+=1\r\n"
+            f"if %n% GEQ 6 taskkill /F /PID {pid} >NUL 2>&1\r\n"
+            "ping -n 2 127.0.0.1 >NUL\r\n"
+            "if %n% LSS 40 goto wait\r\n"
+            ":copy\r\n"
+            f"robocopy \"{source}\" \"{target}\" /E /IS /IT /R:30 /W:1 "
+            "/LOG:\"%TEMP%\\socialcounter-update.log\" >NUL\r\n"
             f"start \"\" \"{exe_path}\"\r\n"
             f"rmdir /S /Q \"{os.path.dirname(source)}\" 2>NUL\r\n")
 

@@ -348,6 +348,7 @@ assert app.find_payload(_root, "social counter.exe") == os.path.join(_root, "inn
 assert app.find_payload(_root, "missing.exe") is None
 _script = app.update_script("C:\\src", "C:\\app", "C:\\app\\x.exe", 123)
 assert "robocopy" in _script and "PID eq 123" in _script and "start" in _script
+assert "taskkill /F /PID 123" in _script and "ping" in _script and "timeout" not in _script
 app.find_desktop_update = lambda current: None
 next(c for c in everything() if isinstance(c, ft.ElevatedButton) and c.text == "تحقق من التحديثات").on_click(None)
 switch = next(c for c in everything() if c.data == "auto-update")
