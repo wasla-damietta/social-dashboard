@@ -1204,6 +1204,15 @@ def links_in(text):
     return list(dict.fromkeys(found))
 
 
+LOGIN_URLS = {
+    "tiktok": "https://www.tiktok.com/login",
+    "youtube": "https://accounts.google.com/ServiceLogin?service=youtube",
+    "instagram": "https://www.instagram.com/accounts/login/",
+}
+# منصات مفيهاش قراءة أرقام من غير تطبيق مطوّر — بنقولها صريح بدل رقم وهمي
+NO_READ = {"tiktok", "instagram"}
+
+
 def main(page: ft.Page):
     page.title = "عداد المنصات"
     page.theme_mode = ft.ThemeMode.DARK
@@ -1270,6 +1279,38 @@ def main(page: ft.Page):
                      ft.ElevatedButton("أضف", data="user-save", bgcolor=BLUE,
                                        color="#FFFFFF", on_click=save)])
         page.open(dialog)
+
+    def drop_shared():
+        """نسخة الكمبيوتر بقت لمستخدم واحد: ADHAM بس — بيانات عجائب البحر تتشال."""
+        nonlocal posts
+        gone = [k for k, v in accounts.items()
+                if (v or {}).get("profile", "shared") != "adham"]
+        for key in gone:
+            accounts.pop(key, None)
+            stats.pop(key, None)
+            errors.pop(key, None)
+        for day in list(history):
+            entry = history.get(day) or {}
+            if isinstance(entry, dict):
+                for key in gone:
+                    entry.pop(key, None)
+        posts = [p for p in posts if (p.get("profile") or "shared") == "adham"]
+        profiles[:] = [p for p in profiles if p.get("id") == "adham"] or [
+            {"id": "adham", "name": "ADHAM"}]
+        page.client_storage.set("profiles", profiles)
+        page.client_storage.set("active_user", "adham")
+        page.client_storage.set("posts", posts)
+        page.client_storage.set("stats", stats)
+        page.client_storage.set("history", history)
+        store_accounts()
+
+    def link_account(key):
+        """يفتح صفحة تسجيل الدخول جوه المتصفح الداخلي — محمد يسجل بنفسه."""
+        url = LOGIN_URLS.get(base(key))
+        if not url:
+            notify("المنصة دي مش مدعومة للربط بعد")
+            return
+        open_link(url)
 
     def seed_adham():
         """ملف ADHAM وحساباته التلاتة — مرة واحدة بس، بلا أي أسرار."""
@@ -1896,8 +1937,14 @@ def main(page: ft.Page):
             ft.Row(metric_texts(key, info), alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                    wrap=True),
         ]
-        if key in errors:
+        if base(key) in NO_READ and info.get("followers") is None:
+            rows.append(ft.Text("المنصة مش بتسمح بالقراءة من غير تطبيق مطوّر — "
+                                "سجّل دخولك وافتحها من المتصفح", size=10, color="#FFB020"))
+        elif key in errors:
             rows.append(ft.Text("غير مباشر · آخر قراءة معروفة", size=10, color="#FFB020"))
+        if base(key) in LOGIN_URLS and info.get("followers") is None:
+            rows.append(ft.TextButton("ربط الحساب من المتصفح", data=f"login-{key}",
+                                      on_click=lambda e, k=key: link_account(k)))
         return ft.Container(box(ft.Column(rows, spacing=4)), on_click=lambda e: show(key))
 
     def assistant_system():
@@ -3739,6 +3786,8 @@ def main(page: ft.Page):
                                data="browser-address",
                                on_submit=lambda e: navigate(e.control.value))
         bar = ft.Row([
+            ft.ElevatedButton("الرئيسية", icon=ft.Icons.HOME, data="browser-home",
+                              bgcolor=CARD, on_click=lambda e: go(0)),
             ft.IconButton(ft.Icons.ARROW_BACK, data="browser-back",
                           on_click=lambda e: (tab["web"].go_back() if tab.get("web") else None,
                                               render())),
@@ -4787,6 +4836,7 @@ def main(page: ft.Page):
         page.add(ft.SafeArea(ft.Container(body, padding=12, expand=True), expand=True))
     nav.visible = state["mode"] is not None
     seed_adham()
+    drop_shared()
     render()
     if state["mode"]:
         refresh()
