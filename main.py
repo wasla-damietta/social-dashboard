@@ -1,6 +1,8 @@
+import base64
 import json
 import math
 import os
+import random
 import re
 import subprocess
 import sys
@@ -15,6 +17,7 @@ import httpx
 
 from plugins import (PLUGINS as PUBLISHERS, TEMPLATE as PLUGIN_TEMPLATE, JsonPlugin,
                      PublishError, describe as plugin_describe, parse_spec, plugin_key)
+from providers import IMAGE_PROVIDERS, ProviderError
 
 import version
 
@@ -1006,9 +1009,12 @@ def main(page: ft.Page):
     state = {"tab": 0, "popular": True, "query": "", "busy": False, "filter": "all", "detail": None, "view": None, "post_filter": "الكل",
              "ai": {"mode": "ideas", "text": "", "platform": "", "language": "العربية",
                     "kind": "صورة", "tool": "", "query": "", "price": "الكل",
-                    "result": "", "error": "", "busy": False, "edit_key": False},
+                    "result": "", "error": "", "busy": False, "edit_key": False,
+                    "image": {"busy": False, "error": "", "data": "", "url": "", "path": "",
+                              "width": 0, "height": 0, "kb": 0, "prompt": "",
+                              "provider": "pollinations", "size": 0}},
              "chat": [], "chat_busy": False, "home_all": False, "panel_days": 30,
-             "pub": {"text": "", "sel": set(), "results": [], "busy": False},
+             "pub": {"text": "", "sel": set(), "results": [], "busy": False, "media": ""},
              "updated": page.client_storage.get("updated")}
     mode = page.client_storage.get("mode") or ("shared" if accounts else None)
     if not SHARED_OPTION:
@@ -1758,6 +1764,9 @@ def main(page: ft.Page):
         def set_text(e):
             pub["text"] = e.control.value or ""
 
+        def set_media(e):
+            pub["media"] = e.control.value or ""
+
         def toggle(key, value):
             (pub["sel"].add if value else pub["sel"].discard)(key)
 
@@ -1804,8 +1813,11 @@ def main(page: ft.Page):
                         message = "فُتحت صفحة النشر، اضغط «نشر» هناك"
                     elif not plugin.ready(pub_creds(key)):
                         raise PublishError("يحتاج إعداداً أولاً (زر الترس)")
+                    elif plugin.media and not pub["media"].strip():
+                        raise PublishError("يحتاج رابط " + (
+                            "صورة" if plugin.media == "image" else "فيديو") + " عاماً")
                     else:
-                        message = plugin.publish(pub_creds(key), text)
+                        message = plugin.publish(pub_creds(key), text, pub["media"].strip())
                     results.append((plugin.name, True, message))
                     done.append(plugin.name)
                 except PublishError as error:
@@ -1854,6 +1866,8 @@ def main(page: ft.Page):
         for key, plugin in pubs.items():
             if plugin.kind == "share":
                 note = "يفتح صفحة النشر لتضغط أنت"
+            elif plugin.media and not pub["media"].strip():
+                note = "يحتاج رابط " + ("صورة" if plugin.media == "image" else "فيديو")
             else:
                 note = "جاهز" if plugin.ready(pub_creds(key)) else "يحتاج إعداداً"
             rows.append(ft.Row([
@@ -1874,6 +1888,8 @@ def main(page: ft.Page):
                                   on_click=lambda e: open_plugins())]),
             ft.TextField(multiline=True, min_lines=4, max_lines=10, value=pub["text"],
                          hint_text="اكتب المنشور هنا...", data="pub-text", on_change=set_text),
+            ft.TextField(label="رابط صورة أو فيديو عام (لإنستجرام وتيك توك)", value=pub["media"],
+                         data="pub-media", on_change=set_media, text_size=12),
             ft.Row([ft.ElevatedButton("حسّنه بالمساعد", icon=ft.Icons.AUTO_AWESOME,
                                       data="pub-ai", bgcolor=PURPLE, color="#FFFFFF",
                                       on_click=improve),
@@ -1954,6 +1970,128 @@ def main(page: ft.Page):
                 ft.Row([field, ft.IconButton(ft.Icons.SEND, data="chat-send", bgcolor=PURPLE,
                                              on_click=lambda e: ask(field.value))])]
 
+    # ---------- توليد الصور والفيديو ----------
+    def media_creds(provider):
+        return page.client_storage.get(f"media_key_{provider.key}") or {}
+
+    def setup_media(key):
+        provider = IMAGE_PROVIDERS[key]
+        saved = media_creds(provider)
+        inputs = {name: ft.TextField(label=label, password=secret, can_reveal_password=secret,
+                                     value=saved.get(name, ""), data=f"media-field-{name}")
+                  for name, label, secret in provider.fields}
+
+        def save(e):
+            page.client_storage.set(f"media_key_{key}", {n: (f.value or "").strip()
+                                                         for n, f in inputs.items()})
+            page.close(dialog)
+            render()
+
+        dialog = ft.AlertDialog(
+            bgcolor=CARD, title=ft.Text(f"إعداد {provider.name}", rtl=True),
+            content=ft.Column([ft.Text(provider.help + " يُحفظ على جهازك دون تشفير.",
+                                       size=12, rtl=True), *inputs.values()],
+                              tight=True, width=380, scroll=ft.ScrollMode.AUTO),
+            actions=[ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),
+                     ft.ElevatedButton("حفظ", data="media-save", bgcolor=BLUE,
+                                       color="#FFFFFF", on_click=save)])
+        page.open(dialog)
+
+    def image_view(head, mode_bar):
+        made = state["ai"]["image"]
+        provider = IMAGE_PROVIDERS.get(made["provider"]) or next(iter(IMAGE_PROVIDERS.values()))
+        creds = media_creds(provider)
+        chosen = provider.sizes[made["size"] % len(provider.sizes)]
+
+        def set_provider(e):
+            made["provider"] = e.control.value or provider.key
+            made["size"] = 0
+            render()
+
+        def set_size(e):
+            made["size"] = int(e.control.value or 0)
+            render()
+
+        def generate_image(e):
+            prompt = (state["ai"]["text"] or "").strip()
+            if not prompt:
+                notify("اكتب وصف الصورة أولاً")
+                return
+            if made["busy"]:
+                return
+            made["busy"], made["error"] = True, ""
+            render()
+            size = provider.sizes[made["size"] % len(provider.sizes)]
+
+            def work():
+                try:
+                    result = provider.generate(dict(creds), prompt, (size[1], size[2]))
+                    folder = os.path.join(tempfile.gettempdir(), "wasla-images")
+                    os.makedirs(folder, exist_ok=True)
+                    path = os.path.join(
+                        folder, f"ai-{datetime.now():%Y%m%d-%H%M%S}{result.extension}")
+                    with open(path, "wb") as file:
+                        file.write(result.data)
+                    made.update(
+                        data=base64.b64encode(result.data).decode(),
+                        url=result.url, path=path, prompt=prompt,
+                        width=result.width or size[1], height=result.height or size[2],
+                        kb=max(1, len(result.data) // 1024), provider_name=provider.name)
+                except (ProviderError, ValueError, OSError) as error:
+                    made["error"] = str(error) or "تعذر توليد الصورة"
+                finally:
+                    made["busy"] = False
+                    render()
+
+            page.run_thread(work)
+
+        def save_image(e):
+            posts.append({"id": max((p["id"] for p in posts), default=0) + 1,
+                          "title": (made["prompt"] or "صورة")[:60], "text": made["prompt"],
+                          "image": made["path"], "platform": "", "date": "", "status": "فكرة"})
+            page.client_storage.set("posts", posts)
+            notify("حُفظت الصورة في مركز المحتوى")
+
+        items = [
+            head, mode_bar,
+            ft.Row([ft.Dropdown(label="المزوّد", value=provider.key, expand=1, data="ai-image-provider",
+                                on_change=set_provider,
+                                options=[ft.dropdown.Option(key=k, text=p.name)
+                                         for k, p in IMAGE_PROVIDERS.items()]),
+                    ft.Dropdown(label="المقاس", value=str(made["size"]), expand=1,
+                                data="ai-image-size", on_change=set_size,
+                                options=[ft.dropdown.Option(key=str(i), text=s[0])
+                                         for i, s in enumerate(provider.sizes)])]),
+            ft.TextField(label="وصف الصورة", data="ai-image-prompt", multiline=True,
+                         min_lines=2, max_lines=5, value=state["ai"]["text"],
+                         on_change=lambda e: state["ai"].update(text=e.control.value or "")),
+            ft.Row([ft.ElevatedButton("جاري التوليد..." if made["busy"] else "ولّد صورة",
+                                      icon=ft.Icons.IMAGE, data="ai-image-go", bgcolor=BLUE,
+                                      color="#FFFFFF", disabled=made["busy"],
+                                      on_click=generate_image),
+                    ft.TextButton("إعداد المفتاح", icon=ft.Icons.KEY, data="ai-image-key",
+                                  on_click=lambda e: setup_media(provider.key))], wrap=True),
+            ft.Text(provider.help, size=11, color=MUTED)]
+        if made["error"]:
+            items.append(ft.Text(made["error"], color="#FF6B7A"))
+        if made["data"]:
+            width = int(min(380, 400 * made["width"] / max(made["height"], 1)))
+            items.append(box(ft.Column([
+                ft.Image(src_base64=made["data"], width=width, fit=ft.ImageFit.CONTAIN,
+                         border_radius=14),
+                ft.Text(f"{made['width']}×{made['height']} · {made['kb']} كيلوبايت · "
+                        f"{made.get('provider_name', provider.name)}", size=11, color=MUTED)],
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER)))
+            items.append(ft.Row([
+                ft.ElevatedButton("حفظ في المحتوى", icon=ft.Icons.SAVE, data="ai-image-save",
+                                  on_click=save_image),
+                ft.ElevatedButton("نسخ الرابط", icon=ft.Icons.LINK, data="ai-image-link",
+                                  on_click=lambda e: (page.set_clipboard(made["url"]),
+                                                      notify("تم نسخ الرابط"))),
+                ft.ElevatedButton("فتح الصورة", icon=ft.Icons.OPEN_IN_NEW, data="ai-image-open",
+                                  on_click=lambda e: page.launch_url(made["url"]))], wrap=True))
+        return items
+
     def open_ai(mode=None):
         if mode:
             state["ai"]["mode"] = mode
@@ -1974,7 +2112,7 @@ def main(page: ft.Page):
         head = ft.Row([ft.IconButton(ft.Icons.ARROW_BACK, on_click=back),
                        title("استوديو الذكاء الاصطناعي", ft.Icons.AUTO_AWESOME)])
         modes = (("ideas", "أفكار"), ("caption", "وصف ووسوم"), ("prompt", "برومبت صورة/فيديو"),
-                 ("tools", "أدوات AI"), ("report", "تحليل أرقامي"))
+                 ("image", "توليد صورة"), ("tools", "أدوات AI"), ("report", "تحليل أرقامي"))
 
         def set_mode(mode):
             ai["mode"] = mode
@@ -1987,7 +2125,7 @@ def main(page: ft.Page):
             render()
 
         def provider_row():
-            if ai["mode"] == "tools":
+            if ai["mode"] in ("tools", "image"):
                 return []
             return [ft.Row([
                 ft.ElevatedButton(label, color="#FFFFFF", data="provider",
@@ -2004,6 +2142,8 @@ def main(page: ft.Page):
                                   bgcolor=PURPLE if ai["mode"] == mode else CARD)
                 for mode, name in modes], scroll=ft.ScrollMode.AUTO)
 
+        if ai["mode"] == "image":
+            return image_view(head, mode_row())
         if (not key or ai["edit_key"]) and ai["mode"] != "tools":
             field = ft.TextField(label=f"مفتاح {PROVIDER_NAME[provider]}", password=True,
                                  can_reveal_password=True)
@@ -2229,6 +2369,9 @@ def main(page: ft.Page):
                 ft.Text(post["title"], size=16, weight=ft.FontWeight.BOLD),
                 ft.Text(meta, size=11, color="#FFB020" if overdue else MUTED),
                 ft.Text(post["text"], size=12, max_lines=3, overflow=ft.TextOverflow.ELLIPSIS),
+                *([ft.Image(src=post["image"], width=140, fit=ft.ImageFit.CONTAIN,
+                            border_radius=12)]
+                  if post.get("image") and os.path.exists(post["image"]) else []),
                 ft.Row([
                     ft.ElevatedButton("تعديل", on_click=lambda e, p=post: edit_post(p)),
                     ft.ElevatedButton("نسخ", on_click=lambda e, p=post: copy_post(p)),
@@ -2392,6 +2535,7 @@ def main(page: ft.Page):
             page.client_storage.remove("posts")
             for stored in (*KEY_NAME.values(), "ai_provider", "pub_log", "layout",
                            *(f"pub_{k}" for k in publishers()), "custom_plugins",
+                           *(f"media_key_{k}" for k in IMAGE_PROVIDERS),
                            *(f"ai_model_{p}" for p in KEY_NAME)):
                 page.client_storage.remove(stored)
             errors.clear()
