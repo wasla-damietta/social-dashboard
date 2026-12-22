@@ -3164,58 +3164,48 @@ def main(page: ft.Page):
 
         stage = browser_stage(tab)
 
-        panel_items = [
-            title("المساعد", ft.Icons.SMART_TOY),
-            ft.Row([ft.ElevatedButton("لخّص الصفحة", data="agent-summary", bgcolor=PURPLE,
-                                      color="#FFFFFF", on_click=lambda e: ask_agent()),
-                    ft.ElevatedButton("اقترح رداً", data="agent-reply", bgcolor=CARD,
-                                      on_click=lambda e: ask_agent(
-                                          "اقترح رداً قصيراً مناسباً لهذه الصفحة، "
-                                          "بالعربية، جاهزاً للنسخ."))], wrap=True),
+        more_items = [
+            *([ft.PopupMenuItem(text=f"★ {item['title']}",
+                                on_click=lambda e, u=item["url"]: navigate(u))]
+              for item in favorites[:8]),
+        ] or [ft.PopupMenuItem(text="لا مفضلة بعد")]
+        more_items.append(ft.PopupMenuItem(text="— آخر الصفحات —", disabled=True))
+        more_items += [ft.PopupMenuItem(text=item["title"],
+                                        on_click=lambda e, u=item["url"]: navigate(u))
+                       for item in data["history"][:8]] or []
+
+        assistant_row = ft.Row([
+            ft.ElevatedButton("لخّص الصفحة", data="agent-summary", bgcolor=PURPLE,
+                              color="#FFFFFF", on_click=lambda e: ask_agent()),
+            ft.ElevatedButton("اقترح رد", data="agent-reply", bgcolor=CARD,
+                              on_click=lambda e: ask_agent(
+                                  "اقترح رداً قصيراً مناسباً لهذه الصفحة، بالعربية، "
+                                  "جاهزاً للنسخ.")),
             ft.TextField(hint_text="اسأل عن الصفحة...", data="agent-question", text_size=12,
-                         value=data["question"],
+                         width=240, value=data["question"],
                          on_change=lambda e: data.update(question=e.control.value or ""),
                          on_submit=lambda e: ask_agent(e.control.value)),
-            ft.TextField(label="نص للتصرف", data="agent-draft", text_size=12,
+            ft.TextField(hint_text="نص للتصرف", data="agent-draft", text_size=12, width=170,
                          value=data["draft"],
                          on_change=lambda e: data.update(draft=e.control.value or "")),
-            ft.Row([ft.TextButton("املأ أول حقل", data="agent-fill", on_click=fill_field),
-                    ft.TextButton("اضغط زراً", data="agent-click", on_click=click_button)],
-                   wrap=True),
-            *([ft.ProgressBar(color=PURPLE)] if data["busy"] else []),
-            *([ft.Text(data["note"], size=11, color=CYAN)] if data["note"] else []),
-            *([box(ft.Text(data["answer"], size=12, selectable=True))] if data["answer"] else []),
-            ft.Divider(color=LINE),
-            ft.Row([ft.Text("المفضلة", size=12, weight=ft.FontWeight.BOLD),
-                    ft.TextButton("السجل", data="browser-history",
-                                  on_click=lambda e: (data.update(show="history"), render()))]),
-            *[ft.TextButton(f"★ {item['title']}", data=f"fav-{i}",
-                            on_click=lambda e, u=item["url"]: navigate(u))
-              for i, item in enumerate(favorites[:8])],
-            *([] if favorites else [ft.Text("لا مفضلة بعد — اضغط النجمة", size=11,
-                                            color=MUTED)]),
-            *([ft.Text("آخر الصفحات", size=12, weight=ft.FontWeight.BOLD)]
-              if data["show"] == "history" else []),
-            *([ft.TextButton(item["title"], data=f"hist-{i}",
-                             on_click=lambda e, u=item["url"]: navigate(u))
-               for i, item in enumerate(data["history"][:10])]
-              if data["show"] == "history" else []),
-        ]
+            ft.TextButton("املأ أول حقل", data="agent-fill", on_click=fill_field),
+            ft.TextButton("اضغط زراً", data="agent-click", on_click=click_button),
+            ft.PopupMenuButton(icon=ft.Icons.MORE_VERT, data="browser-more",
+                               tooltip="المفضلة والسجل", items=more_items),
+        ], wrap=True, spacing=6)
 
         engine_text, engine_color = engine_status()
         return [
             ft.Row([title("المتصفح", ft.Icons.PUBLIC), ft.Container(expand=True),
-                    ft.Text("جلسة محفوظة على جهازك", size=11, color=MUTED)]),
-            ft.Row([ft.Text("●", size=12, color=engine_color),
-                    ft.Text(engine_text, size=12, color=engine_color, data="browser-engine"),
-                    ft.Text("· لو المحرك مش شغال، استخدم «افتح في متصفح النظام».",
-                            size=11, color=MUTED)], wrap=True),
-            tabs_row, bar,
-            ft.Row([ft.Container(ft.Column([stage], expand=True), expand=3, height=560,
-                                 border=ft.border.all(1, LINE), border_radius=14),
-                    ft.Container(ft.Column(panel_items, spacing=8,
-                                           scroll=ft.ScrollMode.AUTO), expand=2, height=560)],
-                   vertical_alignment=ft.CrossAxisAlignment.START),
+                    ft.Text("●", size=11, color=engine_color),
+                    ft.Text(engine_text, size=11, color=engine_color, data="browser-engine"),
+                    *([ft.ProgressBar(color=PURPLE, width=90)] if data["busy"] else [])]),
+            tabs_row,
+            bar,
+            assistant_row,
+            *([ft.Text(data["note"], size=11, color=CYAN)] if data["note"] else []),
+            *([box(ft.Text(data["answer"], size=12, selectable=True))] if data["answer"] else []),
+            ft.Container(stage, expand=True),
         ]
 
     def open_ai(mode=None):
@@ -4133,6 +4123,7 @@ def main(page: ft.Page):
                 body.controls = detail() if state["detail"] else views[state["tab"]]()
         if state["busy"]:
             body.controls.insert(0, ft.ProgressBar(color=CYAN))
+        nav.visible = state["mode"] is not None and state["view"] != "browser"
         page.update()
 
     def go(tab):
