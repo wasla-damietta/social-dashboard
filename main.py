@@ -115,8 +115,14 @@ FIELDS.update({
     "steam": [("key", "مفتاح Steam Web API"),
               ("steamid", "SteamID64 أو اسم البروفايل")],
     "discord": [("bot", "توكن بوت ديسكورد (سري)"), ("guild", "معرّف السيرفر")],
+    "kick": [("client_id", "Client ID من تطبيق Kick"), ("client_secret", "Client Secret (سري)"),
+             ("user", "اسم القناة")],
+    "facebook gaming": [("page", "اسم أو معرّف صفحة الألعاب"),
+                        ("token", "توكن وصول الصفحة (سري)")],
 })
 HELP.update({
+    "kick": "https://kick.com/settings/developer",
+    "facebook gaming": "https://developers.facebook.com/tools/explorer/",
     "twitch": "https://dev.twitch.tv/console/apps",
     "steam": "https://steamcommunity.com/dev/apikey",
     "discord": "https://discord.com/developers/applications",
@@ -489,6 +495,39 @@ def fetch_discord(c):
             "views": guild.get("approximate_presence_count") or 0}
 
 
+def fetch_kick(c):
+    """كيك: توكن تطبيق من id.kick.com ثم القناة من api.kick.com (API رسمي).
+    محتاج تطبيق مطوّر في Kick بصلاحية قراءة القنوات."""
+    token = post_form("https://id.kick.com/oauth/token",
+                      {"grant_type": "client_credentials",
+                       "client_id": c["client_id"], "client_secret": c["client_secret"]}
+                      ).get("access_token")
+    if not token:
+        raise ValueError("كيك لم يرجع رمز وصول")
+    head = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+    slug = last_part(c.get("user") or "").lstrip("@")
+    data = get_json_h("https://api.kick.com/public/v1/channels",
+                      {"slug": slug} if slug else None, head) or {}
+    rows = data.get("data") or []
+    if not rows:
+        raise ValueError("مفيش قناة كيك بالاسم ده")
+    channel = rows[0]
+    live = channel.get("stream") or {}
+    return {"followers": channel.get("followers_count"),
+            "views": live.get("viewer_count") or 0,
+            "live": 1 if live.get("is_live") else 0}
+
+
+def fetch_facebook_gaming(c):
+    """فيسبوك جيمنج: صفحة ألعاب عبر Graph API بتوكن صفحة."""
+    page = last_part(c.get("page") or "")
+    data = get_json_h("https://graph.facebook.com/v19.0/" + page,
+                      {"fields": "followers_count,name", "access_token": c["token"]}, {})
+    if data.get("followers_count") is None:
+        raise ValueError("الصفحة مش راجعة عدد متابعين — تأكد من صلاحية التوكن")
+    return {"followers": data.get("followers_count"), "handle": data.get("name")}
+
+
 FETCHERS = {"reddit": fetch_reddit, "dailymotion": fetch_dailymotion, "gitlab": fetch_gitlab,
             "chess.com": fetch_chess, "lichess": fetch_lichess, "codeforces": fetch_codeforces,
             "threads": fetch_threads, "tiktok": fetch_tiktok, "pinterest": fetch_pinterest,
@@ -500,7 +539,8 @@ GENERIC_FIELDS = [("url", "رابط الحساب العام"),
 for platform in ALL:
     FIELDS.setdefault(platform, GENERIC_FIELDS)
     FETCHERS.setdefault(platform, fetch_generic)
-FETCHERS.update({"twitch": fetch_twitch, "steam": fetch_steam, "discord": fetch_discord})
+FETCHERS.update({"twitch": fetch_twitch, "steam": fetch_steam, "discord": fetch_discord,
+                 "kick": fetch_kick, "facebook gaming": fetch_facebook_gaming})
 AUTO = set(FIELDS)
 
 
