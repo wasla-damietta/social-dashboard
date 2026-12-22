@@ -1,0 +1,71 @@
+"""الوكيل الرئيسي: يختار المزوّد والموديل لكل مهمة، ويبدّل عند الفشل أو نفاد الرصيد."""
+from .base import IMAGE, TEXT, ProviderError
+
+
+class Result:
+    def __init__(self, value, provider, model, entry, tried):
+        self.value = value
+        self.provider = provider
+        self.model = model
+        self.key_label = (entry or {}).get("label") or "مفتاح"
+        self.tried = tried
+
+    @property
+    def note(self):
+        return f"{self.provider.name} · {self.model} · {self.key_label}"
+
+
+class Router:
+    """يرتّب المرشّحين: المثبّت أولاً، ثم الأرخص، ثم تفضيل المستخدم، ثم بقية السجل."""
+
+    def __init__(self, registry, keys, pinned=None, preferred=None):
+        self.registry = registry or {}
+        self.keys = keys or {}
+        self.pinned = pinned or {}
+        self.preferred = [k for k in (preferred or []) if k in self.registry]
+
+    def plan(self, kind, task=""):
+        fixed = self.pinned.get(task) or self.pinned.get("*")
+        groups = []
+        for key, provider in self.registry.items():
+            model = provider.default_model(kind)
+            if not model:
+                continue
+            entries = [e for e in (self.keys.get(key) or []) if (e.get("key") or "").strip()]
+            if not entries:
+                continue
+            groups.append((key, provider, model, entries))
+
+        def rank(group):
+            key, provider, model, _ = group
+            cost = provider.cost_of(model)
+            return (0 if key == fixed else 1,
+                    cost if cost is not None else 99.0,
+                    self.preferred.index(key) if key in self.preferred else len(self.preferred))
+
+        return [(provider, model, entry)
+                for _, provider, model, entries in sorted(groups, key=rank) for entry in entries]
+
+    def run(self, kind, call, task=""):
+        tried, candidates = [], self.plan(kind, task)
+        if not candidates:
+            raise ProviderError("لا يوجد مزوّد جاهز لهذه المهمة: أضف مفتاحاً من «مزوّدي الذكاء»",
+                                "none")
+        for provider, model, entry in candidates:
+            try:
+                return Result(call(provider, model, {"key": entry["key"]}, entry),
+                              provider, model, entry, tried)
+            except ProviderError as error:
+                tried.append((provider.name, model, str(error), error.cause))
+                if not error.try_next:
+                    raise
+        reasons = "، ".join(f"{name}: {message}" for name, _, message, _ in tried)
+        raise ProviderError("فشل كل المزوّدين الجاهزين — " + reasons, "none")
+
+    def image(self, prompt, size, seed=None, task="image"):
+        return self.run(IMAGE, lambda provider, model, creds, entry: provider.generate(
+            creds, prompt, size, seed=seed, model=model), task)
+
+    def text(self, system, turns, task="text"):
+        return self.run(TEXT, lambda provider, model, creds, entry: provider.chat(
+            creds, system, turns, model=model), task)
