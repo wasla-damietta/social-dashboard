@@ -1039,7 +1039,8 @@ def main(page: ft.Page):
                               "note": "", "tried": [], "capped": "", "translated": "",
                               "size": 0}},
              "chat": [], "chat_busy": False, "home_all": False, "panel_days": 30,
-             "pub": {"text": "", "sel": set(), "results": [], "busy": False, "media": ""},
+             "pub": {"text": "", "sel": set(), "results": [], "busy": False, "media": "",
+                     "when": ""},
              "browser": None,
              "updated": page.client_storage.get("updated")}
     mode = page.client_storage.get("mode") or ("shared" if accounts else None)
@@ -1754,10 +1755,16 @@ def main(page: ft.Page):
                 kind = "نشر مباشر"
             else:
                 status, kind = "بلا إعداد", "فتح صفحة النشر"
+            badge = api_badge(key)
             rows.append(box(ft.Row([
                 ft.Column([ft.Text(plugin.name, weight=ft.FontWeight.BOLD),
                            ft.Text(f"{kind} · {status}" + (" · خارجية" if external else ""),
                                    size=11, color=MUTED)], spacing=0, expand=True),
+                *([ft.Column([ft.Text(badge[0], size=11, color=badge[1],
+                                      weight=ft.FontWeight.BOLD),
+                              *([ft.Text(badge[2], size=10, color=MUTED)] if badge[2] else [])],
+                             spacing=0, horizontal_alignment=ft.CrossAxisAlignment.END)]
+                  if badge else []),
                 *([ft.IconButton(ft.Icons.SETTINGS, data=f"plug-setup-{key}",
                                  on_click=lambda e, k=key: setup_plugin(k))]
                   if plugin.kind == "api" else []),
@@ -1772,6 +1779,9 @@ def main(page: ft.Page):
         return [
             ft.Row([*([ft.IconButton(ft.Icons.ARROW_BACK, on_click=back)] if overlay else []),
                     title("الإضافات", ft.Icons.EXTENSION), ft.Container(expand=True),
+                    *([ft.TextButton("حالة المنصات من السيرفر", data="plug-api",
+                                     on_click=lambda e: api_load("plugins"))]
+                      if api_on() else []),
                     ft.ElevatedButton("إضافة إضافة", icon=ft.Icons.ADD, data="plug-add",
                                       bgcolor=BLUE, color="#FFFFFF",
                                       on_click=lambda e: add_plugin_dialog())]),
@@ -1830,6 +1840,29 @@ def main(page: ft.Page):
 
         def run():
             text, results, done = pub["text"].strip(), [], []
+            if api_on():
+                try:
+                    media = [x.strip() for x in pub["media"].split(",") if x.strip()]
+                    data = api_client.create_post(
+                        api_base(), text, media, scheduled_for=pub["when"].strip(),
+                        platforms=[base(k) for k in pubs if k in pub["sel"]],
+                        token=api_state()["token"])
+                    for item in (data.get("results") or []):
+                        ok = item.get("ok")
+                        if ok is None:
+                            ok = (item.get("status") or "") not in ("failed", "error")
+                        message = item.get("message") or item.get("status") or ""
+                        if item.get("adaptation"):
+                            message += " · " + str(item["adaptation"])
+                        results.append((item.get("platform") or "منصة", ok, message))
+                    if not results:
+                        results.append((f"الباك اند: {data.get('status', 'scheduled')}", True,
+                                        f"رقم {data.get('id', '—')}"))
+                except (api_client.ApiError, ValueError) as error:
+                    results.append(("الباك اند", False, str(error)))
+                pub["results"], pub["busy"] = results, False
+                render()
+                return
             for key in [k for k in pubs if k in pub["sel"]]:
                 plugin = pubs[key]
                 try:
@@ -1916,6 +1949,13 @@ def main(page: ft.Page):
                          hint_text="اكتب المنشور هنا...", data="pub-text", on_change=set_text),
             ft.TextField(label="رابط صورة أو فيديو عام (لإنستجرام وتيك توك)", value=pub["media"],
                          data="pub-media", on_change=set_media, text_size=12),
+            *([ft.TextField(label="موعد النشر — اختياري (YYYY-MM-DD HH:MM)", data="pub-when",
+                            value=pub["when"], text_size=12,
+                            on_change=lambda e: pub.__setitem__("when",
+                                                                e.control.value or ""))]
+              if api_on() else []),
+            *([ft.Text("النشر رايح على الباك اند — كل منصة بتاخد نسختها.", size=11, color=CYAN)]
+              if api_on() else []),
             ft.Row([ft.ElevatedButton("حسّنه بالمساعد", icon=ft.Icons.AUTO_AWESOME,
                                       data="pub-ai", bgcolor=PURPLE, color="#FFFFFF",
                                       on_click=improve),
@@ -2246,6 +2286,249 @@ def main(page: ft.Page):
                  and (ai_keys().get(k) or [])]
         return "الوكيل يختار" + (f" ({len(ready)} جاهز)" if ready else " (لا يوجد مفتاح)")
 
+
+    # ---------- الباك اند: جلسة، بلجنات، تقويم، سجل ----------
+    def api_state():
+        if state.get("api") is None:
+            saved = api_client.load_session()
+            state["api"] = {"email": saved.get("email", ""), "token": saved.get("token", ""),
+                            "plugins": [], "posts": [], "days": [], "busy": False,
+                            "error": "", "status": "", "mail": "", "password": "",
+                            "when": "",
+                            "filters": {"status": "", "platform": "", "from": "", "to": ""}}
+        return state["api"]
+
+    def api_base():
+        return api_client.clean_base(page.client_storage.get("api_base") or "")
+
+    def api_on():
+        return bool(api_base() and api_state()["token"])
+
+    def api_plugin(key):
+        wanted = base(key)
+        for item in api_state()["plugins"]:
+            if (item.get("platform") or item.get("key") or "").lower() == wanted:
+                return item
+        return None
+
+    def api_badge(key):
+        """(النص، اللون، التفاصيل) من حالة السيرفر، أو None لو مفيش بيانات."""
+        item = api_plugin(key)
+        if not item:
+            return None
+        label = api_client.status_label(item)
+        color = {"ready": GREEN, "needs_approval": "#FFC531", "paid": "#4C8DFF"}.get(
+            (item.get("status") or ""), MUTED)
+        bits = [item.get("status_note") or ""]
+        if item.get("text_limit"):
+            bits.append(f"{item['text_limit']} حرف")
+        if item.get("hashtag_limit"):
+            bits.append(f"{item['hashtag_limit']} هاشتاق")
+        if item.get("max_media"):
+            bits.append(f"{item['max_media']} مرفق")
+        if item.get("media_required"):
+            bits.append("وسائط مطلوبة")
+        return label, color, " · ".join(x for x in bits if x)
+
+    def month_range():
+        first = date.today().replace(day=1)
+        last = (first + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+        return str(first), str(last)
+
+    def api_sign(register=False):
+        api = api_state()
+        email = (api.get("mail") or "").strip()
+        password = api.get("password") or ""
+        if not api_base():
+            notify("حدّد عنوان الباك اند أولاً")
+            return
+        if not email or not password:
+            notify("اكتب الإيميل والباسورد")
+            return
+        if api["busy"]:
+            return
+        api["busy"], api["error"] = True, ""
+        render()
+
+        def work():
+            try:
+                token = api_client.login(api_base(), email, password, register=register)
+                api_client.save_session(api_base(), token, email)
+                api["token"], api["email"], api["password"] = token, email, ""
+                notify("تم إنشاء الحساب والدخول" if register else "تم تسجيل الدخول")
+            except (api_client.ApiError, ValueError, OSError) as error:
+                api["error"] = str(error)
+            finally:
+                api["busy"] = False
+                render()
+
+        page.run_thread(work)
+
+    def api_sign_out():
+        api = api_state()
+        api_client.clear_session()
+        api.update(token="", email="", plugins=[], posts=[], days=[], error="", status="")
+        notify("تم تسجيل الخروج")
+        render()
+
+    def api_load(kind="all"):
+        api = api_state()
+        if not api_on() or api["busy"]:
+            return
+        api["busy"], api["error"] = True, ""
+        render()
+
+        def work():
+            try:
+                if kind in ("all", "plugins"):
+                    api["plugins"] = api_client.plugins(api_base(), api["token"])
+                if kind in ("all", "posts"):
+                    f = api["filters"]
+                    api["posts"] = api_client.posts(api_base(), f.get("status", ""),
+                                                    f.get("platform", ""), f.get("from", ""),
+                                                    f.get("to", ""), api["token"])
+                if kind in ("all", "calendar"):
+                    start, end = month_range()
+                    api["days"] = api_client.calendar(api_base(), start, end, api["token"])
+            except (api_client.ApiError, ValueError) as error:
+                api["error"] = str(error)
+            finally:
+                api["busy"] = False
+                render()
+
+        page.run_thread(work)
+
+    def api_cancel(post_id):
+        api = api_state()
+        if not api_on() or api["busy"]:
+            return
+        api["busy"], api["error"] = True, ""
+        render()
+
+        def work():
+            try:
+                api_client.cancel_post(api_base(), post_id, api["token"])
+                api["status"] = f"أُلغيت جدولة {post_id}"
+                start, end = month_range()
+                f = api["filters"]
+                api["days"] = api_client.calendar(api_base(), start, end, api["token"])
+                api["posts"] = api_client.posts(api_base(), f.get("status", ""),
+                                                f.get("platform", ""), f.get("from", ""),
+                                                f.get("to", ""), api["token"])
+            except (api_client.ApiError, ValueError) as error:
+                api["error"] = str(error)
+            finally:
+                api["busy"] = False
+                render()
+
+        page.run_thread(work)
+
+    def open_calendar():
+        state["view"] = "calendar"
+        render()
+        api_load("calendar")
+
+    def api_gate(note="سجّل دخول الأول عشان تشوف بيانات السيرفر."):
+        """شاشة صغيرة تظهر مكان أي شاشة بتحتاج حساب."""
+        api = api_state()
+        items = [box(ft.Column([ft.Text(note, size=12, color=MUTED),
+                                *([ft.Text(api["error"], size=11, color="#FF6B7A")]
+                                  if api["error"] else [])]))]
+        if not api_base():
+            items.append(ft.Text("مفيش عنوان باك اند في الإعدادات.", size=11, color=MUTED))
+        items.append(ft.ElevatedButton("فتح الإعدادات", icon=ft.Icons.SETTINGS, data="api-settings",
+                                       on_click=lambda e: go(TAB["settings"])))
+        return items
+
+    def calendar_view():
+        api = api_state()
+        start, end = month_range()
+        head = ft.Row([ft.IconButton(ft.Icons.ARROW_BACK,
+                                     on_click=lambda e: (state.update(view=None), render())),
+                       title("تقويم المحتوى", ft.Icons.CALENDAR_MONTH), ft.Container(expand=True),
+                       ft.TextButton("تحديث", data="cal-refresh",
+                                     on_click=lambda e: api_load("calendar"))])
+        if not api_on():
+            return [head, *api_gate()]
+        days = api["days"]
+        blocks = []
+        for day in days:
+            items = day.get("posts") or []
+            if not items:
+                continue
+            rows = []
+            for post in items:
+                scheduled = (post.get("status") or "") in ("scheduled", "مجدول")
+                rows.append(ft.Row([
+                    ft.Column([ft.Text(post.get("title") or post.get("preview") or "منشور",
+                                       size=13, weight=ft.FontWeight.BOLD),
+                               ft.Text(" · ".join(x for x in (
+                                   post.get("status", ""),
+                                   "، ".join(post.get("platforms") or []),
+                                   post.get("at", "")) if x), size=11, color=MUTED)],
+                              spacing=0, expand=True),
+                    *([ft.TextButton("إلغاء الجدولة", data=f"cal-cancel-{post.get('id')}",
+                                     on_click=lambda e, i=post.get("id"): api_cancel(i))]
+                      if scheduled else [])]))
+            blocks.append(box(ft.Column([ft.Text(day.get("date", ""), weight=ft.FontWeight.BOLD),
+                                         *rows])))
+        return [head,
+                ft.Text(f"من {start} إلى {end}", size=11, color=MUTED),
+                *([ft.ProgressBar(color=CYAN)] if api["busy"] else []),
+                *([ft.Text(api["error"], size=12, color="#FF6B7A")] if api["error"] else []),
+                *([ft.Text(api["status"], size=12, color=CYAN)] if api["status"] else []),
+                *(blocks or [box(ft.Text("مفيش منشورات في الشهر ده.", size=12, color=MUTED))])]
+
+    def api_posts_block():
+        """سجل السيرفر مع الفلاتر وزر إلغاء الجدولة."""
+        api = api_state()
+        if not api_on():
+            return [box(ft.Column([title("سجل السيرفر", ft.Icons.CLOUD_OFF), *api_gate()]))]
+        f = api["filters"]
+
+        def set_filter(name, value):
+            f[name] = "" if value in (None, "all") else value
+            api_load("posts")
+
+        rows = [box(ft.Column([
+            title("سجل السيرفر", ft.Icons.CLOUD),
+            ft.Row([
+                ft.Dropdown(data="api-status", width=150, text_size=12,
+                            label="الحالة", value=f["status"] or None,
+                            options=[ft.dropdown.Option("all", "الكل"),
+                                     ft.dropdown.Option("scheduled", "مجدول"),
+                                     ft.dropdown.Option("draft", "مسودة"),
+                                     ft.dropdown.Option("published", "منشور"),
+                                     ft.dropdown.Option("failed", "فاشل")],
+                            on_change=lambda e: set_filter("status", e.control.value)),
+                ft.Dropdown(data="api-platform", width=150, text_size=12,
+                            label="المنصة", value=f["platform"] or None,
+                            options=[ft.dropdown.Option("all", "الكل"),
+                                     *[ft.dropdown.Option(k, ALL[k][1]) for k in ALL]],
+                            on_change=lambda e: set_filter("platform", e.control.value)),
+                ft.TextField(label="من", data="api-from", width=130, text_size=12,
+                             value=f["from"], hint_text="2026-12-01",
+                             on_change=lambda e: f.__setitem__("from", e.control.value or "")),
+                ft.TextField(label="إلى", data="api-to", width=130, text_size=12,
+                             value=f["to"], hint_text="2026-12-31",
+                             on_change=lambda e: f.__setitem__("to", e.control.value or "")),
+            ], wrap=True),
+            ft.Row([ft.ElevatedButton("تحديث", data="api-load-posts", bgcolor=BLUE,
+                                      color="#FFFFFF", on_click=lambda e: api_load("posts")),
+                    ft.TextButton("التقويم", data="api-calendar", on_click=lambda e: open_calendar())]),
+            *([ft.ProgressBar(color=CYAN)] if api["busy"] else []),
+            *([ft.Text(api["error"], size=12, color="#FF6B7A")] if api["error"] else []),
+            *[ft.Row([
+                ft.Column([ft.Text(p.get("title") or p.get("preview") or "منشور", size=13),
+                           ft.Text(" · ".join(x for x in (p.get("status", ""),
+                                                          p.get("at", "")) if x),
+                                   size=11, color=MUTED)], spacing=0, expand=True),
+                *([ft.TextButton("إلغاء الجدولة", data=f"api-cancel-{p.get('id')}",
+                                 on_click=lambda e, i=p.get("id"): api_cancel(i))]
+                  if (p.get("status") or "") in ("scheduled", "مجدول") else [])])
+              for p in api["posts"][:20]],
+        ]))]
+        return rows
 
     # ---------- المتصفح الداخلي والمساعد ----------
     def browser_data():
@@ -2778,6 +3061,12 @@ def main(page: ft.Page):
                     on_click=lambda e, name=name: (state.update(post_filter=name), render()))
                 for name in ("الكل", *POST_STATUS)], scroll=ft.ScrollMode.AUTO),
         ]
+        if api_base():
+            api = api_state()
+            if api_on() and not api["posts"] and not api["busy"] and not api.get("asked"):
+                api["asked"] = True
+                page.run_thread(lambda: api_load("posts"))
+            items += api_posts_block()
         if posts:
             note = f"مجدول خلال 7 أيام: {len(coming)}"
             if late:
@@ -2998,6 +3287,26 @@ def main(page: ft.Page):
                     "يمشوا على الباك اند.", size=11, color=MUTED),
             ft.Text("جلسات المتصفح محفوظة في بروفايل WebView2 على الجهاز، "
                     "وتسجيل الدخول بيحصل جوه الصفحة نفسها.", size=11, color=MUTED),
+            *([ft.Row([ft.Text(f"مسجّل دخول: {api_state()['email']}", size=12, color=GREEN),
+                       ft.TextButton("خروج", data="api-signout",
+                                     on_click=lambda e: api_sign_out())], wrap=True)]
+              if api_state()["token"] else [
+                  ft.TextField(label="الإيميل", data="api-mail", text_size=12,
+                               value=api_state()["mail"],
+                               on_change=lambda e: api_state().__setitem__(
+                                   "mail", e.control.value or "")),
+                  ft.TextField(label="الباسورد", data="api-password", text_size=12,
+                               password=True, can_reveal_password=True,
+                               value=api_state()["password"],
+                               on_change=lambda e: api_state().__setitem__(
+                                   "password", e.control.value or "")),
+                  ft.Row([ft.ElevatedButton("دخول", data="api-login", bgcolor=BLUE,
+                                            color="#FFFFFF",
+                                            on_click=lambda e: api_sign(False)),
+                          ft.TextButton("تسجيل جديد", data="api-register",
+                                        on_click=lambda e: api_sign(True))], wrap=True),
+                  *([ft.Text(api_state()["error"], size=11, color="#FF6B7A")]
+                    if api_state()["error"] else [])]),
             ft.Text("شكل الشاشة الرئيسية", weight=ft.FontWeight.BOLD),
             ft.Row([ft.ElevatedButton(
                 label, data=f"layout-{name}", color="#FFFFFF",
@@ -3380,6 +3689,8 @@ def main(page: ft.Page):
                 body.controls = providers_view()
             elif state["view"] == "browser":
                 body.controls = browser_view()
+            elif state["view"] == "calendar":
+                body.controls = calendar_view()
             elif state["view"] == "assistant":
                 body.controls = assistant_view()
             elif state["view"] == "income":
