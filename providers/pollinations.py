@@ -1,13 +1,12 @@
-"""Pollinations: توليد صورة من وصف نصي. يعمل بمفتاح sk_ وبغيره."""
+"""Pollinations: صور من نص. يعمل بمفتاح sk_ وبغيره."""
 import random
 from urllib.parse import quote
 
-from .base import Media, Provider, ProviderError, check, http_get, measure
+from .base import IMAGE, Media, Model, Provider, ProviderError, check, http, measure
 
 KEYED = "https://gen.pollinations.ai/image/{}"
 FREE = "https://image.pollinations.ai/prompt/{}"
-MODEL = "tongyi-mai/z-image-turbo"   # يقبل 1080×1920 كما هي
-FREE_AREA = 768 * 768                # سقف النسخة المجانية بلا مفتاح
+FREE_AREA = 768 * 768
 
 
 def dimensions(data, response, width, height):
@@ -24,17 +23,21 @@ def dimensions(data, response, width, height):
 
 
 class Pollinations(Provider):
-    key, name, kind = "pollinations", "Pollinations", "image"
-    fields = [("key", "مفتاح Pollinations (sk_...)", True)]
+    key, name = "pollinations", "Pollinations"
+    site = "enter.pollinations.ai"
+    models = [Model("tongyi-mai/z-image-turbo", "Z-Image Turbo", IMAGE, 0.0,
+                    "مجاني بدون مفتاح بحد 768 بكسل ومع شعار"),
+              Model("black-forest-labs/flux.1-schnell", "FLUX schnell", IMAGE, 0.0,
+                    "سريع، ينزل بالمقاس تلقائياً")]
     sizes = [("ستوري 1080×1920", 1080, 1920), ("مربع 1080×1080", 1080, 1080),
              ("أفقي 1920×1080", 1920, 1080)]
     help = ("مفتاح مجاني من enter.pollinations.ai يفتح كل المقاسات وبلا شعار. "
             "بدون مفتاح يولّد أيضاً لكن بحد 768 بكسل ومع شعار Pollinations.")
 
-    def ready(self, creds):
-        return True  # المفتاح اختياري: النسخة المجانية تعمل بدونه
+    def ready(self, keys):
+        return True  # المفتاح اختياري
 
-    def generate(self, creds, prompt, size, seed=None):
+    def generate(self, creds, prompt, size, seed=None, model=None):
         prompt = (prompt or "").strip()
         if not prompt:
             raise ProviderError("وصف الصورة فارغ")
@@ -45,14 +48,15 @@ class Pollinations(Provider):
         api_key = ((creds or {}).get("key") or "").strip()
         if api_key:
             url = KEYED.format(quote(prompt, safe=""))
-            params.update({"model": MODEL, "width": width, "height": height})
+            params.update({"model": model or self.default_model(IMAGE),
+                           "width": width, "height": height})
             headers["authorization"] = f"Bearer {api_key}"
         else:
             url = FREE.format(quote(prompt, safe=""))
             scale = min(1.0, (FREE_AREA / (width * height)) ** 0.5)
             params.update({"width": max(64, int(width * scale)),
                            "height": max(64, int(height * scale))})
-        response = check(http_get(url, params, headers), "Pollinations")
+        response = check(http("GET", url, params=params, headers=headers), "Pollinations")
         kind = (response.headers.get("content-type") or "").split(";")[0].strip()
         if not kind.startswith("image/") or not response.content:
             raise ProviderError("رد غير متوقع من Pollinations، حاول مرة أخرى")
