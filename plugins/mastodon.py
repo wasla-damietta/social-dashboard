@@ -7,7 +7,7 @@ class Mastodon(Plugin):
               ("token", "رمز الوصول (من الإعدادات > التطوير)", True)]
     help = "أنشئ تطبيقاً من إعدادات التطوير في حسابك بصلاحية write:statuses."
 
-    def publish(self, creds, text):
+    def publish(self, creds, text, media=""):
         host = creds["instance"].replace("https://", "").replace("http://", "").strip("/")
         if not host or "/" in host:
             raise PublishError("اسم السيرفر غير صحيح")
