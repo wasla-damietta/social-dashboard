@@ -289,3 +289,29 @@ def media_upload(base, path, token=""):
         return response.json()
     except ValueError:
         raise ApiError("رد غير مفهوم من الباك اند")
+
+
+# ---------- المساعدون ----------
+def assistants(base, token=""):
+    data = _request(base, "GET", "/api/v1/ai/assistants", token=token)
+    return data.get("assistants", data) if isinstance(data, dict) else data
+
+
+def set_assistant_prompt(base, assistant_id, system, token=""):
+    return _request(base, "PUT", f"/api/v1/ai/assistants/{assistant_id}/prompt",
+                    body={"system": system}, token=token)
+
+
+def assistant_run(base, assistant_id, message, context=None, provider="", model="",
+                  history=None, token=""):
+    body = {"assistant_id": assistant_id, "message": message}
+    if context:
+        body["context"] = context
+    if provider:
+        body["provider"] = provider
+    if model:
+        body["model"] = model
+    if history:
+        body["history"] = [{"role": m.get("role", "user"), "content": m.get("text", "")}
+                           for m in history[-20:] if m.get("text")]
+    return _request(base, "POST", "/api/v1/ai/assistant", body=body, token=token)
