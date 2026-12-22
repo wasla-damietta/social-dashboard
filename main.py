@@ -24,6 +24,7 @@ from plugins import (PLUGINS as PUBLISHERS, TEMPLATE as PLUGIN_TEMPLATE, JsonPlu
                      PublishError, describe as plugin_describe, parse_spec, plugin_key)
 from providers import IMAGE, KIND_NAME, PROVIDERS, TEXT, ProviderError, Router
 from providers import store
+import api.client as api_client
 import browser.page as browser_page
 import browser.store as browser_store
 
@@ -2314,7 +2315,9 @@ def main(page: ft.Page):
             data["note"] = "قرأت الصفحة من المتصفح"
             render()
         elif kind == "act":
-            data["note"] = "تم التصرف في الصفحة"
+            raw = (payload or {}).get("raw", "")
+            data["note"] = ("مفيش حقل أو زر مطابق في الصفحة" if raw == "missing"
+                            else "تم التصرف في الصفحة")
             render()
 
     def webview(tab):
@@ -2375,6 +2378,8 @@ def main(page: ft.Page):
         def work():
             try:
                 page = current_page()
+                if len((page or {}).get("text", "")) < 40:
+                    raise browser_page.PageError("الصفحة رجعت فاضية")
                 data["page"] = page
                 result = router(TEXT).text(
                     ASSISTANT_SYSTEM,
@@ -2382,7 +2387,7 @@ def main(page: ft.Page):
                         page, question or "لخّص الصفحة في خمس نقاط عملية بالعربية."))])
                 data["answer"] = f"{result.value}\n\n— {result.note}"
             except (ProviderError, browser_page.PageError, ValueError, OSError) as error:
-                data["answer"] = "تعذر: " + str(error)
+                data["answer"] = f"مش قادر أقرا الصفحة دي — {error}"
             finally:
                 data["busy"] = False
                 render()
@@ -2393,7 +2398,8 @@ def main(page: ft.Page):
         data = browser_data()
         tab = active_tab()
         if tab.get("web") is None:
-            data["note"] = "التصرف في الصفحة يحتاج نافذة المتصفح (ويندوز / WebView2)"
+            data["note"] = ("مش قادر أنفّذ في الصفحة — المتصفح المدمج مش متاح هنا. "
+                            "افتح الصفحة في نسخة ويندوز.")
             render()
             return
         tab["web"].run_javascript(script)
@@ -2954,7 +2960,7 @@ def main(page: ft.Page):
             page.client_storage.remove("posts")
             for stored in (*KEY_NAME.values(), "ai_provider", "pub_log", "layout",
                            *(f"pub_{k}" for k in publishers()), "custom_plugins",
-                           "ai_pin", "ai_order",
+                           "ai_pin", "ai_order", "api_base",
                            *(f"ai_model_{p}" for p in KEY_NAME)):
                 page.client_storage.remove(stored)
             errors.clear()
@@ -2982,6 +2988,16 @@ def main(page: ft.Page):
                               on_click=lambda e: open_plugins()),
             ft.ElevatedButton("مزوّدي الذكاء", icon=ft.Icons.KEY, data="open-providers",
                               on_click=lambda e: open_providers()),
+            ft.Text("الباك اند (اختياري)", weight=ft.FontWeight.BOLD),
+            ft.TextField(label="عنوان الباك اند", data="api-base", text_size=12,
+                         value=page.client_storage.get("api_base") or "",
+                         hint_text="https://api.example.com",
+                         on_change=lambda e: page.client_storage.set(
+                             "api_base", api_client.clean_base(e.control.value))),
+            ft.Text("فاضي: النشر يمشي مباشرة من الجهاز لكل منصة. محدد: النشر والجدولة "
+                    "يمشوا على الباك اند.", size=11, color=MUTED),
+            ft.Text("جلسات المتصفح محفوظة في بروفايل WebView2 على الجهاز، "
+                    "وتسجيل الدخول بيحصل جوه الصفحة نفسها.", size=11, color=MUTED),
             ft.Text("شكل الشاشة الرئيسية", weight=ft.FontWeight.BOLD),
             ft.Row([ft.ElevatedButton(
                 label, data=f"layout-{name}", color="#FFFFFF",
