@@ -45,9 +45,10 @@ class Pollinations(Provider):
         if not prompt.strip():
             raise ProviderError("النص فارغ")
         key = ((creds or {}).get("key") or "").strip()
+        # التعليمات تُدمج في النص نفسه: هذه هي الصيغة المجرّبة على النسخة المجانية
+        full = f"{system}\n\n{prompt}".strip()
         response = check(http(
-            "GET", TEXT_API.format(quote(prompt, safe="")),
-            params={"system": system, "model": model or self.default_model(TEXT)},
+            "GET", TEXT_API.format(quote(full, safe="")),
             headers={"authorization": f"Bearer {key}"} if key else {}), "Pollinations")
         text = (response.text or "").strip()
         if not text:
