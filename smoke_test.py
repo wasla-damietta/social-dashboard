@@ -1170,4 +1170,90 @@ _md = [c for root in [desk5.add.call_args[0][0]] for c in walk(root)]
 assert any(isinstance(c, ft.Text) and c.value == "shot.png" for c in _md)
 next(c for c in _md if getattr(c, "data", None) == "media-del-m1").on_click(None)
 print("inbox/stats/media ok")
+# ---------- المساعدون المتخصصون ----------
+import agents as ag
+
+assert len(ag.defaults()) == 5 and {a["key"] for a in ag.defaults()} == ag.KEYS
+assert ag.choose("رتّب تعليقات النهاردة") == "comments"
+assert ag.choose("اعمل خطة أسبوع") == "scheduler"
+assert ag.choose("الأرقام دي معناها إيه") == "analyst"
+assert ag.choose("عايز أفكار جديدة") == "researcher"
+assert ag.choose("اكتب بوست") == "writer"
+assert ag.choose("كلام عام") == "writer"
+_merged = ag.merge([{"key": "writer", "system": "برومبتي", "provider": "openai",
+                     "chat": [{"role": "user", "text": "قديم"}]}])
+_writer = ag.find(_merged, "writer")
+assert _writer["system"] == "برومبتي" and _writer["provider"] == "openai"
+assert _writer["chat"][0]["text"] == "قديم"
+assert ag.find(_merged, "scheduler")["system"] != "برومبتي"  # الباقي على الافتراضي
+_act = ag.parse_action("كلام\nACTION: reply | c1 | شكراً ليك")
+assert _act == ("reply", "c1", "شكراً ليك")
+assert ag.parse_action("ACTION: schedule | 2026-12-23 18:00 | نص") == (
+    "schedule", "2026-12-23 18:00", "نص")
+assert ag.parse_action("مفيش إجراء") is None
+assert "ACTION" not in ag.strip_action("كلام\nACTION: reply | c1 | شكراً")
+_ctx = ag.context(False, local_posts=3)
+assert "غير متصل" in _ctx and "3 منشور" in _ctx
+
+class _FakeResult:
+    value = "اقتراح رد\nACTION: reply | c1 | شكراً ليك!"
+    note = "fake · model · key"
+
+
+class _FakeRouter:
+    def __init__(self, *a, **k):
+        self.kwargs = k
+
+    def text(self, system, turns):
+        assert "سياق البيانات" in system and turns
+        return _FakeResult()
+
+
+_orig_router = app.Router
+app.Router = _FakeRouter
+_replies2 = []
+ac.inbox_reply = lambda base, item_id, text, token="": (
+    _replies2.append((item_id, text)), {"id": item_id})[1]
+
+desk6 = MagicMock()
+desk6.client_storage.get.side_effect = desk_store.get
+desk6.client_storage.set.side_effect = desk_store.__setitem__
+desk6.run_thread.side_effect = lambda work: work()
+desk6.platform = ft.PagePlatform.WINDOWS
+app.main(desk6)
+_nav6 = next(c for c in walk(desk6.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
+_nav6.selected_index = 6
+_nav6.on_change(MagicMock(control=_nav6))
+_c6 = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
+next(c for c in _c6 if getattr(c, "data", None) == "open-agents").on_click(None)
+_ag = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
+assert sum(1 for c in _ag if str(getattr(c, "data", "")).startswith("agent-card-")) == 5
+assert any(getattr(c, "data", None) == "agent-command" for c in _ag)
+assert any(getattr(c, "data", None) == "agent-system" for c in _ag)
+_banner = [c for c in _ag if getattr(c, "data", None) == "agents-context"]
+assert _banner and ("بالباك اند" in _banner[0].value)
+
+next(c for c in _ag if getattr(c, "data", None) == "agent-input").on_change(
+    MagicMock(control=MagicMock(value="رتّب التعليقات")))
+next(c for c in _ag if getattr(c, "data", None) == "agent-run").on_click(None)
+_ag = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
+assert any(isinstance(c, ft.Text) and "اقتراح رد" in (c.value or "") for c in _ag)
+assert any(getattr(c, "data", None) == "agent-action" for c in _ag)  # إجراء مقترح
+
+next(c for c in _ag if getattr(c, "data", None) == "agent-action").on_click(None)
+_dlg = desk6.open.call_args[0][0]
+_go = [c for c in walk(_dlg) if getattr(c, "data", None) == "agent-confirm-go"]
+assert _go
+_go[0].on_click(None)
+assert _replies2 == [("c1", "شكراً ليك!")]
+
+# الأمر الحر يوزّع على المساعد المناسب
+_ag = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
+next(c for c in _ag if getattr(c, "data", None) == "agent-command").on_change(
+    MagicMock(control=MagicMock(value="اعمل خطة أسبوع")))
+next(c for c in _ag if getattr(c, "data", None) == "agent-dispatch").on_click(None)
+_ag = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
+assert any(isinstance(c, ft.Text) and "المجدول" in (c.value or "") for c in _ag)
+app.Router = _orig_router
+print("agents ok")
 print("smoke test ok")
