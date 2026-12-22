@@ -569,9 +569,11 @@ assert _pl.PLUGINS["facebook"].media == "image" and _pl.PLUGINS["tiktok"].media 
 
 # ---------- مزوّدو الوسائط: Pollinations ----------
 import providers as _pv
-assert set(_pv.IMAGE_PROVIDERS) == {"pollinations"} and not _pv.VIDEO_PROVIDERS
+assert set(_pv.IMAGE_PROVIDERS) == {"pollinations", "openai"} and not _pv.VIDEO_PROVIDERS
+assert set(_pv.TEXT_PROVIDERS) == {"openai", "gemini", "anthropic"}
+assert _pv.PROVIDERS["openai"].models_of(_pv.IMAGE) and _pv.PROVIDERS["anthropic"].models_of(_pv.TEXT)
 _pol = _pv.PROVIDERS["pollinations"]
-assert _pol.ready({}) and _pol.kind == "image"
+assert _pol.ready([]) and _pol.kinds() == ["image"]
 assert [(s[1], s[2]) for s in _pol.sizes] == [(1080, 1920), (1080, 1080), (1920, 1080)]
 
 
@@ -583,7 +585,7 @@ def _get(url, params=None, headers=None, timeout=None):
     return _Reply(200, b"\xff\xd8jpeg", "image/jpeg", {"x-image-dimensions": "1024x1792"})
 
 
-app.httpx.get = _get
+app.httpx.request = lambda method, url, params=None, headers=None, **k: _get(url, params, headers)
 _made = _pol.generate({"key": "sk_test"}, "قطة في الفضاء", (1080, 1920), seed=7)
 assert _made.data == b"\xff\xd8jpeg" and _made.extension == ".jpg"
 assert (_made.width, _made.height) == (1024, 1792)
@@ -595,19 +597,19 @@ _made = _pol.generate({}, "قطة", (1080, 1920), seed=1)
 assert _seen["url"].startswith("https://image.pollinations.ai/prompt/")
 assert not _seen["headers"] and _seen["params"]["width"] <= 768 <= _seen["params"]["height"]
 for _code, _word in ((401, "المفتاح"), (402, "الرصيد"), (429, "تجاوزت")):
-    app.httpx.get = lambda *a, _c=_code, **k: _Reply(_c)
+    app.httpx.request = lambda *a, _c=_code, **k: _Reply(_c)
     try:
         _pol.generate({"key": "k"}, "x", (1080, 1920))
         raise AssertionError("should fail")
     except _pv.ProviderError as error:
         assert _word in str(error), error
-app.httpx.get = lambda *a, **k: _Reply(200, b"{}", "application/json")
+app.httpx.request = lambda *a, **k: _Reply(200, b"{}", "application/json")
 try:
     _pol.generate({"key": "k"}, "x", (1080, 1920))
     raise AssertionError("should fail")
 except _pv.ProviderError as error:
     assert "غير متوقع" in str(error)
-app.httpx.get = lambda *a, **k: (_ for _ in ()).throw(__import__("httpx").HTTPError("x"))
+app.httpx.request = lambda *a, **k: (_ for _ in ()).throw(__import__("httpx").HTTPError("x"))
 try:
     _pol.generate({"key": "k"}, "x", (1080, 1920))
     raise AssertionError("should fail")
@@ -619,43 +621,108 @@ try:
 except _pv.ProviderError:
     pass
 
-# ---------- استوديو الذكاء: وضع توليد الصور داخل الواجهة ----------
-app.httpx.get = _get
+# ---------- مزوّدو الذكاء: مخزن مفاتيح مشفّر + وكيل يبدّل عند الفشل ----------
+import providers.store as _store
+import providers.router as _router
+from providers.base import ProviderError as _PE
+
+assert _store.mask("sk-1234567890") == "sk-1…7890" and _store.mask("abc") == "•••"
+_keys = {}
+_store.add(_keys, "pollinations", "أساسي", " sk-a ")
+_store.add(_keys, "pollinations", "ثاني", "sk-b")
+assert [e["label"] for e in _keys["pollinations"]] == ["أساسي", "ثاني"]
+assert _keys["pollinations"][0]["key"] == "sk-a"
+_store.update(_keys, "pollinations", 0, "معدّل", "")
+assert _keys["pollinations"][0] == {"label": "معدّل", "key": "sk-a", "added": ""}
+_store.remove(_keys, "pollinations", 1)
+assert len(_keys["pollinations"]) == 1
+_store.remove(_keys, "pollinations", 0)
+assert "pollinations" not in _keys
+_round = _store.protect("secret-value")
+assert "secret-value" not in _round and _store.unprotect(_round) == "secret-value"
+
+_plan = _router.Router(_pv.PROVIDERS, {
+    "anthropic": [{"label": "a", "key": "k"}],
+    "pollinations": [{"label": "p1", "key": "k1"}, {"label": "p2", "key": "k2"}],
+    "openai": [{"label": "o", "key": "k3"}]})
+assert [e["label"] for _, _, e in _plan.plan(_pv.IMAGE)] == ["p1", "p2", "o"]
+assert [p.key for p, _, _ in _plan.plan(_pv.TEXT)] == ["openai", "anthropic"]
+_fixed = _router.Router(_pv.PROVIDERS, {
+    "pollinations": [{"label": "p1", "key": "k1"}], "openai": [{"label": "o", "key": "k3"}]},
+    pinned={"image": "openai"})
+assert [p.key for p, _, _ in _fixed.plan(_pv.IMAGE, "image")] == ["openai", "pollinations"]
+try:
+    _router.Router(_pv.PROVIDERS, {}).image("x", (1080, 1920))
+    raise AssertionError("should fail")
+except _PE as error:
+    assert "لا يوجد مزوّد" in str(error)
+
+_calls = []
+
+
+def _flaky(creds, prompt, size, seed=None, model=None):
+    _calls.append(creds["key"])
+    if creds["key"] == "bad":
+        raise _PE("المفتاح غير صحيح", "auth")
+    return _pv.Media(b"\x89PNGok", "image/png", width=size[0], height=size[1])
+
+
+_real_pollinations = _pv.PROVIDERS["pollinations"].generate
+_pv.PROVIDERS["pollinations"].generate = _flaky
+_result = _router.Router(_pv.PROVIDERS, {"pollinations": [
+    {"label": "تالف", "key": "bad"}, {"label": "سليم", "key": "good"}]}).image("قطة", (1080, 1920))
+assert _calls == ["bad", "good"] and _result.key_label == "سليم"
+assert _result.note.startswith("Pollinations") and _result.tried[0][2] == "المفتاح غير صحيح"
+
+# ---------- استوديو الذكاء: وضع توليد الصور عبر الوكيل ----------
+app.httpx.request = lambda method, url, params=None, headers=None, **k: _get(url, params, headers)
+app.store.load = lambda: {"pollinations": [{"label": "أساسي", "key": "good"},
+                                           {"label": "احتياطي", "key": "bad"}]}
+app.store.save = lambda keys: "/tmp/ai_keys.dat"
 nav.selected_index = 6  # تبويب المحتوى
 nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == "ai").on_click(None)
 next(c for c in everything() if isinstance(c, ft.ElevatedButton) and c.text == "توليد صورة").on_click(None)
 assert any(c.data == "ai-image-go" for c in everything())
-assert any(c.data == "ai-image-provider" for c in everything())
 assert any(c.data == "ai-image-size" for c in everything())
+assert any(c.data == "ai-providers" for c in everything())
 next(c for c in everything() if c.data == "ai-image-prompt").on_change(
     MagicMock(control=MagicMock(value="قطة في الفضاء")))
-
-
-def _generate(creds, prompt, size, seed=None):
-    return _pv.Media(b"\x89PNGfake", "image/png", url="https://image.pollinations.ai/prompt/x",
-                     width=size[0], height=size[1])
-
-
-_pol.generate = _generate
+_calls.clear()
 next(c for c in everything() if c.data == "ai-image-go").on_click(None)
+assert _calls == ["good"]
 assert any(str(getattr(c, "src_base64", "")).startswith("iVBOR")
            for c in everything() if isinstance(c, ft.Image))
 assert any(isinstance(c, ft.Text) and "1080×1920" in (c.value or "") for c in everything())
+assert any(isinstance(c, ft.Text) and "Pollinations" in (c.value or "") and "أساسي" in (c.value or "")
+           for c in everything())
 next(c for c in everything() if c.data == "ai-image-save").on_click(None)
 assert any(p.get("image") and os.path.exists(p["image"]) for p in desk_store["posts"])
 next(c for c in everything() if c.data == "ai-image-link").on_click(None)
 desk.set_clipboard.assert_called()
 next(c for c in everything() if c.data == "ai-image-open").on_click(None)
 desk.launch_url.assert_called()
-# إعداد المفتاح: يُحفظ في مخزن الجهاز لا في الكود
-next(c for c in everything() if c.data == "ai-image-key").on_click(None)
-_key_dialog = desk.open.call_args[0][0]
-_dfind(_key_dialog, "media-field-key").value = "sk_test"
-_dfind(_key_dialog, "media-save").on_click(None)
-assert desk_store["media_key_pollinations"] == {"key": "sk_test"}
-del _pol.generate
 
+# ---------- شاشة «مزوّدي الذكاء»: مفتاحان لمزوّدين مختلفين ----------
+next(c for c in everything() if c.data == "ai-providers").on_click(None)
+assert any(c.data == "key-add-openai" for c in everything())
+assert any(c.data == "pin-image" for c in everything())
+next(c for c in everything() if c.data == "key-add-openai").on_click(None)
+_dialog = desk.open.call_args[0][0]
+_dfind(_dialog, "key-label").value = "حسابي"
+_dfind(_dialog, "key-value").value = "sk-openai-test"
+_dfind(_dialog, "key-save").on_click(None)
+assert any(isinstance(c, ft.Text) and "1 مفتاح" in (c.value or "") for c in everything())
+next(c for c in everything() if str(c.data).startswith("key-edit-openai")).on_click(None)
+_edit = desk.open.call_args[0][0]
+assert _dfind(_edit, "key-label").value == "حسابي"
+_dfind(_edit, "key-drop").on_click(None)
+assert any(isinstance(c, ft.Text) and "0 مفتاح" in (c.value or "") for c in everything())
+next(c for c in everything() if c.data == "pin-image").on_change(
+    MagicMock(control=MagicMock(value="openai")))
+assert desk_store["ai_pin"] == {"image": "openai"}
+assert any(isinstance(c, ft.Text) and "OpenAI" in (c.value or "") for c in everything())
+_pv.PROVIDERS["pollinations"].generate = _real_pollinations
 
 nav.selected_index = 7  # تبويب الإضافات
 nav.on_change(MagicMock(control=nav))
