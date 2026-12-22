@@ -1,13 +1,25 @@
-"""أساس مزوّدي الوسائط: توليد الصور والفيديو داخل التطبيق."""
+"""أساس مزوّدي الذكاء: القدرات والموديلات والتكلفة، بواجهة واحدة لكل مزوّد."""
 import httpx
+
+TEXT, IMAGE, VIDEO = "text", "image", "video"
+KIND_NAME = {TEXT: "نص", IMAGE: "صورة", VIDEO: "فيديو"}
 
 
 class ProviderError(ValueError):
-    pass
+    """فشل طلب. cause: auth مفتاح مرفوض، quota رصيد/حد، net شبكة، error غير ذلك."""
+
+    def __init__(self, message, cause="error"):
+        super().__init__(message)
+        self.cause = cause
+
+    @property
+    def try_next(self):
+        """هل يستحق تجربة مزوّد أو مفتاح آخر بعده؟"""
+        return self.cause in ("auth", "quota", "net", "error")
 
 
 class Media:
-    """نتيجة التوليد: البايتات ونوعها، ورابطها العام إن كان للمزوّد رابط."""
+    """نتيجة توليد وسائط: البايتات ونوعها ومقاسها ورابطها إن وُجد."""
 
     def __init__(self, data, content_type, url="", width=0, height=0):
         self.data = data
@@ -22,20 +34,71 @@ class Media:
                 "image/gif": ".gif", "video/mp4": ".mp4"}.get(self.content_type, ".bin")
 
 
+class Model:
+    """موديل واحد عند مزوّد: معرّفه ونوعه وتكلفته التقريبية بالدولار للطلب."""
+
+    def __init__(self, id, label="", kind=TEXT, cost=None, note=""):
+        self.id = id
+        self.label = label or id
+        self.kind = kind
+        self.cost = cost          # None = غير معروفة
+        self.note = note
+
+
 class Provider:
     key = ""
     name = ""
-    kind = "image"        # image أو video
-    fields = []           # [(اسم الحقل، وصفه، سري؟)] — كلها اختيارية إلا ما يفرضه المزوّد
-    sizes = []            # [(الاسم، العرض، الارتفاع)]
+    models = []           # [Model]
+    sizes = []            # [(الاسم، العرض، الارتفاع)] لمزوّدي الصور والفيديو
     help = ""
+    site = ""
 
-    def ready(self, creds):
-        return all((creds or {}).get(f[0]) for f in self.fields)
+    def kinds(self):
+        return list(dict.fromkeys(m.kind for m in self.models))
 
-    def generate(self, creds, prompt, size, seed=None):
-        """يولّد ويعيد Media؛ يرفع ProviderError عند الفشل."""
-        raise ProviderError("غير مدعوم")
+    def models_of(self, kind):
+        return [m for m in self.models if m.kind == kind]
+
+    def default_model(self, kind):
+        found = self.models_of(kind)
+        return found[0].id if found else ""
+
+    def cost_of(self, model_id):
+        for model in self.models:
+            if model.id == model_id:
+                return model.cost
+        return None
+
+    def ready(self, keys):
+        """keys قائمة مدخلات مفتاح لهذا المزوّد؛ الجاهزية تعني وجود مفتاح واحد سليم."""
+        return bool([k for k in (keys or []) if (k.get("key") or "").strip()])
+
+    def generate(self, creds, prompt, size, seed=None, model=None):
+        raise ProviderError("توليد الوسائط غير مدعوم عند هذا المزوّد")
+
+    def chat(self, creds, system, turns, model=None):
+        raise ProviderError("المحادثة غير مدعومة عند هذا المزوّد")
+
+
+def http(method, url, **kwargs):
+    kwargs.setdefault("timeout", 180)
+    try:
+        return httpx.request(method, url, **kwargs)
+    except httpx.HTTPError:
+        raise ProviderError("تعذر الاتصال بالإنترنت", "net")
+
+
+def check(response, who="الخدمة"):
+    code = response.status_code
+    if code in (401, 403):
+        raise ProviderError("المفتاح غير صحيح أو غير مسموح له", "auth")
+    if code == 402:
+        raise ProviderError("نفد الرصيد، حاول بمزوّد آخر", "quota")
+    if code == 429:
+        raise ProviderError("تجاوزت الحد أو نفد الرصيد، حاول لاحقاً", "quota")
+    if code >= 300:
+        raise ProviderError(f"رفضت {who} الطلب ({code})", "error")
+    return response
 
 
 def measure(data):
@@ -60,22 +123,3 @@ def measure(data):
                 continue
             index += 2 + int.from_bytes(data[index + 2:index + 4], "big")
     return 0, 0
-
-
-def http_get(url, params=None, headers=None, timeout=180):
-    try:
-        return httpx.get(url, params=params or {}, headers=headers or {}, timeout=timeout)
-    except httpx.HTTPError:
-        raise ProviderError("تعذر الاتصال بالإنترنت")
-
-
-def check(response, who="الخدمة"):
-    if response.status_code in (401, 403):
-        raise ProviderError("المفتاح غير صحيح أو غير مسموح له")
-    if response.status_code == 402:
-        raise ProviderError("نفد الرصيد أو تجاوزت الحد المجاني، حاول لاحقاً")
-    if response.status_code == 429:
-        raise ProviderError("تجاوزت الحد، حاول بعد قليل")
-    if response.status_code >= 300:
-        raise ProviderError(f"رفضت {who} الطلب ({response.status_code})")
-    return response
