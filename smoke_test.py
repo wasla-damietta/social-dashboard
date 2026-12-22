@@ -313,7 +313,7 @@ assert next(c for c in walk(desk.add.call_args[0][0]) if isinstance(c, ft.Naviga
 page = desk
 nav = next(c for c in walk(desk.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
 assert desk.navigation_bar is not nav  # كمبيوتر: قائمة جانبية بدل الشريط السفلي
-assert len(nav.destinations) == 9 and desk.window.width > 900
+assert len(nav.destinations) == 10 and desk.window.width > 900
 for _tab in range(len(nav.destinations)):  # كل تبويبات الكمبيوتر تُرسم دون أخطاء
     nav.selected_index = _tab
     nav.on_change(MagicMock(control=nav))
@@ -325,7 +325,7 @@ nav.selected_index = 2
 nav.on_change(MagicMock(control=nav))
 assert next(c for c in everything() if c.data == "ai-tab-tools")
 next(c for c in everything() if c.data == "ai-tab-assistant").on_click(None)
-nav.selected_index = len(nav.destinations) - 1
+nav.selected_index = 8  # الإعدادات
 nav.on_change(MagicMock(control=nav))
 labels = [c.text for c in everything() if isinstance(c, ft.ElevatedButton)]
 assert "متابعة عجائب البحر" not in labels and "التحويل إلى حساباتي" not in labels
@@ -359,7 +359,7 @@ desk.open.assert_called()
 
 
 # الاختيار بين الشكلين من الإعدادات (نسخة الكمبيوتر)
-nav.selected_index = len(nav.destinations) - 1
+nav.selected_index = 8
 nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == "layout-hub").on_click(None)
 assert desk_store["layout"] == "hub"
@@ -369,7 +369,7 @@ _dh = everything()
 for control in _dh:
     control.before_update()
 assert any(c.data == "hub-new" for c in _dh)  # بلا حسابات: رسالة ربط بدل المركز
-nav.selected_index = len(nav.destinations) - 1
+nav.selected_index = 8
 nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == "layout-panel").on_click(None)
 assert desk_store["layout"] == "panel"
@@ -801,4 +801,88 @@ nav.selected_index = 7
 nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == f"plug-del-{_key}").on_click(None)
 assert desk_store["custom_plugins"] == []
+# ---------- المتصفح الداخلي والمساعد ----------
+import os
+import tempfile
+
+import browser.page as bp
+import browser.store as bs
+
+assert bs.clean("https://a.com/x#top") == "https://a.com/x"
+assert bs.clean("javascript:alert(1)") == ""
+_d = bs.empty()
+bs.add_visit(_d, "https://a.com/1", "أ", "2026-01-01 10:00")
+bs.add_visit(_d, "https://a.com/1", "أ", "2026-01-01 11:00")
+assert len(_d["history"]) == 1 and _d["history"][0]["when"].endswith("11:00")
+bs.toggle_favorite(_d, "https://a.com/1", "أ")
+assert bs.is_favorite(_d, "https://a.com/1")
+bs.toggle_favorite(_d, "https://a.com/1")
+assert not bs.is_favorite(_d, "https://a.com/1")
+bs.clear_history(_d)
+assert _d["history"] == []
+_orig_path = bs.path
+_bdir = tempfile.mkdtemp()
+bs.path = lambda: os.path.join(_bdir, "browser.json")
+bs.save({"favorites": [{"url": "https://a.com", "title": "أ"}], "history": []})
+assert bs.load()["favorites"][0]["url"] == "https://a.com"
+
+assert bp.parse("hello") == ("", {})
+_kind, _payload = bp.parse('WASLA_PAGE:{"title":"t","text":"x"}')
+assert _kind == "page" and _payload["text"] == "x"
+assert bp.parse("WASLA_ACT:filled") == ("act", {"raw": "filled"})
+assert bp.parse('WASLA_ACT:{"raw":1}')[0] == "act"
+_clean = bp.text_of("<html><script>bad()</script><p>نص</p></html>")
+assert "bad()" not in _clean and "نص" in _clean and "<" not in _clean
+assert bp.MARK_PAGE in bp.read_script() and bp.MARK_ACT in bp.fill_script(0, 'say "hi"')
+assert bp.MARK_ACT in bp.click_script("إرسال")
+assert '\\"hi\\"' in bp.fill_script(0, 'say "hi"')  # الاقتباس محمي داخل JS
+_prompt = bp.page_prompt({"title": "عنوان", "url": "https://a.com", "text": "محتوى"}, "لخّص")
+assert "عنوان" in _prompt and "محتوى" in _prompt and "لخّص" in _prompt
+
+
+class _Resp:
+    status_code = 200
+    url = "https://a.com/"
+    text = "<html><title>تيست</title><body><p>مرحبا</p></body></html>"
+
+
+class _Denied(_Resp):
+    status_code = 403
+
+
+_orig_get = bp.httpx.get
+bp.httpx.get = lambda *a, **k: _Resp()
+_page = bp.fetch_page("https://a.com")
+assert _page["title"] == "تيست" and "مرحبا" in _page["text"]
+bp.httpx.get = lambda *a, **k: _Denied()
+for _bad in ("https://a.com", "ftp://a.com"):
+    try:
+        bp.fetch_page(_bad)
+        raise AssertionError("كان لازم يرفض: " + _bad)
+    except bp.PageError:
+        pass
+bp.httpx.get = _orig_get
+
+# شاشة المتصفح على الكمبيوتر
+_bdir2 = tempfile.mkdtemp()
+bs.path = lambda: os.path.join(_bdir2, "browser.json")
+desk2 = MagicMock()
+desk2.client_storage.get.side_effect = desk_store.get
+desk2.client_storage.set.side_effect = desk_store.__setitem__
+desk2.run_thread.side_effect = lambda work: work()
+desk2.platform = ft.PagePlatform.WINDOWS
+app.main(desk2)
+_nav2 = next(c for c in walk(desk2.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
+assert len(_nav2.destinations) == 10
+_nav2.selected_index = 9
+_nav2.on_change(MagicMock(control=_nav2))
+_controls = [c for root in [desk2.add.call_args[0][0]] for c in walk(root)]
+assert any(getattr(c, "data", None) == "browser-address" for c in _controls)
+assert any(getattr(c, "data", None) == "agent-summary" for c in _controls)
+assert any(getattr(c, "data", None) == "agent-fill" for c in _controls)
+assert any(c.__class__.__name__ == "WebView" for c in _controls)
+for _c in _controls:
+    _c.before_update()
+bs.path = _orig_path
+print("browser ok")
 print("smoke test ok")
