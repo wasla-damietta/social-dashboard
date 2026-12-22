@@ -1,0 +1,51 @@
+"""أساس إضافات النشر: لكل منصة ملف مستقل يرث Plugin."""
+from urllib.parse import quote
+
+import httpx
+
+
+class PublishError(ValueError):
+    pass
+
+
+class Plugin:
+    key = ""
+    name = ""
+    kind = "api"          # api: نشر مباشر بإعداد منك، share: يفتح صفحة النشر لتضغط أنت
+    fields = []           # [(اسم الحقل، وصفه، سري؟)]
+    limit = 0             # الحد الأقصى للحروف، 0 = غير معروف
+    help = ""
+
+    def ready(self, creds):
+        return self.kind == "share" or all((creds or {}).get(f[0]) for f in self.fields)
+
+    def check(self, text):
+        if not text.strip():
+            raise PublishError("النص فارغ")
+        if self.limit and len(text) > self.limit:
+            raise PublishError(f"النص أطول من الحد ({len(text)} من {self.limit} حرفاً)")
+
+    def publish(self, creds, text):
+        """ينشر ويعيد جملة نجاح؛ يرفع PublishError عند الفشل."""
+        raise PublishError("غير مدعوم")
+
+    def share_url(self, text):
+        raise PublishError("غير مدعوم")
+
+
+def post_json(url, payload, headers=None):
+    try:
+        response = httpx.post(url, json=payload, headers=headers or {}, timeout=30)
+    except httpx.HTTPError:
+        raise PublishError("تعذر الاتصال بالإنترنت")
+    if response.status_code in (401, 403):
+        raise PublishError("المفتاح أو الرمز غير صحيح أو غير مسموح له")
+    if response.status_code == 429:
+        raise PublishError("تجاوزت الحد، حاول لاحقاً")
+    if response.status_code >= 300:
+        raise PublishError(f"رفضت المنصة الطلب ({response.status_code})")
+    return response
+
+
+def q(text):
+    return quote(text, safe="")

@@ -69,6 +69,9 @@ assert app.daily_change(store["history"], "youtube") == 500
 page = MagicMock()
 page.client_storage.get.side_effect = store.get
 page.run_thread.side_effect = lambda work: work()
+_orig_find_desktop = app.find_desktop_update
+app.find_desktop_update = lambda current: None
+app.find_update = lambda current: None
 app.main(page)
 assert store["accounts"]["tiktok"] == {"shared": True}
 assert "facebook" not in store["accounts"]
@@ -95,6 +98,15 @@ for tab in range(5):
     if tab == 2:
         for button in [c for c in controls if isinstance(c, ft.ElevatedButton)]:
             button.on_click(None)
+store["layout"] = "hub"  # شكل «المركز» مع حسابات مربوطة
+nav.selected_index = 0
+nav.on_change(MagicMock(control=nav))
+_hub = everything()
+for control in _hub:
+    control.before_update()
+assert any(c.data == "hub-center" for c in _hub)
+assert any(str(c.data).startswith("hub-node-") for c in _hub)
+store["layout"] = "classic"
 nav.selected_index = 1
 nav.on_change(MagicMock(control=nav))
 cards = [c for c in everything() if isinstance(c, ft.Container) and c.on_click]
@@ -271,6 +283,10 @@ next(c for c in everything() if c.data == "home-assistant").on_click(None)
 next(c for c in everything() if c.data == "chat-chip").on_click(None)
 assert any(isinstance(c, ft.Text) and c.value == "عنوان الفكرة\nتفاصيل" for c in everything())
 next(c for c in everything() if c.data == "chat-clear").on_click(None)
+from datetime import date as _d, timedelta as _td
+_h = {str(_d.today() - _td(days=3)): {"a": 100}, str(_d.today()): {"a": 130}}
+assert app.follower_delta(_h, "a", 7) == 30 and app.follower_delta(_h, "a", 1) is None
+assert app.follower_delta(_h, "zz", 7) is None
 # نسخة الكمبيوتر: تبدأ فارغة ولا تعرض خيار عجائب البحر
 app.SHARED_OPTION = False
 desk_store = {}
@@ -281,13 +297,115 @@ desk.run_thread.side_effect = lambda work: work()
 desk.platform = ft.PagePlatform.WINDOWS
 app.main(desk)
 assert desk.navigation_bar.visible is True and not desk_store.get("accounts")
-assert desk.window.width == 480
 page = desk
 nav = desk.navigation_bar
-nav.selected_index = 4
+assert len(nav.destinations) == 8 and desk.window.width > 900
+for _tab in range(len(nav.destinations)):  # كل تبويبات الكمبيوتر تُرسم دون أخطاء
+    nav.selected_index = _tab
+    nav.on_change(MagicMock(control=nav))
+    assert desk.update.called and everything()
+nav.selected_index = 1
+nav.on_change(MagicMock(control=nav))
+assert any(c.data == "games-link" for c in everything())
+nav.selected_index = 2
+nav.on_change(MagicMock(control=nav))
+assert next(c for c in everything() if c.data == "ai-tab-tools")
+next(c for c in everything() if c.data == "ai-tab-assistant").on_click(None)
+nav.selected_index = len(nav.destinations) - 1
 nav.on_change(MagicMock(control=nav))
 labels = [c.text for c in everything() if isinstance(c, ft.ElevatedButton)]
 assert "متابعة عجائب البحر" not in labels and "التحويل إلى حساباتي" not in labels
+_rel = [{"tag_name": "v30", "assets": [{"name": "a.apk", "browser_download_url": "x"}]},
+        {"tag_name": "desktop-5", "assets": [{"name": "w.zip", "browser_download_url": "u5"}]},
+        {"tag_name": "desktop-9", "assets": [{"name": "w.zip", "browser_download_url": "u9"}]},
+        {"tag_name": "desktop-12", "draft": True, "assets": [{"name": "w.zip", "browser_download_url": "u12"}]}]
+_real_get_json = app.get_json
+app.get_json = lambda url, params: _rel
+assert _orig_find_desktop(4) == (9, "u9")
+assert _orig_find_desktop(9) is None
+app.get_json = _real_get_json
+import os, tempfile
+_root = tempfile.mkdtemp()
+os.makedirs(os.path.join(_root, "inner", "data"))
+open(os.path.join(_root, "inner", "Social Counter.exe"), "w").close()
+assert app.find_payload(_root, "social counter.exe") == os.path.join(_root, "inner")
+assert app.find_payload(_root, "missing.exe") is None
+_script = app.update_script("C:\\src", "C:\\app", "C:\\app\\x.exe", 123)
+assert "robocopy" in _script and "PID eq 123" in _script and "start" in _script
+app.find_desktop_update = lambda current: None
 next(c for c in everything() if isinstance(c, ft.ElevatedButton) and c.text == "تحقق من التحديثات").on_click(None)
+switch = next(c for c in everything() if c.data == "auto-update")
+assert switch.value is True
+switch.on_change(MagicMock(control=MagicMock(value=False)))
+assert desk_store["auto_update"] is False
+app.find_desktop_update = lambda current: (99, "https://example.invalid/w.zip")
+app.install_desktop_update = lambda url, progress=None: True
+next(c for c in everything() if isinstance(c, ft.ElevatedButton) and c.text == "تحقق من التحديثات").on_click(None)
+desk.open.assert_called()
+
+
+# الاختيار بين الشكلين من الإعدادات (نسخة الكمبيوتر)
+nav.selected_index = len(nav.destinations) - 1
+nav.on_change(MagicMock(control=nav))
+next(c for c in everything() if c.data == "layout-hub").on_click(None)
+assert desk_store["layout"] == "hub"
+nav.selected_index = 0
+nav.on_change(MagicMock(control=nav))
+_dh = everything()
+for control in _dh:
+    control.before_update()
+assert any(c.data == "hub-new" for c in _dh)  # بلا حسابات: رسالة ربط بدل المركز
+# إضافات النشر: كل منصة ملف مستقل
+import plugins as _pl
+_sent = []
+def _fake_post(url, **k):
+    _sent.append((url, k.get("json"), k.get("headers")))
+    if "createSession" in url:
+        return _R(200, {"accessJwt": "tok", "did": "did:plc:x"})
+    return _R(200, {})
+app.httpx.post = _fake_post
+assert set(_pl.PLUGINS) == {"telegram", "bluesky", "mastodon", "discord", "x", "threads", "whatsapp", "reddit"}
+assert _pl.PLUGINS["telegram"].publish({"token": "T", "chat": "@c"}, "مرحبا")
+assert _sent[-1][0] == "https://api.telegram.org/botT/sendMessage" and _sent[-1][1] == {"chat_id": "@c", "text": "مرحبا"}
+_pl.PLUGINS["bluesky"].publish({"handle": "a.bsky.social", "password": "pw"}, "نص")
+assert "createSession" in _sent[-2][0] and _sent[-1][1]["record"]["text"] == "نص"
+assert _sent[-1][2]["authorization"] == "Bearer tok" and _sent[-1][1]["repo"] == "did:plc:x"
+_pl.PLUGINS["mastodon"].publish({"instance": "https://mastodon.social/", "token": "m"}, "x")
+assert _sent[-1][0] == "https://mastodon.social/api/v1/statuses" and _sent[-1][1] == {"status": "x"}
+_pl.PLUGINS["discord"].publish({"webhook": "https://discord.com/api/webhooks/1/a"}, "x")
+assert _sent[-1][1] == {"content": "x"}
+for _bad in (lambda: _pl.PLUGINS["discord"].publish({"webhook": "http://evil.example/x"}, "x"),
+             lambda: _pl.PLUGINS["mastodon"].publish({"instance": "a/b", "token": "m"}, "x"),
+             lambda: _pl.PLUGINS["x"].check("a" * 281), lambda: _pl.PLUGINS["x"].check("  ")):
+    try:
+        _bad()
+        raise AssertionError("should fail")
+    except _pl.PublishError:
+        pass
+assert _pl.PLUGINS["x"].share_url("a b#") == "https://twitter.com/intent/tweet?text=a%20b%23"
+assert not _pl.PLUGINS["telegram"].ready({}) and _pl.PLUGINS["x"].ready({})
+app.httpx.post = lambda *a, **k: _R(401)
+try:
+    _pl.PLUGINS["telegram"].publish({"token": "T", "chat": "@c"}, "x")
+    raise AssertionError("should fail")
+except _pl.PublishError as error:
+    assert "غير صحيح" in str(error)
+app.httpx.post = _fake_post
+# واجهة النشر على نسخة الكمبيوتر
+nav.selected_index = 0
+nav.on_change(MagicMock(control=nav))
+next(c for c in everything() if c.data == "hub-new").on_click(None)
+next(c for c in everything() if c.data == "pub-text").on_change(MagicMock(control=MagicMock(value="منشور تجريبي")))
+desk_store["pub_telegram"] = {"token": "T", "chat": "@c"}
+next(c for c in everything() if c.data == "pub-telegram").on_change(MagicMock(control=MagicMock(value=True)))
+next(c for c in everything() if c.data == "pub-x").on_change(MagicMock(control=MagicMock(value=True)))
+next(c for c in everything() if c.data == "pub-go").on_click(None)
+_dialog = desk.open.call_args[0][0]
+assert "تأكيد" in _dialog.title.value
+_sent.clear()
+_dialog.actions[-1].on_click(None)
+assert _sent and _sent[-1][1]["text"] == "منشور تجريبي"
 desk.launch_url.assert_called()
+assert any(isinstance(c, ft.Text) and "تيليجرام" in (c.value or "") for c in everything())
+assert desk_store["pub_log"][-1]["to"] == ["تيليجرام", "X"]
 print("smoke test ok")

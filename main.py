@@ -1,10 +1,19 @@
 import json
+import math
+import os
 import re
+import subprocess
+import sys
+import tempfile
+import zipfile
 from datetime import date, datetime, timedelta
 from urllib.parse import quote
 
 import flet as ft
+import flet.canvas as cv
 import httpx
+
+from plugins import PLUGINS as PUBLISHERS, PublishError
 
 import version
 
@@ -423,6 +432,101 @@ def find_update(current):
     return None
 
 
+DESKTOP_RELEASES = ("https://api.github.com/repos/wasla-damietta/social-dashboard/"
+                    "releases?per_page=30")
+
+
+def find_desktop_update(current):
+    """أحدث إصدار ويندوز (desktop-N) أكبر من الحالي: (الرقم، رابط zip) أو None."""
+    best = None
+    for release in get_json(DESKTOP_RELEASES, {}):
+        tag = str(release.get("tag_name", ""))
+        if not tag.startswith("desktop-") or release.get("draft"):
+            continue
+        number = int(tag.split("-", 1)[1])
+        for asset in release.get("assets", []):
+            if asset["name"].endswith(".zip") and number > current \
+                    and (best is None or number > best[0]):
+                best = (number, asset["browser_download_url"])
+    return best
+
+
+def app_folder():
+    """مجلد تشغيل التطبيق على ويندوز (مجلد ملف exe الجاري)."""
+    import ctypes
+    buffer = ctypes.create_unicode_buffer(1024)
+    ctypes.windll.kernel32.GetModuleFileNameW(None, buffer, 1024)
+    return buffer.value
+
+
+def find_payload(root, exe_name):
+    """المجلد داخل الأرشيف الذي يحوي ملف التشغيل."""
+    for folder, _, files in os.walk(root):
+        if any(f.lower() == exe_name.lower() for f in files):
+            return folder
+    return None
+
+
+def update_script(source, target, exe_path, pid):
+    return ("@echo off\r\n"
+            f":wait\r\ntasklist /FI \"PID eq {pid}\" 2>NUL | find \"{pid}\" >NUL\r\n"
+            "if not errorlevel 1 (timeout /t 1 /nobreak >NUL & goto wait)\r\n"
+            f"robocopy \"{source}\" \"{target}\" /E /IS /IT /R:3 /W:1 >NUL\r\n"
+            f"start \"\" \"{exe_path}\"\r\n"
+            f"rmdir /S /Q \"{os.path.dirname(source)}\" 2>NUL\r\n")
+
+
+def install_desktop_update(url, progress=lambda text: None):
+    """ينزّل الإصدار ويجهّز نص الاستبدال ويشغّله؛ يعيد True عند البدء."""
+    exe_path = app_folder()
+    target = os.path.dirname(exe_path)
+    probe = os.path.join(target, ".write-test")
+    try:
+        with open(probe, "w") as handle:
+            handle.write("x")
+        os.remove(probe)
+    except OSError:
+        raise ValueError("لا توجد صلاحية للكتابة في مجلد التطبيق، انقله إلى مجلد عادي")
+    work = tempfile.mkdtemp(prefix="socialcounter-")
+    archive = os.path.join(work, "update.zip")
+    progress("جاري التنزيل...")
+    try:
+        with httpx.stream("GET", url, timeout=120, follow_redirects=True) as response:
+            if response.status_code != 200:
+                raise ValueError("تعذر تنزيل التحديث")
+            with open(archive, "wb") as out:
+                for chunk in response.iter_bytes():
+                    out.write(chunk)
+    except httpx.HTTPError:
+        raise ValueError("تعذر تنزيل التحديث")
+    progress("جاري التجهيز...")
+    extracted = os.path.join(work, "files")
+    with zipfile.ZipFile(archive) as bundle:
+        bundle.extractall(extracted)
+    source = find_payload(extracted, os.path.basename(exe_path))
+    if not source:
+        raise ValueError("ملف التحديث غير مناسب")
+    script = os.path.join(work, "update.bat")
+    with open(script, "w", encoding="utf-8") as handle:
+        handle.write(update_script(source, target, exe_path, os.getpid()))
+    subprocess.Popen(["cmd", "/c", script], creationflags=0x00000008 | 0x00000200,
+                     close_fds=True)
+    return True
+
+
+def follower_delta(history, key, days, today=None):
+    """فرق متابعي حساب خلال آخر days يوماً (أو None إن لم تتوفر قراءتان)."""
+    today = today or date.today()
+    since = str(today - timedelta(days=days))
+    points = sorted(d for d in history if d >= since and key in history[d])
+    return history[points[-1]][key] - history[points[0]][key] if len(points) > 1 else None
+
+
+GAME_KEYS = "twitch kick steam epic_games playstation xbox nintendo roblox fortnite minecraft " \
+            "pubg call_of_duty valorant league_of_legends genshin_impact ea_sports ubisoft " \
+            "riot_games mobile_legends free_fire chess.com lichess".split()
+
+
 def daily_change(history, key):
     days = sorted(d for d in history if key in history[d])
     return history[days[-1]][key] - history[days[-2]][key] if len(days) > 1 else None
@@ -555,6 +659,16 @@ AI_SYSTEM = ("أنت مساعد محترف لصناعة المحتوى على و
 
 FREE, MIXED, PAID = "مجاني", "مجاني + مدفوع", "مدفوع"
 AI_TOOLS = {
+    "نشر وأتمتة وتحليل": [
+        ("Postiz", "https://postiz.com", "إدارة ونشر (مفتوح المصدر)", MIXED),
+        ("Zernio", "https://zernio.com", "واجهة واحدة لعدة منصات", MIXED),
+        ("Activepieces", "https://www.activepieces.com", "أتمتة مفتوحة المصدر", MIXED),
+        ("Dify", "https://dify.ai", "بناء مساعدين وأدوات ذكاء", MIXED),
+        ("vidIQ", "https://vidiq.com", "تحليل وSEO ليوتيوب", MIXED),
+        ("Ollama", "https://ollama.com", "تشغيل النماذج محلياً", FREE),
+        ("Groq", "https://console.groq.com", "نصوص سريعة بواجهة برمجية", MIXED),
+        ("OpenRouter", "https://openrouter.ai", "نماذج كثيرة بمفتاح واحد", MIXED),
+    ],
     "وكلاء ومساعدون آخرون": [
         ("Muse (Meta)", "https://ai.meta.com/muse/", "وكيل شخصي من Meta", MIXED),
         ("Manus", "https://manus.im", "وكيل ينفذ مهام كاملة", MIXED),
@@ -565,7 +679,6 @@ AI_TOOLS = {
         ("Devin", "https://devin.ai", "مهندس برمجيات آلي", PAID),
         ("Windsurf", "https://windsurf.com", "محرر برمجة بالذكاء", MIXED),
         ("Abacus AI", "https://abacus.ai", "مساعد ووكلاء", PAID),
-        ("Adobe Firefly", "https://firefly.adobe.com", "صور وفيديو من Adobe", MIXED),
         ("Higgsfield", "https://higgsfield.ai", "فيديو سينمائي", MIXED),
         ("Napkin AI", "https://www.napkin.ai", "رسوم ومخططات من النص", MIXED),
         ("Black Forest Labs", "https://bfl.ai", "نماذج صور FLUX", MIXED),
@@ -735,6 +848,13 @@ COMPAT = {
     "qwen": ("Qwen (Alibaba)", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
              "qwen-plus", "modelstudio.console.alibabacloud.com",
              "https://modelstudio.console.alibabacloud.com"),
+    "groq": ("Groq (سريع ومجاني بحد)", "https://api.groq.com/openai/v1/chat/completions",
+             "llama-3.3-70b-versatile", "console.groq.com", "https://console.groq.com/keys"),
+    "openrouter": ("OpenRouter (نماذج مجانية)", "https://openrouter.ai/api/v1/chat/completions",
+                   "meta-llama/llama-3.3-70b-instruct:free", "openrouter.ai/keys",
+                   "https://openrouter.ai/keys"),
+    "ollama": ("Ollama (محلي على جهازك)", "http://localhost:11434/v1/chat/completions",
+               "llama3.2", "ollama.com", "https://ollama.com"),
     "kimi": ("Kimi (Moonshot)", "https://api.moonshot.ai/v1/chat/completions", "kimi-k2-0905-preview",
              "platform.moonshot.ai", "https://platform.moonshot.ai/console/api-keys"),
 }
@@ -887,6 +1007,7 @@ def main(page: ft.Page):
                     "kind": "صورة", "tool": "", "query": "", "price": "الكل",
                     "result": "", "error": "", "busy": False, "edit_key": False},
              "chat": [], "chat_busy": False, "home_all": False,
+             "pub": {"text": "", "sel": set(), "results": [], "busy": False},
              "updated": page.client_storage.get("updated")}
     mode = page.client_storage.get("mode") or ("shared" if accounts else None)
     if not SHARED_OPTION:
@@ -899,6 +1020,10 @@ def main(page: ft.Page):
     if desktop:
         page.window.width, page.window.height = 480, 860
         page.window.min_width, page.window.min_height = 380, 600
+        # واجهة سطح المكتب واسعة: تبويبات إضافية ومساحة أكبر
+        page.window.width, page.window.height = 1180, 820
+        page.window.min_width = 700
+    TAB = {"home": 0, "reports": 1, "index": 2, "content": 3, "settings": 4}
     body = ft.Column(expand=True, scroll=ft.ScrollMode.AUTO, spacing=12,
                      horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
 
@@ -926,6 +1051,15 @@ def main(page: ft.Page):
             cells = [ft.Container(x, expand=1) for x in items[i:i + 2]]
             if len(cells) == 1:
                 cells.append(ft.Container(expand=1))
+            rows.append(ft.Row(cells, spacing=10))
+        return rows
+
+    def columns(items):
+        count = 3 if desktop else 2
+        rows = []
+        for i in range(0, len(items), count):
+            cells = [ft.Container(x, expand=1) for x in items[i:i + count]]
+            cells += [ft.Container(expand=1) for _ in range(count - len(cells))]
             rows.append(ft.Row(cells, spacing=10))
         return rows
 
@@ -1145,7 +1279,7 @@ def main(page: ft.Page):
             ft.Row(legend, wrap=True, spacing=12),
         ])
 
-    def home():
+    def home_classic():
         linked = order_keys(accounts)
         if not linked:
             status = "اربط حسابك الأول من الفهرس"
@@ -1154,7 +1288,7 @@ def main(page: ft.Page):
         else:
             status = f"الأرقام متزامنة · {len(linked)} منصات"
         circles = [ft.Container(dot_badge(k), on_click=lambda e, k=k: show(k)) for k in linked]
-        circles.append(ft.IconButton(ft.Icons.ADD, bgcolor=CARD, on_click=lambda e: go(2)))
+        circles.append(ft.IconButton(ft.Icons.ADD, bgcolor=CARD, on_click=lambda e: go(TAB["index"])))
         cards = {m[0]: metric_card(*m) for m in METRICS}
         items = [
             ft.Row([
@@ -1184,16 +1318,18 @@ def main(page: ft.Page):
                               data="home-all", on_click=toggle_home_all)
                 if len(linked) > 6 else ft.Container(),
                 ft.IconButton(ft.Icons.ADD, bgcolor=CARD, data="home-add",
-                              on_click=lambda e: go(2))], spacing=0),
+                              on_click=lambda e: go(TAB["index"]))], spacing=0),
         ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN))
         if shown:
-            items += pairs([detail_card(k) for k in shown])
+            items += columns([detail_card(k) for k in shown])
         items.append(box(ft.Column([
             title("مساعدك الذكي", ft.Icons.SMART_TOY),
             ft.Text("اسأل عن أرقامك واحصل على خطة ومنشورات جاهزة.", size=12, color=MUTED),
             ft.Row([
                 ft.ElevatedButton("اسأل مساعدك", icon=ft.Icons.CHAT, data="home-assistant",
                                   bgcolor=PURPLE, color="#FFFFFF", on_click=lambda e: open_assistant()),
+                ft.ElevatedButton("انشر", icon=ft.Icons.SEND, data="home-publish",
+                                  bgcolor=BLUE, color="#FFFFFF", on_click=lambda e: open_publish()),
                 ft.ElevatedButton("أفكار منشورات", data="home-ideas", bgcolor=CARD,
                                   color="#FFFFFF", on_click=lambda e: open_ai("ideas")),
                 ft.ElevatedButton("أدوات الذكاء", data="home-tools", bgcolor=CARD,
@@ -1216,7 +1352,7 @@ def main(page: ft.Page):
                            chart()])),
             box(ft.Column([title("مقارنة المنصات", ft.Icons.BAR_CHART), comparison(),
                            ft.ElevatedButton("التقرير الكامل", bgcolor=LINE, color=CYAN,
-                                             on_click=lambda e: go(1))],
+                                             on_click=lambda e: go(TAB["reports"]))],
                           horizontal_alignment=ft.CrossAxisAlignment.STRETCH)),
         ]
         return items
@@ -1469,6 +1605,177 @@ def main(page: ft.Page):
         return (AI_SYSTEM + " أنت المساعد الشخصي لصاحب الحسابات، وتجيب بالعربية بإيجاز. "
                 "هذه أرقامه الحالية، ولا تخترع أرقاماً غير موجودة فيها:\n" + numbers)
 
+    def pub_creds(key):
+        return page.client_storage.get(f"pub_{key}") or {}
+
+    def open_publish():
+        state["view"] = "publish"
+        render()
+
+    def publish_view():
+        pub = state["pub"]
+
+        def back(e):
+            state["view"] = None
+            render()
+
+        def set_text(e):
+            pub["text"] = e.control.value or ""
+
+        def toggle(key, value):
+            (pub["sel"].add if value else pub["sel"].discard)(key)
+
+        def select(everything):
+            pub["sel"] = set(PUBLISHERS) if everything else set()
+            render()
+
+        def setup(key):
+            plugin = PUBLISHERS[key]
+            saved = pub_creds(key)
+            inputs = {name: ft.TextField(label=label, password=secret, can_reveal_password=secret,
+                                         value=saved.get(name, ""), data=f"pub-field-{name}")
+                      for name, label, secret in plugin.fields}
+
+            def save(e):
+                page.client_storage.set(f"pub_{key}", {n: (f.value or "").strip()
+                                                       for n, f in inputs.items()})
+                page.close(dialog)
+                render()
+
+            dialog = ft.AlertDialog(
+                bgcolor=CARD, title=ft.Text(f"إعداد {plugin.name}", rtl=True),
+                content=ft.Column([ft.Text(plugin.help + " يُحفظ على جهازك دون تشفير.",
+                                           size=12, rtl=True), *inputs.values()],
+                                  tight=True, width=380),
+                actions=[ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),
+                         ft.ElevatedButton("حفظ", data="pub-save", bgcolor=BLUE,
+                                           color="#FFFFFF", on_click=save)])
+            page.open(dialog)
+
+        def improve(e):
+            provider = page.client_storage.get("ai_provider") or (
+                "claude" if page.client_storage.get("ai_key") else "gemini")
+            key = page.client_storage.get(KEY_NAME[provider]) or (
+                "local" if provider == "ollama" else None)
+            if not key:
+                notify("أعدّ مفتاح المساعد أولاً من الذكاء")
+                return
+            if not pub["text"].strip() or pub["busy"]:
+                return
+            pub["busy"] = True
+            render()
+
+            def work():
+                try:
+                    pub["text"] = ai_request(
+                        key, AI_SYSTEM,
+                        "حسّن هذا المنشور بالعربية ليكون أوضح وأجذب، دون إضافة أرقام أو وعود "
+                        "غير موجودة، وأعد النص وحده:\n" + pub["text"],
+                        provider, model=model_of(provider))
+                except ValueError as error:
+                    notify(str(error))
+                finally:
+                    pub["busy"] = False
+                    render()
+
+            page.run_thread(work)
+
+        def run():
+            text, results, done = pub["text"].strip(), [], []
+            for key in [k for k in PUBLISHERS if k in pub["sel"]]:
+                plugin = PUBLISHERS[key]
+                try:
+                    plugin.check(text)
+                    if plugin.kind == "share":
+                        page.launch_url(plugin.share_url(text))
+                        message = "فُتحت صفحة النشر، اضغط «نشر» هناك"
+                    elif not plugin.ready(pub_creds(key)):
+                        raise PublishError("يحتاج إعداداً أولاً (زر الترس)")
+                    else:
+                        message = plugin.publish(pub_creds(key), text)
+                    results.append((plugin.name, True, message))
+                    done.append(plugin.name)
+                except PublishError as error:
+                    results.append((plugin.name, False, str(error)))
+                except Exception:
+                    results.append((plugin.name, False, "خطأ غير متوقع"))
+            if done:
+                log = page.client_storage.get("pub_log") or []
+                log.append({"time": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                            "text": text[:80], "to": done})
+                page.client_storage.set("pub_log", log[-50:])
+            pub["results"], pub["busy"] = results, False
+            render()
+
+        def confirm(e):
+            if pub["busy"]:
+                return
+            if not pub["text"].strip():
+                notify("اكتب المنشور أولاً")
+                return
+            if not pub["sel"]:
+                notify("اختر منصة واحدة على الأقل")
+                return
+            names = "، ".join(PUBLISHERS[k].name for k in PUBLISHERS if k in pub["sel"])
+
+            def go_now(e):
+                page.close(dialog)
+                pub["busy"], pub["results"] = True, []
+                render()
+                page.run_thread(run)
+
+            dialog = ft.AlertDialog(
+                bgcolor=CARD, title=ft.Text("تأكيد النشر", rtl=True),
+                content=ft.Column([
+                    ft.Text(f"سيُنشر على: {names}", rtl=True, weight=ft.FontWeight.BOLD),
+                    ft.Text("النشر علني ولا يمكن سحبه من هنا.", rtl=True, size=12,
+                            color="#FFB020"),
+                    ft.Text(pub["text"].strip(), rtl=True, selectable=True)],
+                    tight=True, width=380),
+                actions=[ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),
+                         ft.ElevatedButton("انشر الآن", data="pub-confirm", bgcolor="#14503F",
+                                           color="#FFFFFF", on_click=go_now)])
+            page.open(dialog)
+
+        rows = []
+        for key, plugin in PUBLISHERS.items():
+            if plugin.kind == "share":
+                note = "يفتح صفحة النشر لتضغط أنت"
+            else:
+                note = "جاهز" if plugin.ready(pub_creds(key)) else "يحتاج إعداداً"
+            rows.append(ft.Row([
+                ft.Checkbox(label=plugin.name, value=key in pub["sel"], data=f"pub-{key}",
+                            on_change=lambda e, k=key: toggle(k, e.control.value)),
+                ft.Text(note, size=11, color=MUTED, expand=True),
+                *([ft.IconButton(ft.Icons.SETTINGS, data=f"pub-setup-{key}",
+                                 on_click=lambda e, k=key: setup(k))]
+                  if plugin.kind == "api" else [])]))
+        shown = [ft.Text(("✓ " if ok else "✗ ") + f"{name}: {message}", size=12,
+                         color=GREEN if ok else "#FF6B7A")
+                 for name, ok, message in pub["results"]]
+        log = (page.client_storage.get("pub_log") or [])[-5:]
+        return [
+            ft.Row([ft.IconButton(ft.Icons.ARROW_BACK, on_click=back),
+                    title("النشر", ft.Icons.SEND)]),
+            ft.TextField(multiline=True, min_lines=4, max_lines=10, value=pub["text"],
+                         hint_text="اكتب المنشور هنا...", data="pub-text", on_change=set_text),
+            ft.Row([ft.ElevatedButton("حسّنه بالمساعد", icon=ft.Icons.AUTO_AWESOME,
+                                      data="pub-ai", bgcolor=PURPLE, color="#FFFFFF",
+                                      on_click=improve),
+                    ft.TextButton("تحديد الكل", data="pub-all", on_click=lambda e: select(True)),
+                    ft.TextButton("إلغاء التحديد", data="pub-none",
+                                  on_click=lambda e: select(False))], wrap=True),
+            box(ft.Column([title("اختر المنصات", ft.Icons.CHECKLIST), *rows])),
+            *([ft.ProgressBar(color=CYAN)] if pub["busy"] else []),
+            ft.ElevatedButton("انشر", icon=ft.Icons.SEND, data="pub-go", bgcolor=BLUE,
+                              color="#FFFFFF", on_click=confirm),
+            *([box(ft.Column([title("النتيجة", ft.Icons.FACT_CHECK), *shown]))] if shown else []),
+            *([box(ft.Column([title("آخر ما نُشر", ft.Icons.HISTORY),
+                              *[ft.Text(f"{x['time']} · {'، '.join(x['to'])}: {x['text']}",
+                                        size=11, color=MUTED) for x in reversed(log)]]))]
+              if log else []),
+        ]
+
     def open_assistant():
         state["view"] = "assistant"
         render()
@@ -1477,7 +1784,8 @@ def main(page: ft.Page):
         chat = state["chat"]
         provider = page.client_storage.get("ai_provider") or (
             "claude" if page.client_storage.get("ai_key") else "gemini")
-        key = page.client_storage.get(KEY_NAME[provider])
+        key = page.client_storage.get(KEY_NAME[provider]) or (
+            "local" if provider == "ollama" else None)
 
         def back(e):
             state["view"] = None
@@ -1541,7 +1849,8 @@ def main(page: ft.Page):
         ai = state["ai"]
         provider = page.client_storage.get("ai_provider") or (
             "claude" if page.client_storage.get("ai_key") else "gemini")
-        key = page.client_storage.get(KEY_NAME[provider])
+        key = page.client_storage.get(KEY_NAME[provider]) or (
+            "local" if provider == "ollama" else None)
 
         def back(e):
             state["view"] = None
@@ -1570,7 +1879,9 @@ def main(page: ft.Page):
                                   bgcolor=BLUE if provider == name else CARD,
                                   on_click=lambda e, n=name: set_provider(n))
                 for name, label in (("gemini", "Gemini (مجاني)"), ("claude", "Claude (مدفوع)"),
-                                    *((n, i[0]) for n, i in COMPAT.items()))], wrap=True)]
+                                    *((n, i[0]) for n, i in COMPAT.items()
+                                      if n != "ollama"
+                                      or page.platform != ft.PagePlatform.ANDROID))], wrap=True)]
 
         def mode_row():
             return ft.Row([
@@ -1775,6 +2086,8 @@ def main(page: ft.Page):
             title("مركز المحتوى", ft.Icons.EDIT_NOTE),
             ft.ElevatedButton("منشور جديد", icon=ft.Icons.ADD, bgcolor=BLUE, color="#FFFFFF",
                               on_click=lambda e: edit_post(None)),
+            ft.ElevatedButton("نشر على المنصات", icon=ft.Icons.SEND, data="open-publish",
+                              on_click=lambda e: open_publish()),
             ft.ElevatedButton("استوديو الذكاء الاصطناعي", icon=ft.Icons.AUTO_AWESOME, data="ai",
                               on_click=lambda e: open_ai()),
             ft.ElevatedButton("قائمة أدوات الذكاء الاصطناعي", icon=ft.Icons.APPS, data="ai-tools",
@@ -1814,14 +2127,14 @@ def main(page: ft.Page):
         return items
 
     def check_update(manual):
-        if page.platform != ft.PagePlatform.ANDROID:
-            if manual:  # تحديث الـ APK يخص أندرويد فقط
-                page.launch_url("https://github.com/wasla-damietta/social-dashboard/releases")
+        desktop = page.platform != ft.PagePlatform.ANDROID
+        if desktop and not manual and page.client_storage.get("auto_update") is False:
             return
+
         def work():
             try:
-                found = find_update(BUILD)
-            except (ValueError, KeyError, TypeError):
+                found = find_desktop_update(BUILD) if desktop else find_update(BUILD)
+            except (ValueError, KeyError, TypeError, httpx.HTTPError):
                 if manual:
                     notify("تعذر التحقق من التحديثات")
                 return
@@ -1830,6 +2143,9 @@ def main(page: ft.Page):
                     notify("لديك أحدث إصدار")
                 return
             number, url = found
+            if desktop:
+                desktop_update_dialog(number, url, not manual)
+                return
             dialog = ft.AlertDialog(
                 bgcolor=CARD, title=ft.Text(f"إصدار جديد {number}", rtl=True),
                 content=ft.Text("سيُنزَّل الملف، ثم اضغط عليه للتثبيت", rtl=True),
@@ -1840,6 +2156,42 @@ def main(page: ft.Page):
             page.open(dialog)
 
         page.run_thread(work)
+
+    def desktop_update_dialog(number, url, automatic):
+        status = ft.Text("سيُنزَّل التحديث ويُعاد تشغيل التطبيق. بياناتك تبقى كما هي.",
+                         rtl=True)
+        install_button = ft.ElevatedButton("تحديث الآن", data="update-now", bgcolor=BLUE,
+                                           color="#FFFFFF")
+        dialog = ft.AlertDialog(
+            bgcolor=CARD, title=ft.Text(f"إصدار جديد {number}", rtl=True), content=status,
+            actions=[ft.TextButton("لاحقاً", on_click=lambda e: page.close(dialog)),
+                     install_button])
+
+        def install(e=None):
+            install_button.disabled = True
+            page.update()
+
+            def run():
+                try:
+                    def progress(text):
+                        status.value = text
+                        page.update()
+                    install_desktop_update(url, progress)
+                except (ValueError, OSError, zipfile.BadZipFile) as error:
+                    status.value = str(error) or "فشل التحديث"
+                    install_button.disabled = False
+                    page.update()
+                    return
+                status.value = "سيُعاد التشغيل الآن..."
+                page.update()
+                page.window.destroy()
+
+            page.run_thread(run)
+
+        install_button.on_click = install
+        page.open(dialog)
+        if automatic:
+            install()
 
     def platform_card(key):
         name, arabic = ALL[key][0], ALL[key][1]
@@ -1923,7 +2275,8 @@ def main(page: ft.Page):
             page.client_storage.remove("income")
             posts.clear()
             page.client_storage.remove("posts")
-            for stored in (*KEY_NAME.values(), "ai_provider",
+            for stored in (*KEY_NAME.values(), "ai_provider", "pub_log", "layout",
+                           *(f"pub_{k}" for k in PUBLISHERS),
                            *(f"ai_model_{p}" for p in KEY_NAME)):
                 page.client_storage.remove(stored)
             errors.clear()
@@ -1947,13 +2300,238 @@ def main(page: ft.Page):
                 icon=ft.Icons.SWAP_HORIZ,
                 on_click=lambda e: choose("own" if state["mode"] == "shared" else "shared"))]
               if SHARED_OPTION else []),
+            ft.Text("شكل الشاشة الرئيسية", weight=ft.FontWeight.BOLD),
+            ft.Row([ft.ElevatedButton(
+                label, data=f"layout-{name}", color="#FFFFFF",
+                bgcolor=BLUE if layout_name() == name else CARD,
+                on_click=lambda e, n=name: (page.client_storage.set("layout", n), render()))
+                for name, label in (("classic", "الكلاسيكية"), ("hub", "المركز"))]),
             ft.ElevatedButton("تحقق من التحديثات", icon=ft.Icons.SYSTEM_UPDATE,
                               on_click=lambda e: check_update(True)),
+            *([ft.Switch(label="تحديث تلقائي عند فتح التطبيق", data="auto-update",
+                         value=page.client_storage.get("auto_update") is not False,
+                         on_change=lambda e: page.client_storage.set(
+                             "auto_update", bool(e.control.value)))]
+              if page.platform != ft.PagePlatform.ANDROID else []),
             ft.Text(f"الإصدار {BUILD}", size=12, color=MUTED),
             ft.ElevatedButton("حذف كل البيانات", icon=ft.Icons.DELETE, on_click=clear),
         ]
 
-    views = [home, reports, index, content_tab, settings]
+    def layout_name():
+        return page.client_storage.get("layout") or "classic"
+
+    def home():
+        return home_hub() if layout_name() == "hub" else home_classic()
+
+    def post_state(key):
+        """حالة آخر منشور للمنصة: (النص، اللون)."""
+        mine = [p for p in posts if p.get("platform") == base(key)]
+        today_text = str(date.today())
+        if any(p["status"] == "مجدول" and p["date"] >= today_text for p in mine):
+            return "مجدول", "#FFC531"
+        if any(p["status"] == "منشور" for p in mine):
+            return "منشور", GREEN
+        if mine:
+            return "مسودة", "#4C8DFF"
+        return "", MUTED
+
+    def home_hub():
+        linked = order_keys(accounts)
+        compact = not desktop
+        width, height = (340, 380) if compact else (600, 440)
+        node_w, node_h = (104, 50) if compact else (136, 58)
+        cx, cy = width / 2, height / 2
+        shown = linked[:8]
+        lines, nodes = [], []
+        for i, key in enumerate(shown):
+            angle = -math.pi / 2 + 2 * math.pi * i / max(len(shown), 1)
+            rx, ry = (width - node_w) / 2, (height - node_h) / 2
+            x, y = cx + rx * math.cos(angle), cy + ry * math.sin(angle)
+            lines.append(cv.Line(cx, cy, x, y, paint=ft.Paint(
+                color="#1C8C68", stroke_width=1.5, style=ft.PaintingStyle.STROKE)))
+            label, color = post_state(key)
+            nodes.append(ft.Container(
+                ft.Column([
+                    ft.Row([badge(key, 26), ft.Text(
+                        account_name(key, accounts.get(key), True), size=11,
+                        weight=ft.FontWeight.BOLD, max_lines=1, expand=True,
+                        overflow=ft.TextOverflow.ELLIPSIS)], spacing=6),
+                    ft.Text(label or "—", size=10, color=color)],
+                    spacing=2, tight=True),
+                left=x - node_w / 2, top=y - node_h / 2, width=node_w, height=node_h,
+                bgcolor=CARD, border=ft.border.all(1, "#1B3A44"), border_radius=14,
+                padding=8, data=f"hub-node-{key}", on_click=lambda e, k=key: show(k)))
+        radius = 44 if compact else 64
+        center = ft.Container(
+            ft.Column([ft.Icon(ft.Icons.AUTO_AWESOME, color=CYAN, size=26),
+                       ft.Text("عداد المنصات", size=12 if compact else 15,
+                               weight=ft.FontWeight.BOLD, text_align=ft.TextAlign.CENTER)],
+                      alignment=ft.MainAxisAlignment.CENTER,
+                      horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=2),
+            left=cx - radius, top=cy - radius, width=radius * 2, height=radius * 2,
+            border_radius=radius, border=ft.border.all(2, "#19D3A0"), bgcolor="#0C2A33",
+            data="hub-center")
+        hub = ft.Stack([cv.Canvas(lines, width=width, height=height), center, *nodes],
+                       width=width, height=height)
+        if not shown:
+            hub = box(ft.Column([
+                ft.Text("اربط حساباتك لتظهر هنا حول المركز.", color=MUTED),
+                ft.ElevatedButton("ربط منصة", bgcolor=BLUE, color="#FFFFFF",
+                                  on_click=lambda e: go(TAB["index"]))]))
+
+        def tile(label, value):
+            return box(ft.Column([ft.Text(label, size=11, color=MUTED),
+                                  ft.Text(f"{value:,}" if value is not None else "—", size=20,
+                                          weight=ft.FontWeight.BOLD)], spacing=0))
+
+        counts = {name: sum(1 for p in posts if p["status"] == name) for name in POST_STATUS}
+        palette = {"منشور": GREEN, "مجدول": "#FFC531", "فكرة": "#4C8DFF"}
+        sections = [ft.PieChartSection(counts[n], color=palette[n], radius=22, title="")
+                    for n in POST_STATUS if counts[n]]
+        donut = ft.PieChart(sections=sections, sections_space=2, center_space_radius=34,
+                            width=120, height=120) if sections else ft.Text(
+            "لا منشورات بعد", size=12, color=MUTED)
+        legend = ft.Column([ft.Row([ft.Container(width=10, height=10, bgcolor=palette[n],
+                                                 border_radius=5),
+                                    ft.Text(f"{n}: {counts[n]}", size=12)])
+                            for n in POST_STATUS], spacing=4)
+        events = [(x["time"], "نُشر على " + "، ".join(x["to"]), x["text"])
+                  for x in (page.client_storage.get("pub_log") or [])]
+        events += [(p.get("date") or "", f"{p['status']} · "
+                    f"{ALL[p['platform']][1] if p.get('platform') in ALL else 'عام'}",
+                    p["title"]) for p in posts]
+        events = sorted(events, key=lambda x: x[0], reverse=True)[:5]
+        activity = ft.Column([ft.Column([ft.Text(a, size=12, weight=ft.FontWeight.BOLD),
+                                         ft.Text(f"{b} · {t}", size=11, color=MUTED, max_lines=1)],
+                                        spacing=0) for t, a, b in events] or [
+            ft.Text("لا نشاط بعد", size=12, color=MUTED)], spacing=8)
+
+        insights = []
+        gains = [(follower_delta(history, k, 7), k) for k in linked]
+        gains = [(v, k) for v, k in gains if v]
+        if gains:
+            v, k = max(gains)
+            insights.append(f"أكثر منصة نمواً هذا الأسبوع: {account_name(k, accounts[k], True)} ({v:+,})")
+        week_end = str(date.today() + timedelta(days=7))
+        coming = [p for p in posts if p["status"] == "مجدول" and str(date.today()) <= p["date"] <= week_end]
+        insights.append(f"لديك {len(coming)} منشورات مجدولة هذا الأسبوع")
+        stale = [k for k in linked if k in errors]
+        if stale:
+            insights.append(f"{len(stale)} حسابات قراءتها غير مباشرة، حدّثها لاحقاً")
+        insight_row = ft.Row([ft.Container(box(ft.Text(t, size=12)), expand=1) for t in insights],
+                             wrap=True)
+
+        side = ft.Column([
+            ft.Row([ft.Container(tile("المتابعون", total(stats, "followers")), expand=1),
+                    ft.Container(tile("المشاهدات", total(stats, "views")), expand=1)]),
+            ft.Row([ft.Container(tile("الإعجابات", total(stats, "likes")), expand=1),
+                    ft.Container(tile("المنشورات", total(stats, "posts")), expand=1)]),
+            box(ft.Column([title("حالة المحتوى", ft.Icons.DONUT_LARGE),
+                           ft.Row([donut, legend], alignment=ft.MainAxisAlignment.SPACE_AROUND)])),
+            box(ft.Column([title("آخر النشاط", ft.Icons.HISTORY), activity])),
+        ], spacing=10)
+        head = ft.Row([
+            ft.Column([ft.Text("أهلاً بعودتك", size=22, weight=ft.FontWeight.BOLD),
+                       ft.Text(f"آخر تحديث: {state['updated'] or '—'}", size=11, color=MUTED)],
+                      spacing=0, expand=True),
+            ft.IconButton(ft.Icons.REFRESH, on_click=refresh),
+            ft.ElevatedButton("منشور جديد", icon=ft.Icons.ADD, data="hub-new", bgcolor=GREEN,
+                              color="#04251A", on_click=lambda e: open_publish())])
+        center_hub = ft.Row([hub], alignment=ft.MainAxisAlignment.CENTER)
+        main_area = (ft.Row([ft.Column([center_hub], expand=3,
+                                       horizontal_alignment=ft.CrossAxisAlignment.CENTER),
+                             ft.Container(side, expand=2)],
+                            vertical_alignment=ft.CrossAxisAlignment.START)
+                     if desktop else ft.Column([center_hub, side]))
+        return [head, main_area,
+                box(ft.Column([title("رؤى سريعة", ft.Icons.LIGHTBULB), insight_row]))]
+
+    def games_tab():
+        mine = [k for k in order_keys(accounts) if base(k) in GAME_KEYS]
+        items = [ft.Row([title("الألعاب والبث", ft.Icons.SPORTS_ESPORTS),
+                         ft.IconButton(ft.Icons.ADD, bgcolor=CARD, data="games-add",
+                                       on_click=lambda e: go(TAB["index"]))],
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN)]
+        if not mine:
+            items.append(box(ft.Column([
+                ft.Text("لم تربط أي منصة ألعاب بعد (تويتش، كيك، ستيم، شطرنج...).", size=13),
+                ft.ElevatedButton("ربط منصة ألعاب", icon=ft.Icons.LINK, data="games-link",
+                                  bgcolor=BLUE, color="#FFFFFF",
+                                  on_click=lambda e: go(TAB["index"]))])))
+            return items
+        count = total({k: stats.get(k, {}) for k in mine}, "followers")
+        items.append(box(ft.Row([
+            ft.Column([ft.Text("متابعو منصات الألعاب", size=12, color=MUTED),
+                       ft.Text(f"{count:,}" if count is not None else "—", size=26,
+                               weight=ft.FontWeight.BOLD)], spacing=0, expand=True),
+            ft.Text(f"{len(mine)} حساب", color=MUTED)])))
+        items.append(box(ft.Column([
+            title("البث المباشر", ft.Icons.SENSORS),
+            ft.Text("حالة «مباشر الآن» وعدد المشاهدين لم تُفعَّل بعد، وتحتاج ربط تويتش بمعرّف "
+                    "تطبيق مطوّر. تظهر هنا حين نضيفها.", size=12, color=MUTED)])))
+        items += columns([detail_card(k) for k in mine])
+        return items
+
+    def ai_tab():
+        def card(label, note, icon, action, data):
+            return box(ft.Column([
+                ft.Row([ft.Icon(icon, color=PURPLE), ft.Text(label, weight=ft.FontWeight.BOLD)]),
+                ft.Text(note, size=12, color=MUTED),
+                ft.ElevatedButton("فتح", data=data, bgcolor=PURPLE, color="#FFFFFF",
+                                  on_click=lambda e: action())]))
+        return [
+            title("الذكاء الاصطناعي", ft.Icons.SMART_TOY),
+            *columns([
+                card("مساعدك الشخصي", "محادثة تعرف أرقامك وتقترح خطة ومنشورات",
+                     ft.Icons.CHAT, open_assistant, "ai-tab-assistant"),
+                card("أفكار منشورات", "أفكار جاهزة لكل منصة", ft.Icons.LIGHTBULB,
+                     lambda: open_ai("ideas"), "ai-tab-ideas"),
+                card("وصف ووسوم", "نص وهاشتاجات من فكرتك", ft.Icons.TAG,
+                     lambda: open_ai("caption"), "ai-tab-caption"),
+                card("برومبت صورة أو فيديو", "جاهز للصق في أدوات التوليد", ft.Icons.IMAGE,
+                     lambda: open_ai("prompt"), "ai-tab-prompt"),
+                card("تحليل أرقامي", "ملاحظات وخطوات للأسبوع القادم", ft.Icons.INSIGHTS,
+                     lambda: open_ai("report"), "ai-tab-report"),
+                card("قائمة الأدوات", f"أكثر من {len(TOOL_URL)} أداة مع وسم مجاني أو مدفوع",
+                     ft.Icons.APPS, lambda: open_ai("tools"), "ai-tab-tools"),
+            ]),
+        ]
+
+    def growth_tab():
+        linked = order_keys(accounts)
+        rows = []
+        for key in linked:
+            info = stats.get(key, {})
+
+            def cell(days):
+                value = follower_delta(history, key, days)
+                return ft.Text("—" if value is None else f"{value:+,}", size=13,
+                               color=MUTED if not value else (GREEN if value > 0 else "#FF6B7A"),
+                               width=70, text_align=ft.TextAlign.CENTER)
+            rows.append(ft.Container(ft.Row([
+                badge(key, 30),
+                ft.Text(account_name(key, accounts[key], True), expand=True, max_lines=1,
+                        overflow=ft.TextOverflow.ELLIPSIS),
+                ft.Text(f"{info['followers']:,}" if info.get("followers") is not None else "—",
+                        width=80, text_align=ft.TextAlign.CENTER),
+                cell(7), cell(30), cell(90)]),
+                on_click=lambda e, k=key: show(k)))
+        header = ft.Row([ft.Container(expand=True)] + [
+            ft.Text(t, size=11, color=MUTED, width=w, text_align=ft.TextAlign.CENTER)
+            for t, w in (("المتابعون", 80), ("7 أيام", 70), ("30 يوماً", 70), ("90 يوماً", 70))])
+        body_items = [header, *rows] if rows else [
+            ft.Text("اربط حساباتك لتظهر أرقام النمو.", color=MUTED)]
+        return [title("النمو", ft.Icons.TRENDING_UP),
+                ft.Text("تتراكم الأرقام كلما حدّثت التطبيق، فتظهر الفروق مع الوقت.",
+                        size=11, color=MUTED),
+                box(ft.Column(body_items, spacing=10))]
+
+    if desktop:
+        views = [home, games_tab, ai_tab, growth_tab, reports, index, content_tab, settings]
+        TAB.update(reports=4, index=5, content=6, settings=7)
+    else:
+        views = [home, reports, index, content_tab, settings]
+
 
     def render():
         if state["mode"] is None:
@@ -1961,6 +2539,8 @@ def main(page: ft.Page):
         else:
             if state["view"] == "ai":
                 body.controls = ai_view()
+            elif state["view"] == "publish":
+                body.controls = publish_view()
             elif state["view"] == "assistant":
                 body.controls = assistant_view()
             elif state["view"] == "income":
@@ -1986,12 +2566,13 @@ def main(page: ft.Page):
         bgcolor=CARD, indicator_color=BLUE,
         on_change=lambda e: go(e.control.selected_index),
         destinations=[
-            ft.NavigationBarDestination(icon=ft.Icons.HOME, label="الرئيسية"),
-            ft.NavigationBarDestination(icon=ft.Icons.BAR_CHART, label="التقارير"),
-            ft.NavigationBarDestination(icon=ft.Icons.EXPLORE, label="الفهرس"),
-            ft.NavigationBarDestination(icon=ft.Icons.EDIT_NOTE, label="المحتوى"),
-            ft.NavigationBarDestination(icon=ft.Icons.SETTINGS, label="الإعدادات"),
-        ])
+            ft.NavigationBarDestination(icon=icon, label=label)
+            for icon, label in (
+                (ft.Icons.HOME, "الرئيسية"),
+                *(((ft.Icons.SPORTS_ESPORTS, "الألعاب والبث"), (ft.Icons.SMART_TOY, "الذكاء"),
+                   (ft.Icons.TRENDING_UP, "النمو")) if desktop else ()),
+                (ft.Icons.BAR_CHART, "التقارير"), (ft.Icons.EXPLORE, "الفهرس"),
+                (ft.Icons.EDIT_NOTE, "المحتوى"), (ft.Icons.SETTINGS, "الإعدادات"))])
     page.navigation_bar = nav
     page.add(ft.SafeArea(ft.Container(body, padding=12, expand=True), expand=True))
     nav.visible = state["mode"] is not None

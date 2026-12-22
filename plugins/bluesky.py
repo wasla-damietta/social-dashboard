@@ -1,0 +1,25 @@
+from datetime import datetime, timezone
+
+from .base import Plugin, PublishError, post_json
+
+HOST = "https://bsky.social/xrpc"
+
+
+class Bluesky(Plugin):
+    key, name, kind, limit = "bluesky", "Bluesky", "api", 300
+    fields = [("handle", "اسم الحساب مثل name.bsky.social", False),
+              ("password", "كلمة مرور تطبيق (App Password) وليست كلمة مرورك", True)]
+    help = "أنشئ App Password من إعدادات الحساب > الخصوصية والأمان."
+
+    def publish(self, creds, text):
+        session = post_json(f"{HOST}/com.atproto.server.createSession",
+                            {"identifier": creds["handle"], "password": creds["password"]}).json()
+        token, did = session.get("accessJwt"), session.get("did")
+        if not token or not did:
+            raise PublishError("رد غير متوقع من Bluesky")
+        now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        post_json(f"{HOST}/com.atproto.repo.createRecord", {
+            "repo": did, "collection": "app.bsky.feed.post",
+            "record": {"$type": "app.bsky.feed.post", "text": text, "createdAt": now}},
+            {"authorization": f"Bearer {token}"})
+        return "نُشر على Bluesky"
