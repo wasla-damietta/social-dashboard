@@ -2542,7 +2542,8 @@ def main(page: ft.Page):
             items = agents_mod.merge(saved)
             state["agents"] = {"items": items, "active": items[0]["key"],
                                "main": page.client_storage.get("agent_main") or [],
-                               "busy": False, "error": "", "note": "", "action": None,
+                               "busy": False, "error": "", "note": "", "actions": [],
+                               "missing": [], "server": False,
                                "command": "", "input": ""}
         return state["agents"]
 
@@ -2563,6 +2564,44 @@ def main(page: ft.Page):
     def open_agents():
         state["view"] = "agents"
         render()
+        agents_load()
+
+    def agents_load():
+        """قائمة المساعدين وبرومبتاتهم من السيرفر لما يكون متصل."""
+        data = agents_state()
+        if not api_on() or data["busy"]:
+            return
+        data["busy"] = True
+        render()
+
+        def work():
+            try:
+                server = api_client.assistants(api_base(), api_state()["token"])
+                by_key = {str(item.get("id") or item.get("key")): item
+                          for item in (server or []) if isinstance(item, dict)}
+                for item in data["items"]:
+                    found = by_key.get(item["key"])
+                    if found and found.get("system"):
+                        item["system"] = found["system"]
+                        item["customized"] = bool(found.get("is_customized"))
+                data["server"] = True
+            except (api_client.ApiError, ValueError) as error:
+                data["error"] = str(error)
+            finally:
+                data["busy"] = False
+                render()
+
+        page.run_thread(work)
+
+    def agent_save_prompt(item):
+        agents_save()
+        if not api_on():
+            return
+        try:
+            api_client.set_assistant_prompt(api_base(), item["key"], item["system"],
+                                            api_state()["token"])
+        except (api_client.ApiError, ValueError) as error:
+            agents_state()["error"] = "اتحفظ على الجهاز بس: " + str(error)
 
     def agent_run(key, prompt, to_main=False):
         data = agents_state()
@@ -2577,22 +2616,42 @@ def main(page: ft.Page):
 
         def work():
             try:
-                system = item["system"] + "\n\nسياق البيانات:\n" + agents_context()
-                history = [(m.get("role", "user"), m["text"]) for m in item["chat"][-8:]]
-                result = router(TEXT, pin=item["provider"] or None).text(
-                    system, history + [("user", prompt)])
-                answer = result.value or ""
-                data["action"] = agents_mod.parse_action(answer)
+                if api_on():
+                    reply = api_client.assistant_run(
+                        api_base(), item["key"], prompt,
+                        context={"days": 30},
+                        provider=item.get("provider", ""),
+                        model=item.get("model", ""),
+                        history=item["chat"][-20:],
+                        token=api_state()["token"])
+                    answer = (reply or {}).get("reply") or ""
+                    note = " · ".join(x for x in (reply.get("provider") or "",
+                                                  reply.get("model") or "") if x) or "السيرفر"
+                    data["actions"] = agents_mod.normalize_actions(reply.get("actions"))
+                    data["missing"] = [str(x) for x in (reply.get("missing") or [])]
+                    if reply.get("needs_key"):
+                        data["error"] = "السيرفر محتاج مفتاح مزوّد — أضف مفتاح من «مزوّدي الذكاء»"
+                else:
+                    system = item["system"] + "\n\nسياق البيانات:\n" + agents_context()
+                    history = [(m.get("role", "user"), m["text"]) for m in item["chat"][-8:]]
+                    result = router(TEXT, pin=item["provider"] or None).text(
+                        system, history + [("user", prompt)])
+                    answer = result.value or ""
+                    note = result.note
+                    action = agents_mod.parse_action(answer)
+                    data["actions"] = ([{"kind": action[0], "target": action[1],
+                                         "text": action[2], "when": action[1]}]
+                                       if action else [])
+                    data["missing"] = []
                 clean = agents_mod.strip_action(answer)
                 item["chat"].append({"role": "user", "text": prompt})
-                item["chat"].append({"role": "assistant", "text": clean,
-                                     "note": result.note})
+                item["chat"].append({"role": "assistant", "text": clean, "note": note})
                 if to_main:
                     data["main"].append({"role": "assistant", "text": clean,
                                          "by": item["name"]})
-                data["note"] = f"{item['name']} · {result.note}"
+                data["note"] = f"{item['name']} · {note}"
                 agents_save()
-            except (ProviderError, ValueError) as error:
+            except (ProviderError, ValueError, api_client.ApiError) as error:
                 data["error"] = str(error)
             finally:
                 data["busy"] = False
@@ -2613,17 +2672,18 @@ def main(page: ft.Page):
         data["note"] = f"وزّعت الأمر على: {item['name']}"
         agent_run(key, command, to_main=True)
 
-    def agent_confirm():
+    def agent_confirm(action=None):
         """تأكيد صريح قبل أي إجراء حقيقي على المنصات."""
         data = agents_state()
-        action = data.get("action")
+        action = action or (data.get("actions") or [None])[0]
         if not action:
             return
-        kind, target, body = action
+        kind, target, body = action["kind"], action["target"], action["text"]
         if not api_on():
             notify("الإجراء ده محتاج اتصال بالباك اند — سجّل الدخول الأول")
             return
         label = ("رد على تعليق" if kind == "reply" else "جدولة منشور")
+        when = action.get("when") or ""
 
         def go(e):
             page.close(dialog)
@@ -2637,10 +2697,10 @@ def main(page: ft.Page):
                                                api_state()["token"])
                     else:
                         api_client.create_post(api_base(), body, [],
-                                               scheduled_for=target,
+                                               scheduled_for=when or target,
                                                token=api_state()["token"])
                     data["note"] = f"تم: {label}"
-                    data["action"] = None
+                    data["actions"] = []
                 except (api_client.ApiError, ValueError) as error:
                     data["error"] = str(error)
                 finally:
@@ -2695,7 +2755,7 @@ def main(page: ft.Page):
             label="برومبت النظام (تقدر تعدّله)", data="agent-system", multiline=True,
             min_lines=3, max_lines=8, text_size=12, value=item["system"],
             on_change=lambda e, it=item: (it.__setitem__("system", e.control.value or ""),
-                                          agents_save()))
+                                          agent_save_prompt(it)))
 
         provider = ft.Dropdown(
             label="المزوّد", data="agent-provider", width=200, text_size=12,
@@ -2707,14 +2767,22 @@ def main(page: ft.Page):
                                           agents_save(), render()))
 
         chat = [agent_bubble(message) for message in item["chat"][-8:]]
-        action = data.get("action")
         action_row = []
-        if action:
-            action_row = [ft.Row([
-                ft.Text(("إجراء مقترح: رد على تعليق" if action[0] == "reply"
-                         else "إجراء مقترح: جدولة منشور"), size=11, color="#FFC531"),
-                ft.ElevatedButton("تنفيذ بعد تأكيد", data="agent-action", bgcolor="#14503F",
-                                  color="#FFFFFF", on_click=lambda e: agent_confirm())], wrap=True)]
+        for index, action in enumerate(data.get("actions") or []):
+            action_row.append(box(ft.Column([
+                ft.Text(("مقترح: رد على تعليق" if action["kind"] == "reply"
+                         else "مقترح: جدولة منشور"), size=11, color="#FFC531"),
+                ft.Text(action["text"], size=12, selectable=True),
+                ft.Row([ft.Text(f"الهدف: {action['target'] or '—'}", size=10, color=MUTED),
+                        *([ft.Text(f"الموعد: {action['when']}", size=10, color=MUTED)]
+                          if action.get("when") else []),
+                        ft.ElevatedButton("تنفيذ بعد تأكيد", data=f"agent-action-{index}",
+                                          bgcolor="#14503F", color="#FFFFFF",
+                                          on_click=lambda e, a=action: agent_confirm(a))],
+                       wrap=True)])))
+        if data.get("missing"):
+            action_row.append(ft.Text("ناقص بيانات: " + " · ".join(data["missing"]),
+                                      size=11, color="#FFC531"))
 
         main_chat = [agent_bubble(message) for message in data["main"][-6:]]
         return [
