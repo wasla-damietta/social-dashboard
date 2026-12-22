@@ -1346,10 +1346,59 @@ def main(page: ft.Page):
                        if n not in ("label", "manual") and (base(key), n) not in optional):
                 notify("أكمل كل الحقول")
                 return
+            commit(creds)
+
+        def commit(creds):
             accounts[key] = creds
-            store_accounts()
+            try:
+                store_accounts()
+            except Exception as error:
+                if saved:
+                    accounts[key] = saved
+                else:
+                    accounts.pop(key, None)
+                problem.value = f"تعذر حفظ الحساب على الجهاز: {error}"
+                problem.visible = True
+                page.update()
+                return
             page.close(dialog)
             refresh()
+
+        def check(e):
+            """يجرّب القراءة قبل الحفظ ويعرض سبب الفشل بدل ما يربط وهو مش شغال."""
+            creds = {name: (field.value or "").strip() for name, field in inputs.items()}
+            optional = {("youtube", "key"), ("twitch", "user")}
+            if not all(v for n, v in creds.items()
+                       if n not in ("label", "manual") and (base(key), n) not in optional):
+                notify("أكمل كل الحقول")
+                return
+            problem.visible = False
+            go_button.disabled = True
+            go_button.text = "بجرّب القراءة..."
+            page.update()
+
+            def work():
+                try:
+                    FETCHERS[base(key)](creds)
+                except ValueError as error:
+                    problem.value = f"فشلت القراءة: {error}\nتقدر تحفظ الربط وتجرب لاحقاً."
+                    problem.visible = True
+                    go_button.disabled = False
+                    go_button.text = "حفظ رغم ذلك"
+                    go_button.on_click = lambda ev: commit(creds)
+                    page.update()
+                    return
+                except Exception as error:
+                    problem.value = f"مشكلة في الاتصال: {error}\nتقدر تحفظ الربط وتجرب لاحقاً."
+                    problem.visible = True
+                    go_button.disabled = False
+                    go_button.text = "حفظ رغم ذلك"
+                    go_button.on_click = lambda ev: commit(creds)
+                    page.update()
+                    return
+                commit(creds)
+
+            page.run_thread(work)
 
         def unlink(e):
             if accounts.get(key, {}).get("shared"):
@@ -1362,14 +1411,17 @@ def main(page: ft.Page):
             page.close(dialog)
             render()
 
+        problem = ft.Text("", size=12, color="#FF6B7A", visible=False)
+        go_button = ft.ElevatedButton("حفظ وربط", bgcolor=BLUE, color="#FFFFFF",
+                                      data="connect-save", on_click=check)
         actions = [ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),
-                   ft.ElevatedButton("حفظ وربط", bgcolor=BLUE, color="#FFFFFF", on_click=save)]
+                   go_button]
         if key in accounts:
             actions.insert(0, ft.TextButton("فصل الحساب", on_click=unlink))
         dialog = ft.AlertDialog(
             bgcolor=CARD,
             title=ft.Text(f"ربط {account_name(key, saved, True)}", rtl=True),
-            content=ft.Column(list(inputs.values()) + (
+            content=ft.Column(list(inputs.values()) + [problem] + (
                 [ft.Text("قراءة تجريبية من الصفحة العامة: تنجح مع بعض المنصات فقط. "
                          "إن فشلت فاكتب العدد يدوياً.", size=11, color=MUTED)]
                 if base(key) not in RELIABLE else []) + ([ft.TextButton(
