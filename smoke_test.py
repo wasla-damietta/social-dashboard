@@ -34,7 +34,8 @@ assert app.last_part("https://youtube.com/@abc?si=1") == "@abc"
 assert len(app.ALL) == 93 and app.AUTO <= set(app.FETCHERS)
 app.get_page = lambda url: '<meta content="1.2K Followers • 5 Threads">'
 assert app.fetch_threads({"user": "@a"}) == {"followers": 1200}
-assert "twitch" in app.AUTO and "twitch" not in app.RELIABLE and "reddit" in app.RELIABLE
+assert "twitch" in app.AUTO and "twitch" in app.RELIABLE and "reddit" in app.RELIABLE
+assert {"steam", "discord"} <= app.RELIABLE and app.FETCHERS["steam"] is app.fetch_steam
 assert app.generic_count('<meta content="12.5K Followers">') == 12500
 assert app.generic_count('{"followerCount":4321}') == 4321
 assert app.generic_count("... Followers and 7 Followers") == 7
@@ -1292,4 +1293,83 @@ _ag = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
 assert any(isinstance(c, ft.Text) and "المجدول" in (c.value or "") for c in _ag)
 app.Router = _orig_router
 print("agents ok")
+# ---------- منصات الألعاب: تويتش/ستيم/ديسكورد ----------
+class _Resp:
+    def __init__(self, status, body):
+        self.status_code, self._body = status, body
+
+    def json(self):
+        return self._body
+
+
+def _game_get(url, params=None, headers=None, timeout=None):
+    if url.endswith("/helix/users"):
+        return _Resp(200, {"data": [{"id": "42"}]})
+    if "channels/followers" in url:
+        return _Resp(200, {"total": 12345})
+    if url.endswith("/helix/streams"):
+        return _Resp(200, {"data": [{"viewer_count": 777}]})
+    if "ResolveVanityURL" in url:
+        return _Resp(200, {"response": {"steamid": "76561198000000000"}})
+    if "GetPlayerSummaries" in url:
+        return _Resp(200, {"response": {"players": [{"personaname": "m"}]}})
+    if "GetOwnedGames" in url:
+        return _Resp(200, {"response": {"game_count": 12, "games": [
+            {"playtime_forever": 600}, {"playtime_forever": 60}]}})
+    if "/guilds/" in url:
+        return _Resp(200, {"approximate_member_count": 980, "approximate_presence_count": 42})
+    return _Resp(404, {})
+
+
+def _game_post(url, data=None, timeout=None):
+    return _Resp(200, {"access_token": "tok"})
+
+
+_og, _op = app.httpx.get, app.httpx.post
+app.httpx.get, app.httpx.post = _game_get, _game_post
+assert app.fetch_twitch({"client_id": "i", "client_secret": "s", "user": "@c"}) == {
+    "followers": 12345, "views": 777, "live": 1}
+assert app.fetch_steam({"key": "k", "steamid": "https://steamcommunity.com/id/name"}) == {
+    "posts": 12, "views": 11}
+assert app.fetch_discord({"bot": "b", "guild": "https://discord.com/channels/555/999"}) == {
+    "followers": 980, "views": 42}
+
+
+def _denied(url, params=None, headers=None, timeout=None):
+    return _Resp(401, {})
+
+
+app.httpx.get = _denied
+for call in (lambda: app.fetch_twitch({"client_id": "i", "client_secret": "s", "user": "x"}),
+             lambda: app.fetch_steam({"key": "k", "steamid": "76561198000000000"}),
+             lambda: app.fetch_discord({"bot": "b", "guild": "1"})):
+    try:
+        call()
+        raise AssertionError("كان لازم يرفض 401")
+    except ValueError as _e:
+        assert "غير صحيح" in str(_e) or "غير مسموح" in str(_e)
+app.httpx.get, app.httpx.post = _og, _op
+print("game platforms ok")
+# أسرار منصات الألعاب متخفية في نموذج الربط
+assert "client_secret" in app.SECRET_FIELDS and "bot" in app.SECRET_FIELDS
+assert app.FIELDS["twitch"][0][0] == "client_id"
+assert app.FIELDS["steam"][0][0] == "key" and app.FIELDS["discord"][0][0] == "bot"
+# شاشة الألعاب: صف البث المباشر من بيانات تويتش
+_gs = MagicMock()
+_gs.client_storage.get.side_effect = lambda k: {
+    "mode": "own", "layout": "hub",
+    "accounts": {"twitch": {"client_id": "i", "client_secret": "s", "user": "@c"}},
+    "stats": {"twitch": {"followers": 12345, "views": 777, "live": 1}},
+}.get(k)
+_gs.client_storage.set.side_effect = lambda k, v: None
+_gs.run_thread.side_effect = lambda work: work()
+_gs.platform = ft.PagePlatform.WINDOWS
+app.main(_gs)
+_gnav = next(c for c in walk(_gs.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
+_gnav.selected_index = 1  # الألعاب والبث
+_gnav.on_change(MagicMock(control=_gnav))
+_g = [c for root in [_gs.add.call_args[0][0]] for c in walk(root)]
+assert any(getattr(c, "data", None) == "live-twitch" for c in _g)
+_live = next(c for c in _g if getattr(c, "data", None) == "live-twitch")
+assert "مباشر" in _live.value and "777" in _live.value
 print("smoke test ok")
