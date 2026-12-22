@@ -1235,17 +1235,53 @@ assert _banner and ("بالباك اند" in _banner[0].value)
 
 next(c for c in _ag if getattr(c, "data", None) == "agent-input").on_change(
     MagicMock(control=MagicMock(value="رتّب التعليقات")))
+ac.assistant_run = lambda base, assistant_id, message, context=None, provider="", model="", history=None, token="": {
+    "assistant_id": assistant_id, "reply": "اقتراح رد", "provider": "openai", "model": "gpt-4o-mini",
+    "missing": ["مفيش تاريخ نشر لسه"],
+    "actions": [{"type": "reply", "inbox_id": "c1", "text": "شكراً ليك!",
+                 "confirmed": False},
+                {"type": "reply", "inbox_id": "c9", "text": "جاهز", "confirmed": True}]}
+ac.assistants = lambda base, token="": [
+    {"id": "writer", "system": "برومبت السيرفر", "is_customized": True}]
+ac.set_assistant_prompt = lambda base, assistant_id, system, token="": {"ok": True}
+
 next(c for c in _ag if getattr(c, "data", None) == "agent-run").on_click(None)
 _ag = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
 assert any(isinstance(c, ft.Text) and "اقتراح رد" in (c.value or "") for c in _ag)
-assert any(getattr(c, "data", None) == "agent-action" for c in _ag)  # إجراء مقترح
+assert any(getattr(c, "data", None) == "agent-action-0" for c in _ag)  # إجراء مقترح
+assert not any(getattr(c, "data", None) == "agent-action-1" for c in _ag)  # confirmed:true مرفوض
+assert any(isinstance(c, ft.Text) and "مفيش تاريخ نشر" in (c.value or "") for c in _ag)
 
-next(c for c in _ag if getattr(c, "data", None) == "agent-action").on_click(None)
+next(c for c in _ag if getattr(c, "data", None) == "agent-action-0").on_click(None)
 _dlg = desk6.open.call_args[0][0]
 _go = [c for c in walk(_dlg) if getattr(c, "data", None) == "agent-confirm-go"]
 assert _go
 _go[0].on_click(None)
 assert _replies2 == [("c1", "شكراً ليك!")]
+
+# من غير اتصال: نفس الشاشة تشتغل على مزوّد محلي وتقول إن البيانات ناقصة
+ac.load_session = lambda: {}
+desk7 = MagicMock()
+desk7.client_storage.get.side_effect = desk_store.get
+desk7.client_storage.set.side_effect = desk_store.__setitem__
+desk7.run_thread.side_effect = lambda work: work()
+desk7.platform = ft.PagePlatform.WINDOWS
+app.main(desk7)
+_nav7 = next(c for c in walk(desk7.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
+_nav7.selected_index = 6
+_nav7.on_change(MagicMock(control=_nav7))
+_c7 = [c for root in [desk7.add.call_args[0][0]] for c in walk(root)]
+next(c for c in _c7 if getattr(c, "data", None) == "open-agents").on_click(None)
+_ag7 = [c for root in [desk7.add.call_args[0][0]] for c in walk(root)]
+_b7 = [c for c in _ag7 if getattr(c, "data", None) == "agents-context"]
+assert _b7 and "غير متصل" in _b7[0].value
+next(c for c in _ag7 if getattr(c, "data", None) == "agent-input").on_change(
+    MagicMock(control=MagicMock(value="اكتب بوست")))
+next(c for c in _ag7 if getattr(c, "data", None) == "agent-run").on_click(None)
+_ag7 = [c for root in [desk7.add.call_args[0][0]] for c in walk(root)]
+assert any(isinstance(c, ft.Text) and "اقتراح رد" in (c.value or "") for c in _ag7)
+ac.load_session = lambda: {"base": "https://api.example.com", "token": "t0k",
+                           "email": "m@example.com"}
 
 # الأمر الحر يوزّع على المساعد المناسب
 _ag = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
