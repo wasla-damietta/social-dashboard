@@ -1379,4 +1379,27 @@ _pairs = app.metric_texts("twitch", {"followers": 21400, "views": 777, "live": 1
 assert "متابع" in _pairs[0].value and "مباشر" in _pairs[1].value
 _pairs = app.metric_texts("discord", {"followers": 980, "views": 42})
 assert _pairs[0].value.endswith("عضو") and "موجود دلوقتي" in _pairs[1].value
+# كيك وفيسبوك جيمنج
+def _kick_get(url, params=None, headers=None, timeout=None):
+    if "api.kick.com" in url:
+        return _Resp(200, {"data": [{"followers_count": 5400,
+                                     "stream": {"is_live": True, "viewer_count": 320}}]})
+    if "graph.facebook.com" in url:
+        return _Resp(200, {"followers_count": 7700, "name": "صفحة الألعاب"})
+    return _Resp(404, {})
+
+
+def _kick_post(url, data=None, timeout=None):
+    return _Resp(200, {"access_token": "ktok"})
+
+
+app.httpx.get, app.httpx.post = _kick_get, _kick_post
+assert app.fetch_kick({"client_id": "i", "client_secret": "s", "user": "chan"}) == {
+    "followers": 5400, "views": 320, "live": 1}
+assert app.fetch_facebook_gaming({"page": "mygamingpage", "token": "t"}) == {
+    "followers": 7700, "handle": "صفحة الألعاب"}
+assert app.FETCHERS["kick"] is app.fetch_kick
+assert app.FETCHERS["facebook gaming"] is app.fetch_facebook_gaming
+assert "client_secret" in app.SECRET_FIELDS
+app.httpx.get, app.httpx.post = _og, _op
 print("smoke test ok")
