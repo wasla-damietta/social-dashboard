@@ -394,7 +394,7 @@ app.httpx.post = _fake_post
 # واجهة النشر على نسخة الكمبيوتر
 nav.selected_index = 0
 nav.on_change(MagicMock(control=nav))
-next(c for c in everything() if c.data == "home-publish").on_click(None)
+next(c for c in everything() if c.data == "hub-new").on_click(None)
 next(c for c in everything() if c.data == "pub-text").on_change(MagicMock(control=MagicMock(value="منشور تجريبي")))
 desk_store["pub_telegram"] = {"token": "T", "chat": "@c"}
 next(c for c in everything() if c.data == "pub-telegram").on_change(MagicMock(control=MagicMock(value=True)))
