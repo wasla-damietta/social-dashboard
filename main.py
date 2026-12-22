@@ -2732,17 +2732,17 @@ def main(page: ft.Page):
         report = data.get("report") or {}
 
         def metric(label, value):
-            return ft.Container(ft.Column([ft.Text(str(value), size=20,
+            return ft.Container(ft.Column([ft.Text(str(value), size=18,
                                                    weight=ft.FontWeight.BOLD),
                                            ft.Text(label, size=11, color=MUTED)],
                                           spacing=0, horizontal_alignment=ft.CrossAxisAlignment.CENTER),
-                                expand=1, padding=10)
+                                width=140, padding=10)
 
         cards = ft.Row([
             metric("متابعون", summary.get("followers", "—")),
             metric("مشاهدات", summary.get("views", "—")),
             metric("تفاعل", summary.get("engagement", "—")),
-            metric("منشورات", summary.get("posts", "—"))], wrap=True)
+            metric("منشورات", summary.get("posts", "—"))], spacing=8)
         rows = [box(ft.Column([title("الملخص — 30 يوم", ft.Icons.INSIGHTS), cards]))]
         if platforms:
             rows.append(box(ft.Column([
