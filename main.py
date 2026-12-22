@@ -22,8 +22,9 @@ import httpx
 
 from plugins import (PLUGINS as PUBLISHERS, TEMPLATE as PLUGIN_TEMPLATE, JsonPlugin,
                      PublishError, describe as plugin_describe, parse_spec, plugin_key)
-from providers import IMAGE, KIND_NAME, PROVIDERS, TEXT, ProviderError, Router
+from providers import IMAGE, KIND_NAME, PROVIDERS, TEXT, TEXT_PROVIDERS, ProviderError, Router
 from providers import store
+import agents as agents_mod
 import api.client as api_client
 import browser.page as browser_page
 import browser.store as browser_store
@@ -2052,8 +2053,11 @@ def main(page: ft.Page):
     def ai_pins():
         return page.client_storage.get("ai_pin") or {}
 
-    def router(task):
-        return Router(PROVIDERS, ai_keys(), pinned=ai_pins(),
+    def router(task, pin=None):
+        pinned = dict(ai_pins())
+        if pin:
+            pinned[task] = pin
+        return Router(PROVIDERS, ai_keys(), pinned=pinned,
                       preferred=page.client_storage.get("ai_order") or [])
 
     def open_providers():
@@ -2530,6 +2534,226 @@ def main(page: ft.Page):
               for p in api["posts"][:20]],
         ]))]
         return rows
+
+    # ---------- المساعدون المتخصصون ----------
+    def agents_state():
+        if state.get("agents") is None:
+            saved = page.client_storage.get("agents") or []
+            items = agents_mod.merge(saved)
+            state["agents"] = {"items": items, "active": items[0]["key"],
+                               "main": page.client_storage.get("agent_main") or [],
+                               "busy": False, "error": "", "note": "", "action": None,
+                               "command": "", "input": ""}
+        return state["agents"]
+
+    def agents_save():
+        data = agents_state()
+        page.client_storage.set("agents", data["items"])
+        page.client_storage.set("agent_main", data["main"][-40:])
+
+    def agents_context():
+        api = api_state()
+        online = api_on()
+        return agents_mod.context(online,
+                                  posts_count=len(api.get("posts") or []),
+                                  inbox_count=len(api.get("inbox") or []),
+                                  stats=api.get("stats") or {},
+                                  local_posts=len(posts))
+
+    def open_agents():
+        state["view"] = "agents"
+        render()
+
+    def agent_run(key, prompt, to_main=False):
+        data = agents_state()
+        if data["busy"]:
+            return
+        item = agents_mod.find(data["items"], key)
+        if not (prompt or "").strip():
+            notify("اكتب المطلوب الأول")
+            return
+        data["busy"], data["error"] = True, ""
+        render()
+
+        def work():
+            try:
+                system = item["system"] + "\n\nسياق البيانات:\n" + agents_context()
+                history = [(m.get("role", "user"), m["text"]) for m in item["chat"][-8:]]
+                result = router(TEXT, pin=item["provider"] or None).text(
+                    system, history + [("user", prompt)])
+                answer = result.value or ""
+                data["action"] = agents_mod.parse_action(answer)
+                clean = agents_mod.strip_action(answer)
+                item["chat"].append({"role": "user", "text": prompt})
+                item["chat"].append({"role": "assistant", "text": clean,
+                                     "note": result.note})
+                if to_main:
+                    data["main"].append({"role": "assistant", "text": clean,
+                                         "by": item["name"]})
+                data["note"] = f"{item['name']} · {result.note}"
+                agents_save()
+            except (ProviderError, ValueError) as error:
+                data["error"] = str(error)
+            finally:
+                data["busy"] = False
+                render()
+
+        page.run_thread(work)
+
+    def agent_dispatch(command):
+        data = agents_state()
+        command = (command or "").strip()
+        if not command:
+            notify("اكتب أمرك للمساعد الرئيسي")
+            return
+        key = agents_mod.choose(command)
+        item = agents_mod.find(data["items"], key)
+        data["main"].append({"role": "user", "text": command})
+        data["active"] = key
+        data["note"] = f"وزّعت الأمر على: {item['name']}"
+        agent_run(key, command, to_main=True)
+
+    def agent_confirm():
+        """تأكيد صريح قبل أي إجراء حقيقي على المنصات."""
+        data = agents_state()
+        action = data.get("action")
+        if not action:
+            return
+        kind, target, body = action
+        if not api_on():
+            notify("الإجراء ده محتاج اتصال بالباك اند — سجّل الدخول الأول")
+            return
+        label = ("رد على تعليق" if kind == "reply" else "جدولة منشور")
+
+        def go(e):
+            page.close(dialog)
+            data["busy"], data["error"] = True, ""
+            render()
+
+            def work():
+                try:
+                    if kind == "reply":
+                        api_client.inbox_reply(api_base(), target, body,
+                                               api_state()["token"])
+                    else:
+                        api_client.create_post(api_base(), body, [],
+                                               scheduled_for=target,
+                                               token=api_state()["token"])
+                    data["note"] = f"تم: {label}"
+                    data["action"] = None
+                except (api_client.ApiError, ValueError) as error:
+                    data["error"] = str(error)
+                finally:
+                    data["busy"] = False
+                    render()
+
+            page.run_thread(work)
+
+        dialog = ft.AlertDialog(
+            bgcolor=CARD, title=ft.Text(f"تأكيد: {label}", rtl=True),
+            content=ft.Column([
+                ft.Text(f"الهدف: {target}", rtl=True, size=12, color=MUTED),
+                ft.Text(body, rtl=True, selectable=True)], tight=True, width=380),
+            actions=[ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),
+                     ft.ElevatedButton("تأكيد التنفيذ", data="agent-confirm-go",
+                                       bgcolor=GREEN, color="#04251A", on_click=go)])
+        page.open(dialog)
+
+    def agent_bubble(message):
+        mine = message.get("role") == "user"
+        who = "أنت" if mine else (message.get("by") or "المساعد")
+        return ft.Container(
+            ft.Column([ft.Text(who, size=10, color=MUTED),
+                       ft.Text(message.get("text", ""), size=12, selectable=True,
+                               text_align=ft.TextAlign.RIGHT)], spacing=2),
+            bgcolor=BLUE if mine else CARD, border_radius=10, padding=10)
+
+    def agents_view():
+        data = agents_state()
+        item = agents_mod.find(data["items"], data["active"])
+        online = api_on()
+        banner = ft.Row([
+            ft.Text("●", size=11, color=GREEN if online else "#FFC531"),
+            ft.Text(("متصل بالباك اند — المساعدين بيقروا بياناتك الحقيقية" if online
+                     else "غير متصل — المساعدين بيشتغلوا على بيانات الجهاز ويقولوا إنها ناقصة"),
+                    size=11, color=GREEN if online else "#FFC531", data="agents-context")],
+            wrap=True)
+
+        cards = []
+        for entry in data["items"]:
+            active = entry["key"] == data["active"]
+            cards.append(ft.Container(
+                ft.Column([ft.Text(entry["name"], size=13, weight=ft.FontWeight.BOLD),
+                           ft.Text(entry["mission"], size=10, color=MUTED)],
+                          spacing=2, horizontal_alignment=ft.CrossAxisAlignment.CENTER),
+                width=170, padding=10, border_radius=12, bgcolor=CARD,
+                border=ft.border.all(1, CYAN if active else LINE),
+                data=f"agent-card-{entry['key']}",
+                on_click=lambda e, k=entry["key"]: (data.update(active=k), render())))
+
+        prompt_box = ft.TextField(
+            label="برومبت النظام (تقدر تعدّله)", data="agent-system", multiline=True,
+            min_lines=3, max_lines=8, text_size=12, value=item["system"],
+            on_change=lambda e, it=item: (it.__setitem__("system", e.control.value or ""),
+                                          agents_save()))
+
+        provider = ft.Dropdown(
+            label="المزوّد", data="agent-provider", width=200, text_size=12,
+            value=item["provider"] or None,
+            options=[ft.dropdown.Option("", "تلقائي (الأرخص)"),
+                     *[ft.dropdown.Option(k, PROVIDERS[k].name) for k in TEXT_PROVIDERS]],
+            on_change=lambda e, it=item: (it.__setitem__("provider",
+                                                         e.control.value or ""),
+                                          agents_save(), render()))
+
+        chat = [agent_bubble(message) for message in item["chat"][-8:]]
+        action = data.get("action")
+        action_row = []
+        if action:
+            action_row = [ft.Row([
+                ft.Text(("إجراء مقترح: رد على تعليق" if action[0] == "reply"
+                         else "إجراء مقترح: جدولة منشور"), size=11, color="#FFC531"),
+                ft.ElevatedButton("تنفيذ بعد تأكيد", data="agent-action", bgcolor="#14503F",
+                                  color="#FFFFFF", on_click=lambda e: agent_confirm())], wrap=True)]
+
+        main_chat = [agent_bubble(message) for message in data["main"][-6:]]
+        return [
+            ft.Row([ft.IconButton(ft.Icons.ARROW_BACK,
+                                  on_click=lambda e: (state.update(view=None), render())),
+                    title("المساعدون", ft.Icons.GROUPS), ft.Container(expand=True),
+                    *([ft.ProgressBar(color=PURPLE, width=90)] if data["busy"] else [])]),
+            banner,
+            box(ft.Column([
+                title("المساعد الرئيسي", ft.Icons.AUTO_AWESOME),
+                ft.Text("اكتب أمرك بالعربي وهو يوزّعه على المساعد المناسب.", size=11,
+                        color=MUTED),
+                ft.TextField(hint_text="مثال: رتّب تعليقات النهاردة واقترح ردود",
+                             data="agent-command", text_size=12, value=data["command"],
+                             on_change=lambda e: data.__setitem__("command",
+                                                                  e.control.value or ""),
+                             on_submit=lambda e: agent_dispatch(e.control.value)),
+                ft.ElevatedButton("وزّع الأمر", data="agent-dispatch", bgcolor=PURPLE,
+                                  color="#FFFFFF",
+                                  on_click=lambda e: agent_dispatch(data["command"])),
+                *main_chat])),
+            ft.Row(cards, wrap=True),
+            box(ft.Column([
+                title(item["name"], ft.Icons.PERSON),
+                ft.Text(item["mission"], size=11, color=MUTED),
+                prompt_box, provider,
+                *chat,
+                ft.TextField(hint_text="اكتب المطلوب لهذا المساعد...", data="agent-input",
+                             text_size=12, value=data["input"],
+                             on_change=lambda e: data.__setitem__("input",
+                                                                  e.control.value or ""),
+                             on_submit=lambda e: (agent_run(data["active"], e.control.value),
+                                                  data.__setitem__("input", ""))),
+                ft.ElevatedButton("شغّل", data="agent-run", bgcolor=BLUE, color="#FFFFFF",
+                                  on_click=lambda e: agent_run(data["active"], data["input"])),
+                *action_row])),
+            *([ft.Text(data["note"], size=11, color=CYAN)] if data["note"] else []),
+            *([ft.Text(data["error"], size=12, color="#FF6B7A")] if data["error"] else []),
+        ]
 
     # ---------- صندوق الوارد ----------
     def inbox_filter():
@@ -3466,6 +3690,8 @@ def main(page: ft.Page):
                               on_click=lambda e: open_ai()),
             ft.ElevatedButton("قائمة أدوات الذكاء الاصطناعي", icon=ft.Icons.APPS, data="ai-tools",
                               on_click=lambda e: open_ai("tools")),
+            ft.ElevatedButton("المساعدون", icon=ft.Icons.GROUPS, data="open-agents",
+                              on_click=lambda e: open_agents()),
             *([ft.Row([ft.ElevatedButton("صندوق الوارد", icon=ft.Icons.FORUM, data="open-inbox",
                                         on_click=lambda e: open_inbox()),
                        ft.ElevatedButton("الإحصائيات", icon=ft.Icons.INSIGHTS, data="open-stats",
@@ -4115,6 +4341,8 @@ def main(page: ft.Page):
                 body.controls = stats_view()
             elif state["view"] == "media":
                 body.controls = media_view()
+            elif state["view"] == "agents":
+                body.controls = agents_view()
             elif state["view"] == "assistant":
                 body.controls = assistant_view()
             elif state["view"] == "income":
