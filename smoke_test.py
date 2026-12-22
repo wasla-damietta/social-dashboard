@@ -409,9 +409,14 @@ def _fake_post(url, **k):
     _sent.append((url, k.get("json"), k.get("headers")))
     if "createSession" in url:
         return _R(200, {"accessJwt": "tok", "did": "did:plc:x"})
+    if url.endswith("/media"):
+        return _R(200, {"id": "cid"})
+    if url.endswith("/video/init/"):
+        return _R(200, {"data": {"publish_id": "pid"}})
     return _R(200, {})
 app.httpx.post = _fake_post
-assert set(_pl.PLUGINS) == {"telegram", "bluesky", "mastodon", "discord", "x", "threads", "whatsapp", "reddit"}
+assert set(_pl.PLUGINS) == {"telegram", "bluesky", "mastodon", "discord", "x", "threads",
+                            "whatsapp", "reddit", "facebook", "instagram", "tiktok", "youtube"}
 assert _pl.PLUGINS["telegram"].publish({"token": "T", "chat": "@c"}, "مرحبا")
 assert _sent[-1][0] == "https://api.telegram.org/botT/sendMessage" and _sent[-1][1] == {"chat_id": "@c", "text": "مرحبا"}
 _pl.PLUGINS["bluesky"].publish({"handle": "a.bsky.social", "password": "pw"}, "نص")
@@ -509,6 +514,147 @@ def _dfind(root, data):
             elif value is not None and not isinstance(value, str):
                 stack.append(value)
     raise AssertionError(data)
+
+
+# ---------- بلجنات المنصات الجديدة: فيسبوك وإنستجرام وتيك توك ويوتيوب ----------
+
+
+class _Reply:
+    def __init__(self, code, body=b"", kind="image/jpeg", headers=None, url="https://gen/x"):
+        self.status_code, self.content = code, body
+        self.headers = {"content-type": kind, **(headers or {})}
+        self.request = MagicMock(url=url)
+
+    def json(self):
+        return {}
+
+
+class _Status:
+    status_code = 200
+
+    def json(self):
+        return {"status_code": "FINISHED"}
+
+
+app.httpx.get = lambda *a, **k: _Status()
+_sent.clear()
+app.httpx.post = _fake_post
+_pl.PLUGINS["facebook"].publish({"token": "T", "page": "P"}, "مرحبا")
+assert _sent[-1][0] == "https://graph.facebook.com/v21.0/P/feed"
+assert _sent[-1][1] == {"message": "مرحبا", "access_token": "T"}
+_pl.PLUGINS["facebook"].publish({"token": "T", "page": "P"}, "مرحبا", "https://x.example/a.jpg")
+assert _sent[-1][0] == "https://graph.facebook.com/v21.0/P/photos"
+assert _sent[-1][1] == {"url": "https://x.example/a.jpg", "caption": "مرحبا", "access_token": "T"}
+_pl.PLUGINS["instagram"].publish({"token": "T", "user": "U"}, "وصف", "https://x.example/a.jpg")
+assert _sent[-2][0] == "https://graph.facebook.com/v21.0/U/media"
+assert _sent[-2][1]["image_url"] == "https://x.example/a.jpg" and _sent[-2][1]["caption"] == "وصف"
+assert _sent[-1][0] == "https://graph.facebook.com/v21.0/U/media_publish"
+assert _sent[-1][1]["creation_id"] == "cid"
+_pl.PLUGINS["tiktok"].publish({"token": "TK"}, "مقطع", "https://x.example/v.mp4")
+assert _sent[-1][0] == "https://open.tiktokapis.com/v2/post/publish/video/init/"
+assert _sent[-1][1]["source_info"] == {"source": "PULL_FROM_URL",
+                                       "video_url": "https://x.example/v.mp4"}
+assert _sent[-1][2] == {"authorization": "Bearer TK"}
+for _bad in (lambda: _pl.PLUGINS["instagram"].publish({"token": "T", "user": "U"}, "نص"),
+             lambda: _pl.PLUGINS["tiktok"].publish({"token": "TK"}, "نص")):
+    try:
+        _bad()
+        raise AssertionError("should fail")
+    except _pl.PublishError as error:
+        assert "رابط" in str(error), error
+assert _pl.PLUGINS["youtube"].share_url("x").startswith("https://studio.youtube.com")
+assert _pl.PLUGINS["facebook"].ready({"token": "T", "page": "P"})
+assert not _pl.PLUGINS["facebook"].ready({"token": "T"})
+assert _pl.PLUGINS["facebook"].media == "image" and _pl.PLUGINS["tiktok"].media == "video"
+
+# ---------- مزوّدو الوسائط: Pollinations ----------
+import providers as _pv
+assert set(_pv.IMAGE_PROVIDERS) == {"pollinations"} and not _pv.VIDEO_PROVIDERS
+_pol = _pv.PROVIDERS["pollinations"]
+assert _pol.ready({}) and _pol.kind == "image"
+assert [(s[1], s[2]) for s in _pol.sizes] == [(1080, 1920), (1080, 1080), (1920, 1080)]
+
+
+_seen = {}
+
+
+def _get(url, params=None, headers=None, timeout=None):
+    _seen.update(url=url, params=params, headers=headers)
+    return _Reply(200, b"\xff\xd8jpeg", "image/jpeg", {"x-image-dimensions": "1024x1792"})
+
+
+app.httpx.get = _get
+_made = _pol.generate({"key": "sk_test"}, "قطة في الفضاء", (1080, 1920), seed=7)
+assert _made.data == b"\xff\xd8jpeg" and _made.extension == ".jpg"
+assert (_made.width, _made.height) == (1024, 1792)
+assert _seen["url"].startswith("https://gen.pollinations.ai/image/") and "قطة" not in _seen["url"]
+assert _seen["headers"]["authorization"] == "Bearer sk_test"
+assert _seen["params"]["width"] == 1080 and _seen["params"]["height"] == 1920
+assert _seen["params"]["nologo"] == "true" and _seen["params"]["seed"] == 7
+_made = _pol.generate({}, "قطة", (1080, 1920), seed=1)
+assert _seen["url"].startswith("https://image.pollinations.ai/prompt/")
+assert not _seen["headers"] and _seen["params"]["width"] <= 768 <= _seen["params"]["height"]
+for _code, _word in ((401, "المفتاح"), (402, "الرصيد"), (429, "تجاوزت")):
+    app.httpx.get = lambda *a, _c=_code, **k: _Reply(_c)
+    try:
+        _pol.generate({"key": "k"}, "x", (1080, 1920))
+        raise AssertionError("should fail")
+    except _pv.ProviderError as error:
+        assert _word in str(error), error
+app.httpx.get = lambda *a, **k: _Reply(200, b"{}", "application/json")
+try:
+    _pol.generate({"key": "k"}, "x", (1080, 1920))
+    raise AssertionError("should fail")
+except _pv.ProviderError as error:
+    assert "غير متوقع" in str(error)
+app.httpx.get = lambda *a, **k: (_ for _ in ()).throw(__import__("httpx").HTTPError("x"))
+try:
+    _pol.generate({"key": "k"}, "x", (1080, 1920))
+    raise AssertionError("should fail")
+except _pv.ProviderError as error:
+    assert "الاتصال" in str(error)
+try:
+    _pol.generate({"key": "k"}, "  ", (1080, 1920))
+    raise AssertionError("should fail")
+except _pv.ProviderError:
+    pass
+
+# ---------- استوديو الذكاء: وضع توليد الصور داخل الواجهة ----------
+app.httpx.get = _get
+nav.selected_index = 6  # تبويب المحتوى
+nav.on_change(MagicMock(control=nav))
+next(c for c in everything() if c.data == "ai").on_click(None)
+next(c for c in everything() if isinstance(c, ft.ElevatedButton) and c.text == "توليد صورة").on_click(None)
+assert any(c.data == "ai-image-go" for c in everything())
+assert any(c.data == "ai-image-provider" for c in everything())
+assert any(c.data == "ai-image-size" for c in everything())
+next(c for c in everything() if c.data == "ai-image-prompt").on_change(
+    MagicMock(control=MagicMock(value="قطة في الفضاء")))
+
+
+def _generate(creds, prompt, size, seed=None):
+    return _pv.Media(b"\x89PNGfake", "image/png", url="https://image.pollinations.ai/prompt/x",
+                     width=size[0], height=size[1])
+
+
+_pol.generate = _generate
+next(c for c in everything() if c.data == "ai-image-go").on_click(None)
+assert any(str(getattr(c, "src_base64", "")).startswith("iVBOR")
+           for c in everything() if isinstance(c, ft.Image))
+assert any(isinstance(c, ft.Text) and "1080×1920" in (c.value or "") for c in everything())
+next(c for c in everything() if c.data == "ai-image-save").on_click(None)
+assert any(p.get("image") and os.path.exists(p["image"]) for p in desk_store["posts"])
+next(c for c in everything() if c.data == "ai-image-link").on_click(None)
+desk.set_clipboard.assert_called()
+next(c for c in everything() if c.data == "ai-image-open").on_click(None)
+desk.launch_url.assert_called()
+# إعداد المفتاح: يُحفظ في مخزن الجهاز لا في الكود
+next(c for c in everything() if c.data == "ai-image-key").on_click(None)
+_key_dialog = desk.open.call_args[0][0]
+_dfind(_key_dialog, "media-field-key").value = "sk_test"
+_dfind(_key_dialog, "media-save").on_click(None)
+assert desk_store["media_key_pollinations"] == {"key": "sk_test"}
+del _pol.generate
 
 
 nav.selected_index = 7  # تبويب الإضافات
