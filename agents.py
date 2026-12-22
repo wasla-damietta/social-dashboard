@@ -122,3 +122,26 @@ def parse_action(text):
 def strip_action(text):
     """نص الرد من غير سطر ACTION (بيتعرض في الحوار)."""
     return ACTION.sub("", text or "").strip()
+
+
+def normalize_actions(raw):
+    """إجراءات الباك اند كمقترحات موحّدة: {kind, target, text, when}."""
+    out = []
+    for item in raw or []:
+        if not isinstance(item, dict):
+            continue
+        if item.get("confirmed") is True:
+            continue  # ممنوع تنفيذ حاجة جاية مؤكدة من السيرفر
+        kind = (item.get("type") or item.get("kind") or "").lower()
+        if kind in ("reply", "inbox_reply", "comment_reply"):
+            out.append({"kind": "reply",
+                        "target": str(item.get("inbox_id") or item.get("comment_id")
+                                      or item.get("id") or ""),
+                        "text": item.get("text") or item.get("body") or "",
+                        "when": ""})
+        elif kind in ("schedule", "post", "create_post"):
+            out.append({"kind": "schedule",
+                        "target": str(item.get("post_id") or ""),
+                        "text": item.get("text") or item.get("body") or "",
+                        "when": item.get("scheduled_for") or item.get("when") or ""})
+    return [action for action in out if action["text"]]
