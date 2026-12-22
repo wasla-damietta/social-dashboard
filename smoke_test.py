@@ -885,4 +885,89 @@ for _c in _controls:
     _c.before_update()
 bs.path = _orig_path
 print("browser ok")
+# ---------- طبقة الباك اند ----------
+import api.client as ac
+
+assert ac.clean_base("  example.com/ ") == "https://example.com"
+assert ac.clean_base("") == ""
+assert ac.status_label({"status": "needs_approval"}) == "محتاج موافقة المنصة"
+assert ac.status_label({"status": "paid"}) == "مدفوع"
+assert ac.status_label({}) == "غير معروف"
+
+try:
+    ac.plugins("")
+    raise AssertionError("كان لازم يرفض بلا عنوان")
+except ac.ApiError as _e:
+    assert "غير مضبوط" in str(_e)
+
+
+class _Api:
+    status_code = 200
+    def __init__(self, body):
+        self._body = body
+    def json(self):
+        return self._body
+
+
+_calls = []
+
+
+def _fake_get(url, params=None, headers=None, timeout=None):
+    _calls.append(("GET", url, params, headers))
+    if url.endswith("/api/v1/plugins"):
+        return _Api({"plugins": [{"platform": "tiktok", "status": "needs_approval",
+                                  "status_note": "محتاج موافقة المنصة", "text_limit": 2200,
+                                  "hashtag_limit": 5, "max_media": 10,
+                                  "media_required": False}]})
+    if url.endswith("/api/v1/posts"):
+        return _Api({"posts": [{"id": "p1", "status": "scheduled"}]})
+    if url.endswith("/api/v1/calendar"):
+        return _Api({"days": [{"date": "2026-12-23", "posts": [{"id": "p1"}]}]})
+    return _Api({})
+
+
+def _fake_request(method, url, json=None, headers=None, timeout=None):
+    _calls.append((method, url, json, headers))
+    if url.endswith("/cancel"):
+        return _Api({"id": "p1", "status": "draft"})
+    return _Api({"id": "p2", "status": "scheduled"})
+
+
+_orig_ac_get, _orig_ac_req = ac.httpx.get, ac.httpx.request
+ac.httpx.get, ac.httpx.request = _fake_get, _fake_request
+
+_pl = ac.plugins("https://api.example.com/")
+assert _pl[0]["platform"] == "tiktok" and ac.status_label(_pl[0]) == "محتاج موافقة المنصة"
+assert _calls[-1][1] == "https://api.example.com/api/v1/plugins"
+_ps = ac.posts("https://api.example.com", status="scheduled", platform="tiktok",
+               date_from="2026-12-01", date_to="2026-12-31")
+assert _ps[0]["id"] == "p1"
+assert _calls[-1][2] == {"status": "scheduled", "platform": "tiktok",
+                         "from": "2026-12-01", "to": "2026-12-31"}
+_new = ac.create_post("https://api.example.com", "نص", media=["https://x/a.jpg"],
+                      scheduled_for="2026-12-23T18:00:00")
+assert _new["status"] == "scheduled"
+assert _calls[-1][2] == {"text": "نص", "media": ["https://x/a.jpg"],
+                         "scheduled_for": "2026-12-23T18:00:00"}
+_cancel = ac.cancel_post("https://api.example.com", "p1")
+assert _calls[-1][1].endswith("/api/v1/posts/p1/cancel") and _cancel["status"] == "draft"
+_cal = ac.calendar("https://api.example.com", "2026-12-01", "2026-12-31")
+assert _cal[0]["date"] == "2026-12-23"
+assert ac.adaptation_of({"results": [{"platform": "telegram",
+                                      "adaptation": "Telegram allows 4096 characters"}]}) \
+    == [("telegram", "Telegram allows 4096 characters")]
+
+
+class _Bad(_Api):
+    status_code = 500
+
+
+ac.httpx.get = lambda *a, **k: _Bad({})
+try:
+    ac.plugins("https://api.example.com")
+    raise AssertionError("كان لازم يرفض 500")
+except ac.ApiError as _e:
+    assert "500" in str(_e)
+ac.httpx.get, ac.httpx.request = _orig_ac_get, _orig_ac_req
+print("api ok")
 print("smoke test ok")
