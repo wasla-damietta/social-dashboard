@@ -108,6 +108,20 @@ FIELDS.update({
     "bluesky": [("user", "المعرّف مثل name.bsky.social")],
     "mastodon": [("user", "الحساب مثل name@mastodon.social")],
 })
+FIELDS.update({
+    "twitch": [("client_id", "Client ID من Twitch Developer"),
+               ("client_secret", "Client Secret (سري)"),
+               ("user", "اسم القناة (اتركه فاضي لو المفتاح لحسابك)")],
+    "steam": [("key", "مفتاح Steam Web API"),
+              ("steamid", "SteamID64 أو اسم البروفايل")],
+    "discord": [("bot", "توكن بوت ديسكورد (سري)"), ("guild", "معرّف السيرفر")],
+})
+HELP.update({
+    "twitch": "https://dev.twitch.tv/console/apps",
+    "steam": "https://steamcommunity.com/dev/apikey",
+    "discord": "https://discord.com/developers/applications",
+})
+SECRET_FIELDS = {"key", "token", "client_secret", "bot", "secret"}
 RELIABLE = set(FIELDS)  # منصات لها قراءة مخصصة، والباقي قراءة عامة تجريبية
 AUTO = set(FIELDS)
 
@@ -385,6 +399,96 @@ def fetch_instagram_public(c):
     return fetch_og(f"https://www.instagram.com/{last_part(c['user']).lstrip('@')}/", "Followers")
 
 
+def get_json_h(url, params, headers):
+    """GET مع هيدرز (توكن/Client-Id) ورسائل خطأ عربية."""
+    try:
+        response = httpx.get(url, params=params, headers=headers, timeout=20)
+    except httpx.HTTPError:
+        raise ValueError("تعذر الاتصال بالإنترنت")
+    if response.status_code in (401, 403):
+        raise ValueError("المفتاح أو الرمز غير صحيح أو غير مسموح له")
+    if response.status_code == 429:
+        raise ValueError("تجاوزت حد المنصة، حاول لاحقاً")
+    if response.status_code != 200:
+        raise ValueError(f"رفضت المنصة الطلب ({response.status_code})")
+    return response.json()
+
+
+def post_form(url, data):
+    try:
+        response = httpx.post(url, data=data, timeout=20)
+    except httpx.HTTPError:
+        raise ValueError("تعذر الاتصال بالإنترنت")
+    if response.status_code in (400, 401, 403):
+        raise ValueError("بيانات الاعتماد غير صحيحة")
+    if response.status_code != 200:
+        raise ValueError(f"رفضت المنصة الطلب ({response.status_code})")
+    return response.json()
+
+
+def fetch_twitch(c):
+    """تويتش (Helix): متابعين + مشاهدين البث الحالي.
+    «المشاهدات» هنا معناها مشاهدو البث اللحظي، مش إجمالي مشاهدات تاريخية."""
+    token = post_form("https://id.twitch.tv/oauth2/token",
+                      {"client_id": c["client_id"], "client_secret": c["client_secret"],
+                       "grant_type": "client_credentials"}).get("access_token")
+    if not token:
+        raise ValueError("تويتش لم يرجع رمز وصول")
+    head = {"Client-Id": c["client_id"], "Authorization": f"Bearer {token}"}
+    login = last_part(c.get("user") or "").lstrip("@")
+    if login:
+        found = get_json_h("https://api.twitch.tv/helix/users", {"login": login}, head)
+    else:
+        found = get_json_h("https://api.twitch.tv/helix/users", None, head)
+    users = (found or {}).get("data") or []
+    if not users:
+        raise ValueError("مفيش قناة تويتش بالاسم ده")
+    uid = users[0]["id"]
+    total = get_json_h("https://api.twitch.tv/helix/channels/followers",
+                       {"broadcaster_id": uid}, head).get("total")
+    streams = (get_json_h("https://api.twitch.tv/helix/streams",
+                          {"user_id": uid}, head) or {}).get("data") or []
+    return {"followers": total,
+            "views": streams[0].get("viewer_count") if streams else 0,
+            "live": 1 if streams else 0}
+
+
+def fetch_steam(c):
+    """ستيم: عدد الألعاب + ساعات اللعب (تُعرض في خانة المشاهدات) + حالة الحساب."""
+    key = c["key"]
+    steamid = last_part(c.get("steamid") or "")
+    if not steamid.isdigit():
+        found = get_json_h("https://api.steampowered.com/ISteamUser/ResolveVanityURL/v1/",
+                           {"key": key, "vanityurl": steamid}, {})
+        steamid = str(((found or {}).get("response") or {}).get("steamid") or "")
+        if not steamid:
+            raise ValueError("مش لاقي حساب Steam بالاسم ده")
+    players = ((get_json_h("https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/",
+                           {"key": key, "steamids": steamid}, {}) or {})
+               .get("response") or {}).get("players") or []
+    if not players:
+        raise ValueError("مفيش حساب Steam بالمعرّف ده")
+    owned = ((get_json_h("https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/",
+                         {"key": key, "steamid": steamid, "include_appinfo": 0}, {}) or {})
+             .get("response") or {})
+    games = owned.get("game_count") or len(owned.get("games") or [])
+    minutes = sum(int(game.get("playtime_forever") or 0)
+                  for game in (owned.get("games") or []))
+    return {"posts": games, "views": minutes // 60}
+
+
+def fetch_discord(c):
+    """ديسكورد: أعضاء السيرفر + الموجودين دلوقتي (بوت لازم يكون في السيرفر)."""
+    head = {"Authorization": f"Bot {c['bot']}"}
+    guild = get_json_h(f"https://discord.com/api/v10/guilds/{last_part(c['guild'])}",
+                       {"with_counts": "true"}, head) or {}
+    members = guild.get("approximate_member_count")
+    if members is None:
+        raise ValueError("ديسكورد مش راجع عدد الأعضاء — تأكد إن البوت جوه السيرفر")
+    return {"followers": members,
+            "views": guild.get("approximate_presence_count") or 0}
+
+
 FETCHERS = {"reddit": fetch_reddit, "dailymotion": fetch_dailymotion, "gitlab": fetch_gitlab,
             "chess.com": fetch_chess, "lichess": fetch_lichess, "codeforces": fetch_codeforces,
             "threads": fetch_threads, "tiktok": fetch_tiktok, "pinterest": fetch_pinterest,
@@ -396,6 +500,7 @@ GENERIC_FIELDS = [("url", "رابط الحساب العام"),
 for platform in ALL:
     FIELDS.setdefault(platform, GENERIC_FIELDS)
     FETCHERS.setdefault(platform, fetch_generic)
+FETCHERS.update({"twitch": fetch_twitch, "steam": fetch_steam, "discord": fetch_discord})
 AUTO = set(FIELDS)
 
 
@@ -1147,15 +1252,17 @@ def main(page: ft.Page):
         saved = accounts.get(key, {})
         inputs = {
             name: ft.TextField(label=label, value=saved.get(name, ""),
-                               password=name in ("key", "token"),
-                               can_reveal_password=name in ("key", "token"))
+                               password=name in SECRET_FIELDS,
+                               can_reveal_password=name in SECRET_FIELDS)
             for name, label in FIELDS[base(key)]
         }
         inputs["label"] = ft.TextField(label="تسمية الحساب (اختيارية)", value=saved.get("label", ""))
 
         def save(e):
             creds = {name: (field.value or "").strip() for name, field in inputs.items()}
-            if not all(v for n, v in creds.items() if n not in ("label", "manual") and (base(key), n) != ("youtube", "key")):
+            optional = {("youtube", "key"), ("twitch", "user")}
+            if not all(v for n, v in creds.items()
+                       if n not in ("label", "manual") and (base(key), n) not in optional):
                 notify("أكمل كل الحقول")
                 return
             accounts[key] = creds
@@ -4316,10 +4423,21 @@ def main(page: ft.Page):
                        ft.Text(f"{count:,}" if count is not None else "—", size=26,
                                weight=ft.FontWeight.BOLD)], spacing=0, expand=True),
             ft.Text(f"{len(mine)} حساب", color=MUTED)])))
+        live_rows = []
+        for key in mine:
+            if base(key) != "twitch":
+                continue
+            data = stats.get(key) or {}
+            live = bool(data.get("live"))
+            live_rows.append(ft.Row([
+                dot_badge(key, 26),
+                ft.Text(account_name(key, accounts.get(key)), size=12, expand=True),
+                ft.Text((f"مباشر · {data.get('views', 0):,} مشاهد" if live else "أوفلاين"),
+                        size=11, color=GREEN if live else MUTED, data=f"live-{key}")]))
         items.append(box(ft.Column([
             title("البث المباشر", ft.Icons.SENSORS),
-            ft.Text("حالة «مباشر الآن» وعدد المشاهدين لم تُفعَّل بعد، وتحتاج ربط تويتش بمعرّف "
-                    "تطبيق مطوّر. تظهر هنا حين نضيفها.", size=12, color=MUTED)])))
+            *(live_rows or [ft.Text("مفيش قناة تويتش مربوطة — اربطها بـClient ID وSecret "
+                                    "عشان تظهر حالة البث والمشاهدين هنا.", size=12, color=MUTED)])])))
         items += columns([detail_card(k) for k in mine])
         return items
 
