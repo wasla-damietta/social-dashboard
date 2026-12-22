@@ -2530,6 +2530,361 @@ def main(page: ft.Page):
         ]))]
         return rows
 
+    # ---------- صندوق الوارد ----------
+    def inbox_filter():
+        api = api_state()
+        if "inbox_filter" not in api:
+            api["inbox_filter"] = {"unread": False, "kind": "", "account_id": ""}
+            api["inbox"] = []
+            api["reply_text"] = ""
+            api["reply_for"] = ""
+        return api["inbox_filter"]
+
+    def open_inbox():
+        state["view"] = "inbox"
+        render()
+        inbox_load()
+
+    def inbox_load():
+        api = api_state()
+        if not api_on() or api["busy"]:
+            return
+        f = inbox_filter()
+        api["busy"], api["error"] = True, ""
+        render()
+
+        def work():
+            try:
+                api["inbox"] = api_client.inbox(api_base(), f["unread"], f["kind"],
+                                                f["account_id"], api["token"])
+            except (api_client.ApiError, ValueError) as error:
+                api["error"] = str(error)
+            finally:
+                api["busy"] = False
+                render()
+
+        page.run_thread(work)
+
+    def inbox_act(work_fn, message=""):
+        api = api_state()
+        if not api_on() or api["busy"]:
+            return
+        api["busy"], api["error"], api["status"] = True, "", ""
+        render()
+
+        def work():
+            try:
+                result = work_fn()
+                api["status"] = message or "تم"
+                if isinstance(result, dict) and result.get("text"):
+                    api["reply_text"] = result["text"]
+                    api["reply_for"] = str(result.get("id", ""))
+                api["inbox"] = api_client.inbox(api_base(), inbox_filter()["unread"],
+                                                inbox_filter()["kind"],
+                                                inbox_filter()["account_id"], api["token"])
+            except (api_client.ApiError, ValueError) as error:
+                api["error"] = str(error)
+            finally:
+                api["busy"] = False
+                render()
+
+        page.run_thread(work)
+
+    def inbox_sync_now():
+        api = api_state()
+        inbox_act(lambda: api_client.inbox_sync(api_base(), api["token"]),
+                  "تم سحب التعليقات الجديدة")
+
+    def inbox_view():
+        api = api_state()
+        f = inbox_filter()
+        head = ft.Row([ft.IconButton(ft.Icons.ARROW_BACK,
+                                     on_click=lambda e: (state.update(view=None), render())),
+                       title("صندوق الوارد", ft.Icons.FORUM), ft.Container(expand=True),
+                       ft.TextButton("سحب الجديد", data="inbox-sync", on_click=lambda e: inbox_sync_now())])
+        if not api_on():
+            return [head, *api_gate("سجّل دخول عشان تشوف صندوق الوارد.")]
+
+        def set_filter(name, value):
+            f[name] = value
+            inbox_load()
+
+        controls = box(ft.Column([
+            ft.Row([
+                ft.Checkbox(label="غير المقروء فقط", data="inbox-unread", value=f["unread"],
+                            on_change=lambda e: set_filter("unread", bool(e.control.value))),
+                ft.Dropdown(data="inbox-kind", width=170, text_size=12, label="النوع",
+                            value=f["kind"] or None,
+                            options=[ft.dropdown.Option("all", "الكل"),
+                                     ft.dropdown.Option("comment", "تعليق"),
+                                     ft.dropdown.Option("mention", "إشارة"),
+                                     ft.dropdown.Option("message", "رسالة")],
+                            on_change=lambda e: set_filter(
+                                "kind", "" if e.control.value in (None, "all") else e.control.value)),
+                ft.TextField(label="الحساب", data="inbox-account", width=170, text_size=12,
+                             value=f["account_id"],
+                             on_change=lambda e: f.__setitem__("account_id",
+                                                               e.control.value or "")),
+                ft.ElevatedButton("تحديث", data="inbox-load", bgcolor=BLUE, color="#FFFFFF",
+                                  on_click=lambda e: inbox_load()),
+            ], wrap=True)]))
+
+        items = []
+        for item in api["inbox"][:30]:
+            ident = str(item.get("id", ""))
+            unsupported = "capability_not_supported" in str(item.get("error", ""))
+            items.append(box(ft.Column([
+                ft.Text(f"{item.get('author') or 'مستخدم'} · {item.get('platform', '')}",
+                        size=12, weight=ft.FontWeight.BOLD),
+                ft.Text(item.get("text") or item.get("body") or "", size=12, selectable=True),
+                ft.Text(" · ".join(x for x in (item.get("kind", ""),
+                                               "غير مقروء" if item.get("unread") else "مقروء",
+                                               item.get("account_id", "")) if x),
+                        size=10, color=MUTED),
+                *([ft.Text("المنصة دي مش بتدعم الخاصية دي", size=11, color="#FFC531")]
+                  if unsupported else []),
+                ft.Row([
+                    ft.TextButton("اقترح رد", data=f"inbox-suggest-{ident}",
+                                  on_click=lambda e, i=ident: inbox_act(
+                                      lambda: api_client.inbox_suggest(api_base(), i, api["token"]),
+                                      "جهّزت اقتراح رد (مش مبعوت)")),
+                    *([ft.TextField(label="الرد", data=f"inbox-text-{ident}", text_size=12,
+                                    value=api["reply_text"] if api["reply_for"] == ident else "",
+                                    on_change=lambda e: api.__setitem__(
+                                        "reply_text", e.control.value or ""), expand=True,
+                                    multiline=True, min_lines=1, max_lines=4)]),
+                    ft.ElevatedButton("إرسال", data=f"inbox-send-{ident}", bgcolor=GREEN,
+                                      color="#04251A",
+                                      on_click=lambda e, i=ident: inbox_act(
+                                          lambda: api_client.inbox_reply(
+                                              api_base(), i, api["reply_text"], api["token"]),
+                                          "اتبعت الرد")),
+                    ft.TextButton("تم القراءة", data=f"inbox-read-{ident}",
+                                  on_click=lambda e, i=ident: inbox_act(
+                                      lambda: api_client.inbox_read(api_base(), i, api["token"]),
+                                      "اتعلّم كمقروء")),
+                    ft.TextButton("صنّف تاني", data=f"inbox-classify-{ident}",
+                                  on_click=lambda e, i=ident: inbox_act(
+                                      lambda: api_client.inbox_classify(api_base(), i,
+                                                                        api["token"]),
+                                      "اتصنّف من جديد")),
+                ], wrap=True),
+            ])))
+        return [head, controls,
+                *([ft.ProgressBar(color=CYAN)] if api["busy"] else []),
+                *([ft.Text(api["error"], size=12, color="#FF6B7A")] if api["error"] else []),
+                *([ft.Text(api["status"], size=12, color=CYAN)] if api["status"] else []),
+                *(items or [box(ft.Text("مفيش تعليقات هنا.", size=12, color=MUTED))])]
+
+    # ---------- الإحصائيات ----------
+    def open_stats():
+        state["view"] = "stats"
+        render()
+        stats_load()
+
+    def stats_load():
+        api = api_state()
+        if not api_on() or api["busy"]:
+            return
+        api["busy"], api["error"] = True, ""
+        render()
+
+        def work():
+            try:
+                api["stats_health"] = api_client.stats_health(api_base(), api["token"])
+                api["stats"] = {
+                    "summary": api_client.stats_summary(api_base(), 30, api["token"]),
+                    "platforms": api_client.stats_platforms(api_base(), api["token"]),
+                    "posts": api_client.stats_posts(api_base(), api["token"]),
+                    "times": api_client.stats_best_times(api_base(), api["token"]),
+                    "report": api_client.stats_report(api_base(), "weekly", api["token"]),
+                }
+            except (api_client.ApiError, ValueError) as error:
+                api["error"] = str(error)
+            finally:
+                api["busy"] = False
+                render()
+
+        page.run_thread(work)
+
+    def stats_view():
+        api = api_state()
+        head = ft.Row([ft.IconButton(ft.Icons.ARROW_BACK,
+                                     on_click=lambda e: (state.update(view=None), render())),
+                       title("الإحصائيات", ft.Icons.INSIGHTS), ft.Container(expand=True),
+                       ft.TextButton("تحديث", data="stats-load", on_click=lambda e: stats_load()),
+                       ft.TextButton("سحب الأرقام", data="stats-sync",
+                                     on_click=lambda e: stats_sync_now())])
+        if not api_on():
+            return [head, *api_gate("سجّل دخول عشان تشوف الإحصائيات.")]
+        health = api.get("stats_health") or {}
+        if health.get("has_data") is False:
+            return [head, box(ft.Column([ft.Text("لسه مفيش بيانات", size=15,
+                                                 weight=ft.FontWeight.BOLD),
+                                         ft.Text("اضغط «سحب الأرقام» عشان الباك اند يجيب أرقام "
+                                                 "حساباتك الأول.", size=12, color=MUTED)])),
+                    *([ft.ProgressBar(color=CYAN)] if api["busy"] else []),
+                    *([ft.Text(api["error"], size=12, color="#FF6B7A")] if api["error"] else [])]
+        data = api.get("stats") or {}
+        summary = data.get("summary") or {}
+        platforms = data.get("platforms") or []
+        best = data.get("times") or []
+        report = data.get("report") or {}
+
+        def metric(label, value):
+            return ft.Container(ft.Column([ft.Text(str(value), size=20,
+                                                   weight=ft.FontWeight.BOLD),
+                                           ft.Text(label, size=11, color=MUTED)],
+                                          spacing=0, horizontal_alignment=ft.CrossAxisAlignment.CENTER),
+                                expand=1, padding=10)
+
+        cards = ft.Row([
+            metric("متابعون", summary.get("followers", "—")),
+            metric("مشاهدات", summary.get("views", "—")),
+            metric("تفاعل", summary.get("engagement", "—")),
+            metric("منشورات", summary.get("posts", "—"))], wrap=True)
+        rows = [box(ft.Column([title("الملخص — 30 يوم", ft.Icons.INSIGHTS), cards]))]
+        if platforms:
+            rows.append(box(ft.Column([
+                title("مقارنة المنصات", ft.Icons.BAR_CHART),
+                *[ft.Text(f"{p.get('platform', '')}: {p.get('followers', '—')} متابع · "
+                          f"{p.get('engagement', '—')} تفاعل", size=12)
+                  for p in platforms[:10]]])))
+        posts = data.get("posts") or []
+        if posts:
+            rows.append(box(ft.Column([
+                title("أداء المنشورات", ft.Icons.TRENDING_UP),
+                *[ft.Text(f"{p.get('title') or p.get('preview') or 'منشور'} — "
+                          f"{p.get('likes', 0)} إعجاب · {p.get('comments', 0)} تعليق", size=12)
+                  for p in posts[:10]]])))
+        if best:
+            rows.append(box(ft.Column([
+                title("أفضل أوقات النشر", ft.Icons.SCHEDULE),
+                *[ft.Text(f"{b.get('day', '')} {b.get('hour', '')}: {b.get('score', '')}", size=12)
+                  for b in best[:8]]])))
+        if report:
+            text = report.get("text") or report.get("summary") or ""
+            if text:
+                rows.append(box(ft.Column([title("التقرير الأسبوعي", ft.Icons.DESCRIPTION),
+                                           ft.Text(str(text), size=12, selectable=True)])))
+        return [head, *([ft.ProgressBar(color=CYAN)] if api["busy"] else []),
+                *([ft.Text(api["error"], size=12, color="#FF6B7A")] if api["error"] else []),
+                *rows]
+
+    def stats_sync_now():
+        api = api_state()
+        if not api_on() or api["busy"]:
+            return
+        api["busy"], api["error"] = True, ""
+        render()
+
+        def work():
+            try:
+                api_client.stats_sync(api_base(), api["token"])
+                api["status"] = "الباك اند بيسحب الأرقام دلوقتي"
+            except (api_client.ApiError, ValueError) as error:
+                api["error"] = str(error)
+            finally:
+                api["busy"] = False
+                render()
+
+        page.run_thread(work)
+
+    # ---------- مكتبة الميديا ----------
+    def open_media():
+        state["view"] = "media"
+        render()
+        media_load()
+
+    def media_load():
+        api = api_state()
+        if not api_on() or api["busy"]:
+            return
+        api["busy"], api["error"] = True, ""
+        render()
+
+        def work():
+            try:
+                api["media"] = api_client.media_list(api_base(), api["token"])
+            except (api_client.ApiError, ValueError) as error:
+                api["error"] = str(error)
+            finally:
+                api["busy"] = False
+                render()
+
+        page.run_thread(work)
+
+    def media_pick(e):
+        api = api_state()
+        path = (e.files and e.files[0].path) or ""
+        if not path:
+            return
+        api["busy"], api["error"] = True, ""
+        render()
+
+        def work():
+            try:
+                item = api_client.media_upload(api_base(), path, api["token"])
+                api["status"] = f"ارتفع: {item.get('url', '')}"
+                api["media"] = api_client.media_list(api_base(), api["token"])
+            except (api_client.ApiError, ValueError) as error:
+                api["error"] = str(error)
+            finally:
+                api["busy"] = False
+                render()
+
+        page.run_thread(work)
+
+    def media_delete(item_id):
+        api = api_state()
+        api["busy"], api["error"] = True, ""
+        render()
+
+        def work():
+            try:
+                api_client.media_delete(api_base(), item_id, api["token"])
+                api["media"] = api_client.media_list(api_base(), api["token"])
+                api["status"] = "اتمسح"
+            except (api_client.ApiError, ValueError) as error:
+                api["error"] = str(error)
+            finally:
+                api["busy"] = False
+                render()
+
+        page.run_thread(work)
+
+    def media_view():
+        api = api_state()
+        api.setdefault("media", [])
+        picker = ft.FilePicker(on_result=media_pick)
+        page.overlay.append(picker)
+        head = ft.Row([ft.IconButton(ft.Icons.ARROW_BACK,
+                                     on_click=lambda e: (state.update(view=None), render())),
+                       title("مكتبة الميديا", ft.Icons.PERM_MEDIA), ft.Container(expand=True),
+                       ft.TextButton("تحديث", data="media-load", on_click=lambda e: media_load())])
+        if not api_on():
+            return [head, *api_gate("سجّل دخول عشان تشوف مكتبة الميديا.")]
+        rows = []
+        for item in api["media"][:40]:
+            rows.append(box(ft.Row([
+                ft.Column([ft.Text(item.get("filename") or item.get("id", ""), size=12),
+                           ft.Text(f"{item.get('kind', '')} · {item.get('size', '')} بايت",
+                                   size=10, color=MUTED)], spacing=0, expand=True),
+                ft.TextButton("افتح", data=f"media-open-{item.get('id')}",
+                              on_click=lambda e, u=item.get("url"): page.launch_url(u or api_base())),
+                ft.IconButton(ft.Icons.DELETE_OUTLINE, data=f"media-del-{item.get('id')}",
+                              on_click=lambda e, i=item.get("id"): media_delete(i))])))
+        return [head,
+                ft.Row([ft.ElevatedButton("ارفع ملف", icon=ft.Icons.UPLOAD_FILE, data="media-pick",
+                                          bgcolor=BLUE, color="#FFFFFF",
+                                          on_click=lambda e: picker.pick_files(allow_multiple=False)),
+                        ft.Text("صور PNG/JPEG/WebP/GIF حتى 10MB، فيديو MP4/MOV حتى 200MB.",
+                                size=11, color=MUTED)]),
+                *([ft.ProgressBar(color=CYAN)] if api["busy"] else []),
+                *([ft.Text(api["error"], size=12, color="#FF6B7A")] if api["error"] else []),
+                *([ft.Text(api["status"], size=12, color=CYAN)] if api["status"] else []),
+                *(rows or [box(ft.Text("مفيش ملفات لسه.", size=12, color=MUTED))])]
+
     # ---------- المتصفح الداخلي والمساعد ----------
     def browser_data():
         if state.get("browser") is None:
@@ -3055,6 +3410,13 @@ def main(page: ft.Page):
                               on_click=lambda e: open_ai()),
             ft.ElevatedButton("قائمة أدوات الذكاء الاصطناعي", icon=ft.Icons.APPS, data="ai-tools",
                               on_click=lambda e: open_ai("tools")),
+            *([ft.Row([ft.ElevatedButton("صندوق الوارد", icon=ft.Icons.FORUM, data="open-inbox",
+                                        on_click=lambda e: open_inbox()),
+                       ft.ElevatedButton("الإحصائيات", icon=ft.Icons.INSIGHTS, data="open-stats",
+                                        on_click=lambda e: open_stats()),
+                       ft.ElevatedButton("مكتبة الميديا", icon=ft.Icons.PERM_MEDIA,
+                                        data="open-media", on_click=lambda e: open_media())],
+                      wrap=True)] if api_base() else []),
             ft.Row([
                 ft.ElevatedButton(
                     name, color="#FFFFFF", bgcolor=PURPLE if state["post_filter"] == name else CARD,
@@ -3691,6 +4053,12 @@ def main(page: ft.Page):
                 body.controls = browser_view()
             elif state["view"] == "calendar":
                 body.controls = calendar_view()
+            elif state["view"] == "inbox":
+                body.controls = inbox_view()
+            elif state["view"] == "stats":
+                body.controls = stats_view()
+            elif state["view"] == "media":
+                body.controls = media_view()
             elif state["view"] == "assistant":
                 body.controls = assistant_view()
             elif state["view"] == "income":
