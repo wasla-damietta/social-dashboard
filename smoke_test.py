@@ -570,10 +570,10 @@ assert _pl.PLUGINS["facebook"].media == "image" and _pl.PLUGINS["tiktok"].media 
 # ---------- مزوّدو الوسائط: Pollinations ----------
 import providers as _pv
 assert set(_pv.IMAGE_PROVIDERS) == {"pollinations", "openai"} and not _pv.VIDEO_PROVIDERS
-assert set(_pv.TEXT_PROVIDERS) == {"openai", "gemini", "anthropic", "pollinations"}
+assert set(_pv.TEXT_PROVIDERS) == {"openai", "gemini", "anthropic"}
 assert _pv.PROVIDERS["openai"].models_of(_pv.IMAGE) and _pv.PROVIDERS["anthropic"].models_of(_pv.TEXT)
 _pol = _pv.PROVIDERS["pollinations"]
-assert _pol.ready([]) and _pol.kinds() == ["image", "text"]
+assert _pol.ready([]) and _pol.kinds() == ["image"]
 assert [(s[1], s[2]) for s in _pol.sizes] == [(1080, 1920), (1080, 1080), (1920, 1080)]
 
 
@@ -646,7 +646,7 @@ _plan = _router.Router(_pv.PROVIDERS, {
     "pollinations": [{"label": "p1", "key": "k1"}, {"label": "p2", "key": "k2"}],
     "openai": [{"label": "o", "key": "k3"}]})
 assert [e["label"] for _, _, e in _plan.plan(_pv.IMAGE)] == ["p1", "p2", "o"]
-assert [p.key for p, _, _ in _plan.plan(_pv.TEXT)][:3] == ["pollinations", "pollinations", "openai"]
+assert [p.key for p, _, _ in _plan.plan(_pv.TEXT)] == ["openai", "anthropic"]
 _fixed = _router.Router(_pv.PROVIDERS, {
     "pollinations": [{"label": "p1", "key": "k1"}], "openai": [{"label": "o", "key": "k3"}]},
     pinned={"image": "openai"})
@@ -674,9 +674,6 @@ _result = _router.Router(_pv.PROVIDERS, {"pollinations": [
 assert _calls == ["bad", "good"] and _result.key_label == "سليم"
 assert _result.note.startswith("Pollinations") and _result.tried[0][2] == "المفتاح غير صحيح"
 
-# النسخة المجانية من نص Pollinations محدودة؛ الوكيل لازم ينزل لمزوّد النص التالي
-_pv.PROVIDERS["pollinations"].chat = lambda creds, system, turns, model=None: (_ for _ in ()).throw(
-    _pv.ProviderError("نفد الرصيد", "quota"))
 
 # ---------- استوديو الذكاء: وضع توليد الصور عبر الوكيل ----------
 app.httpx.request = lambda method, url, params=None, headers=None, **k: _get(url, params, headers)
