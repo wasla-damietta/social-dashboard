@@ -27,6 +27,7 @@ class Media:
         self.url = url
         self.width = width
         self.height = height
+        self.capped = ""   # تنبيه لو المزوّد صغّر المقاس (نسخة مجانية مثلاً)
 
     @property
     def extension(self):
