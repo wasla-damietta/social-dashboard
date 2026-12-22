@@ -2,9 +2,10 @@
 import random
 from urllib.parse import quote
 
-from .base import IMAGE, Media, Model, Provider, ProviderError, check, http, measure
+from .base import IMAGE, TEXT, Media, Model, Provider, ProviderError, check, http, measure
 
 KEYED = "https://gen.pollinations.ai/image/{}"
+TEXT_API = "https://text.pollinations.ai/{}"
 FREE = "https://image.pollinations.ai/prompt/{}"
 FREE_AREA = 768 * 768
 
@@ -27,6 +28,8 @@ class Pollinations(Provider):
     site = "enter.pollinations.ai"
     models = [Model("tongyi-mai/z-image-turbo", "Z-Image Turbo", IMAGE, 0.0,
                     "مجاني بدون مفتاح بحد 768 بكسل ومع شعار"),
+              Model("openai", "Pollinations Text", TEXT, 0.0,
+                    "نصوص وترجمة مجاناً بلا مفتاح (طلب كل 45 ثانية)"),
               Model("black-forest-labs/flux.1-schnell", "FLUX schnell", IMAGE, 0.0,
                     "سريع، ينزل بالمقاس تلقائياً")]
     sizes = [("ستوري 1080×1920", 1080, 1920), ("مربع 1080×1080", 1080, 1080),
@@ -36,6 +39,20 @@ class Pollinations(Provider):
 
     def ready(self, keys):
         return True  # المفتاح اختياري
+
+    def chat(self, creds, system, turns, model=None):
+        prompt = turns[-1][1] if turns else ""
+        if not prompt.strip():
+            raise ProviderError("النص فارغ")
+        key = ((creds or {}).get("key") or "").strip()
+        response = check(http(
+            "GET", TEXT_API.format(quote(prompt, safe="")),
+            params={"system": system, "model": model or self.default_model(TEXT)},
+            headers={"authorization": f"Bearer {key}"} if key else {}), "Pollinations")
+        text = (response.text or "").strip()
+        if not text:
+            raise ProviderError("رد فارغ من Pollinations")
+        return text
 
     def generate(self, creds, prompt, size, seed=None, model=None):
         prompt = (prompt or "").strip()
@@ -61,5 +78,8 @@ class Pollinations(Provider):
         if not kind.startswith("image/") or not response.content:
             raise ProviderError("رد غير متوقع من Pollinations، حاول مرة أخرى")
         made_w, made_h = dimensions(response.content, response, width, height)
-        return Media(response.content, kind, url=str(response.request.url),
-                     width=made_w, height=made_h)
+        media = Media(response.content, kind, url=str(response.request.url),
+                      width=made_w, height=made_h)
+        if not api_key:
+            media.capped = f"بدون مفتاح: النسخة المجانية بحد 768 بكسل، فالمقاس الحقيقي {made_w}×{made_h}"
+        return media
