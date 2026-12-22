@@ -1119,6 +1119,34 @@ def growth(history, today):
     return (sum(last[k] for k in common) - base) / base * 100 if base else None
 
 
+def metric_texts(key, info):
+    """أسماء الأرقام على مقاس المنصة: ستيم ألعاب وساعات، تويتش مشاهدين، ديسكورد أعضاء."""
+    platform = base(key)
+    pairs = []
+    if info.get("followers") is not None:
+        pairs.append((f"{info['followers']:,}",
+                      "عضو" if platform == "discord" else "متابع"))
+    if info.get("posts") is not None:
+        pairs.append((f"{info['posts']:,}", "لعبة" if platform == "steam" else "منشور"))
+    if info.get("views") is not None:
+        if platform == "steam":
+            pairs.append((f"{info['views']:,}", "ساعة لعب"))
+        elif platform == "twitch":
+            pairs.append((f"{info['views']:,}",
+                          "مشاهد (مباشر)" if info.get("live") else "مشاهد (أوفلاين)"))
+        elif platform == "discord":
+            pairs.append((f"{info['views']:,}", "موجود دلوقتي"))
+        else:
+            pairs.append((f"{info['views']:,}", "مشاهدة"))
+    if not pairs:
+        return [ft.Text("—", size=12, color=MUTED)]
+    return [ft.Text(f"{value} {label}", size=12 if index == 0 else 11,
+                    weight=ft.FontWeight.BOLD if index == 0 else None,
+                    color=None if index == 0 else MUTED)
+            for index, (value, label) in enumerate(pairs)]
+
+
+
 def main(page: ft.Page):
     page.title = "عداد المنصات"
     page.theme_mode = ft.ThemeMode.DARK
@@ -1732,11 +1760,8 @@ def main(page: ft.Page):
                                ft.Text(handle, size=11, color=CYAN, max_lines=1)],
                               spacing=0, expand=True)], spacing=8),
             ft.Text(source, size=10, color=MUTED),
-            ft.Row([ft.Text(f"{info['followers']:,} متابع" if info.get("followers") is not None
-                            else "— متابع", size=12, weight=ft.FontWeight.BOLD),
-                    ft.Text(f"{info['posts']:,} منشور" if info.get("posts") is not None
-                            else "", size=11, color=MUTED)],
-                   alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+            ft.Row(metric_texts(key, info), alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                   wrap=True),
         ]
         if key in errors:
             rows.append(ft.Text("غير مباشر · آخر قراءة معروفة", size=10, color="#FFB020"))
