@@ -46,7 +46,20 @@ def _request(base, method, path, params=None, body=None, token=""):
     except httpx.HTTPError:
         raise ApiError("تعذر الوصول إلى الباك اند")
     if response.status_code >= 400:
-        raise ApiError(f"الباك اند رفض الطلب ({response.status_code})")
+        detail = ""
+        try:
+            body = response.json()
+        except ValueError:
+            body = {}
+        if isinstance(body, dict):
+            detail = str(body.get("detail") or body.get("error") or "")
+        if "capability_not_supported" in detail:
+            raise ApiError("المنصة دي مش بتدعم الخاصية دي")
+        friendly = {401: "سجّل دخول الأول", 403: "مش مسموح بالعملية دي",
+                    404: "العنصر مش موجود", 413: "الملف أكبر من الحد المسموح",
+                    415: "نوع الملف مش مدعوم"}
+        raise ApiError(friendly.get(response.status_code,
+                                    f"الباك اند رفض الطلب ({response.status_code})"))
     try:
         return response.json()
     except ValueError:
@@ -166,3 +179,113 @@ def login(base, email, password, register=False):
     if not token:
         raise ApiError("الباك اند لم يرجع توكن")
     return token
+
+
+# ---------- صندوق الوارد ----------
+def inbox(base, unread=False, kind="", account_id="", token=""):
+    params = {}
+    if unread:
+        params["unread"] = "true"
+    if kind:
+        params["kind"] = kind
+    if account_id:
+        params["account_id"] = account_id
+    data = _request(base, "GET", "/api/v1/inbox", params=params or None, token=token)
+    return data.get("items", data) if isinstance(data, dict) else data
+
+
+def inbox_sync(base, token=""):
+    return _request(base, "POST", "/api/v1/inbox/sync", body={}, token=token)
+
+
+def inbox_read(base, item_id, token=""):
+    return _request(base, "POST", f"/api/v1/inbox/{item_id}/read", body={}, token=token)
+
+
+def inbox_classify(base, item_id, token=""):
+    return _request(base, "POST", f"/api/v1/inbox/{item_id}/classify", body={}, token=token)
+
+
+def inbox_reply(base, item_id, text, token=""):
+    return _request(base, "POST", f"/api/v1/inbox/{item_id}/reply", body={"text": text},
+                    token=token)
+
+
+def inbox_suggest(base, item_id, token=""):
+    return _request(base, "POST", f"/api/v1/inbox/{item_id}/suggest-reply", body={},
+                    token=token)
+
+
+# ---------- الإحصائيات ----------
+def stats_sync(base, token=""):
+    return _request(base, "POST", "/api/v1/stats/sync", body={}, token=token)
+
+
+def stats_summary(base, days=30, token=""):
+    return _request(base, "GET", "/api/v1/stats/summary", params={"days": days}, token=token)
+
+
+def stats_posts(base, token=""):
+    return _request(base, "GET", "/api/v1/stats/posts", token=token)
+
+
+def stats_platforms(base, token=""):
+    return _request(base, "GET", "/api/v1/stats/platforms", token=token)
+
+
+def stats_best_times(base, token=""):
+    return _request(base, "GET", "/api/v1/stats/best-times", token=token)
+
+
+def stats_report(base, period="weekly", token=""):
+    return _request(base, "GET", "/api/v1/stats/report", params={"period": period},
+                    token=token)
+
+
+def stats_health(base, token=""):
+    """{has_data: bool, ...} — الشاشة تقول «لسه مفيش بيانات» بدل صفر مضلل."""
+    return _request(base, "GET", "/api/v1/stats/health", token=token)
+
+
+# ---------- مكتبة الميديا ----------
+def media_list(base, token=""):
+    data = _request(base, "GET", "/api/v1/media", token=token)
+    return data.get("items", data) if isinstance(data, dict) else data
+
+
+def media_delete(base, media_id, token=""):
+    return _request(base, "DELETE", f"/api/v1/media/{media_id}", token=token)
+
+
+def media_upload(base, path, token=""):
+    """يرفع ملفًا خامًا بالـContent-Type الحقيقي."""
+    import mimetypes
+    import os
+    base = clean_base(base)
+    if not base:
+        raise ApiError("عنوان الباك اند غير مضبوط في الإعدادات")
+    try:
+        with open(path, "rb") as handle:
+            blob = handle.read()
+    except OSError:
+        raise ApiError("مش قادر أقرا الملف ده")
+    kind = mimetypes.guess_type(path)[0] or "application/octet-stream"
+    name = os.path.basename(path)
+    headers = {"accept": "application/json", "content-type": kind}
+    if token:
+        headers["authorization"] = "Bearer " + token
+    try:
+        response = httpx.post(f"{base}/api/v1/media", params={"filename": name},
+                              content=blob, headers=headers, timeout=180)
+    except httpx.HTTPError:
+        raise ApiError("تعذر الوصول إلى الباك اند")
+    if response.status_code == 413:
+        raise ApiError("الملف أكبر من الحد المسموح")
+    if response.status_code == 415:
+        raise ApiError("نوع الملف مش مدعوم")
+    if response.status_code >= 400:
+        raise ApiError(f"الباك اند رفض الملف ({response.status_code})")
+    try:
+        return response.json()
+    except ValueError:
+        raise ApiError("رد غير مفهوم من الباك اند")
