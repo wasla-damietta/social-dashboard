@@ -1372,4 +1372,11 @@ _g = [c for root in [_gs.add.call_args[0][0]] for c in walk(root)]
 assert any(getattr(c, "data", None) == "live-twitch" for c in _g)
 _live = next(c for c in _g if getattr(c, "data", None) == "live-twitch")
 assert "مباشر" in _live.value and "777" in _live.value
+# أسماء الأرقام على مقاس منصات الألعاب
+_pairs = app.metric_texts("steam", {"posts": 128, "views": 3110})
+assert [t.value for t in _pairs] == ["128 لعبة", "3,110 ساعة لعب"]
+_pairs = app.metric_texts("twitch", {"followers": 21400, "views": 777, "live": 1})
+assert "متابع" in _pairs[0].value and "مباشر" in _pairs[1].value
+_pairs = app.metric_texts("discord", {"followers": 980, "views": 42})
+assert _pairs[0].value.endswith("عضو") and "موجود دلوقتي" in _pairs[1].value
 print("smoke test ok")
