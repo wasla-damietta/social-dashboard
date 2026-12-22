@@ -975,4 +975,127 @@ except ac.ApiError as _e:
     assert "500" in str(_e)
 ac.httpx.get, ac.httpx.request = _orig_ac_get, _orig_ac_req
 print("api ok")
+# ---------- شاشات الباك اند ----------
+ac.load_session = lambda: {"base": "https://api.example.com", "token": "t0k",
+                           "email": "m@example.com"}
+ac.save_session = lambda base, token, email="": "/tmp/session"
+ac.clear_session = lambda: None
+ac.plugins = lambda base, token="": [
+    {"platform": "tiktok", "status": "needs_approval",
+     "status_note": "محتاج موافقة المنصة", "text_limit": 2200, "hashtag_limit": 5,
+     "max_media": 10, "media_required": False},
+    {"platform": "x", "status": "paid", "status_note": "مدفوع", "text_limit": 280}]
+ac.posts = lambda base, status="", platform="", date_from="", date_to="", token="": [
+    {"id": "p1", "title": "منشور مجدول", "status": "scheduled", "at": "2026-12-23T18:00"}]
+ac.calendar = lambda base, date_from, date_to, token="": [
+    {"date": "2026-12-23", "posts": [{"id": "p1", "title": "منشور مجدول",
+                                      "status": "scheduled", "at": "18:00",
+                                      "platforms": ["telegram"]}]}]
+_cancelled = []
+ac.cancel_post = lambda base, post_id, token="": (_cancelled.append(post_id),
+                                                 {"id": post_id, "status": "draft"})[1]
+_sent_posts = []
+ac.create_post = lambda base, text, media=None, scheduled_for="", platforms=None, token="": (
+    _sent_posts.append({"text": text, "media": media, "when": scheduled_for,
+                        "platforms": platforms}),
+    {"id": "p9", "status": "scheduled",
+     "results": [{"platform": "telegram", "status": "scheduled",
+                  "adaptation": "Telegram allows 4096 characters"}]})[1]
+
+desk_store["api_base"] = "https://api.example.com"
+desk3 = MagicMock()
+desk3.client_storage.get.side_effect = desk_store.get
+desk3.client_storage.set.side_effect = desk_store.__setitem__
+desk3.run_thread.side_effect = lambda work: work()
+desk3.platform = ft.PagePlatform.WINDOWS
+app.main(desk3)
+_nav3 = next(c for c in walk(desk3.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
+_nav3.selected_index = 6  # المحتوى
+_nav3.on_change(MagicMock(control=_nav3))
+_cont = [c for root in [desk3.add.call_args[0][0]] for c in walk(root)]
+assert any(getattr(c, "data", None) == "api-status" for c in _cont)  # فلتر الحالة
+if not any(getattr(c, "data", None) == "api-cancel-p1" for c in _cont):
+    next(c for c in _cont if getattr(c, "data", None) == "api-load-posts").on_click(None)
+    _cont = [c for root in [desk3.add.call_args[0][0]] for c in walk(root)]
+assert any(getattr(c, "data", None) == "api-platform" for c in _cont)
+assert any(getattr(c, "data", None) == "api-load-posts" for c in _cont)
+assert any(getattr(c, "data", None) == "api-cancel-p1" for c in _cont)  # زر إلغاء الجدولة
+
+next(c for c in _cont if getattr(c, "data", None) == "api-cancel-p1").on_click(None)
+assert _cancelled == ["p1"]
+
+next(c for c in _cont if getattr(c, "data", None) == "api-calendar").on_click(None)
+_cal = [c for root in [desk3.add.call_args[0][0]] for c in walk(root)]
+assert any(getattr(c, "data", None) == "cal-cancel-p1" for c in _cal)
+assert any(isinstance(c, ft.Text) and c.value == "2026-12-23" for c in _cal)
+
+# حالة البلجنات من السيرفر
+ac.plugins = lambda base, token="": ac.plugins.__wrapped__(base, token) \
+    if hasattr(ac.plugins, "__wrapped__") else [
+        {"platform": "tiktok", "status": "needs_approval", "status_note": "محتاج موافقة المنصة",
+         "text_limit": 2200, "hashtag_limit": 5, "max_media": 10}]
+_nav3.selected_index = 7  # الإضافات
+_nav3.on_change(MagicMock(control=_nav3))
+_plug = [c for root in [desk3.add.call_args[0][0]] for c in walk(root)]
+next(c for c in _plug if getattr(c, "data", None) == "plug-api").on_click(None)
+_plug = [c for root in [desk3.add.call_args[0][0]] for c in walk(root)]
+assert any(isinstance(c, ft.Text) and c.value == "محتاج موافقة المنصة" for c in _plug)
+assert any(isinstance(c, ft.Text) and "2200 حرف" in (c.value or "") for c in _plug)
+
+# النشر عبر الباك اند + سطر adaptation
+_nav3.selected_index = 0
+_nav3.on_change(MagicMock(control=_nav3))
+_nav3.trailing.content.on_click(None)  # «منشور جديد»
+_pub = [c for root in [desk3.add.call_args[0][0]] for c in walk(root)]
+next(c for c in _pub if getattr(c, "data", None) == "pub-text").on_change(
+    MagicMock(control=MagicMock(value="نص تجريبي")))
+_box = next(c for c in _pub if str(getattr(c, "data", "")).startswith("pub-")
+            and c.__class__ is ft.Checkbox)
+_box.on_change(MagicMock(control=MagicMock(value=True)))
+_pub = [c for root in [desk3.add.call_args[0][0]] for c in walk(root)]
+next(c for c in _pub if getattr(c, "data", None) == "pub-when").on_change(
+    MagicMock(control=MagicMock(value="2026-12-23 18:00")))
+next(c for c in _pub if getattr(c, "data", None) == "pub-go").on_click(None)
+_dialog = desk3.open.call_args[0][0]
+_dconf = [c for c in walk(_dialog) if getattr(c, "data", None) == "pub-confirm"]
+assert _dconf
+_dconf[0].on_click(None)
+assert _sent_posts and _sent_posts[0]["text"] == "نص تجريبي"
+assert _sent_posts[0]["when"] == "2026-12-23 18:00"
+_after = [c for root in [desk3.add.call_args[0][0]] for c in walk(root)]
+assert any("Telegram allows 4096 characters" in (getattr(c, "value", "") or "")
+           for c in _after if isinstance(c, ft.Text))
+print("backend screens ok")
+# ---------- تسجيل الدخول والتوكن ----------
+_saved = []
+ac.load_session = lambda: {}
+ac.login = lambda base, email, password, register=False: "tok-1"
+ac.save_session = lambda base, token, email="": _saved.append((base, token, email))
+desk4 = MagicMock()
+desk4.client_storage.get.side_effect = desk_store.get
+desk4.client_storage.set.side_effect = desk_store.__setitem__
+desk4.run_thread.side_effect = lambda work: work()
+desk4.platform = ft.PagePlatform.WINDOWS
+app.main(desk4)
+_nav4 = next(c for c in walk(desk4.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
+
+_nav4.selected_index = 6  # المحتوى قبل الدخول: بوابة «سجّل دخول»
+_nav4.on_change(MagicMock(control=_nav4))
+_gate = [c for root in [desk4.add.call_args[0][0]] for c in walk(root)]
+assert any(isinstance(c, ft.Text) and "سجّل دخول" in (c.value or "") for c in _gate)
+assert not any(getattr(c, "data", None) == "api-cancel-p1" for c in _gate)
+
+_nav4.selected_index = 8  # الإعدادات: الإيميل والباسورد
+_nav4.on_change(MagicMock(control=_nav4))
+_form = [c for root in [desk4.add.call_args[0][0]] for c in walk(root)]
+next(c for c in _form if getattr(c, "data", None) == "api-mail").on_change(
+    MagicMock(control=MagicMock(value="m@example.com")))
+next(c for c in _form if getattr(c, "data", None) == "api-password").on_change(
+    MagicMock(control=MagicMock(value="secret")))
+next(c for c in _form if getattr(c, "data", None) == "api-login").on_click(None)
+assert _saved == [("https://api.example.com", "tok-1", "m@example.com")]
+_after_login = [c for root in [desk4.add.call_args[0][0]] for c in walk(root)]
+assert any(isinstance(c, ft.Text) and "مسجّل دخول" in (c.value or "") for c in _after_login)
+assert any(getattr(c, "data", None) == "api-signout" for c in _after_login)
+print("auth ok")
 print("smoke test ok")
