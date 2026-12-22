@@ -354,7 +354,7 @@ nav.on_change(MagicMock(control=nav))
 _dh = everything()
 for control in _dh:
     control.before_update()
-assert any(c.data == "hub-center" for c in _dh) and any(c.data == "hub-new" for c in _dh)
+assert any(c.data == "hub-new" for c in _dh)  # بلا حسابات: رسالة ربط بدل المركز
 # إضافات النشر: كل منصة ملف مستقل
 import plugins as _pl
 _sent = []
