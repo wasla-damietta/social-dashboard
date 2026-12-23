@@ -723,6 +723,55 @@ def linker_assistant():
 
 
 
+# ---------- الشات الطولي: رسائل بتتحرك في النص وخانة كتابة ملزوقة تحت ----------
+BUBBLE_TEXT = 13
+
+def chat_bubble(text, mine=False, who="", note=""):
+    """فقاعة رسالة واحدة: رسائلي يمين بلون أزرق، والباقي شمال على كارت."""
+    lines = []
+    if who and not mine:
+        lines.append(ft.Text(who, size=10, color=CYAN, weight=ft.FontWeight.BOLD))
+    lines.append(ft.Text(text or "", size=BUBBLE_TEXT, selectable=True,
+                         color="#FFFFFF" if mine else "#E7EDFF"))
+    if note:
+        lines.append(ft.Text(note, size=9, color="#CBD6FF" if mine else MUTED))
+    return ft.Row([ft.Container(
+        ft.Column(lines, spacing=2, tight=True),
+        bgcolor=BLUE if mine else CARD, padding=ft.padding.symmetric(9, 12),
+        border_radius=ft.border_radius.only(top_left=16, top_right=16,
+                                           bottom_left=4 if mine else 16,
+                                           bottom_right=16 if mine else 4),
+        border=None if mine else ft.border.all(1, LINE))],
+        alignment=ft.MainAxisAlignment.END if mine else ft.MainAxisAlignment.START)
+
+
+def chat_composer(field, send, hint=""):
+    """خانة الكتابة: شريط ملزوق في آخر الصفحة، مش في نصها."""
+    return ft.Container(
+        ft.Column([*([ft.Text(hint, size=10, color=MUTED)] if hint else []),
+                   ft.Row([field, send], spacing=8,
+                          vertical_alignment=ft.CrossAxisAlignment.CENTER)], spacing=4),
+        bgcolor="#0A0F35", border=ft.border.all(1, LINE), border_radius=14,
+        padding=ft.padding.symmetric(8, 10), data="chat-composer")
+
+
+def chat_page(head, messages, composer, height=None,
+              empty="لسه مفيش رسائل — اكتب الأول تحت."):
+    """صفحة شات طولية: رأس فوق، رسائل بتتحرك في النص، وخانة الكتابة تحت خالص.
+
+    height=None: تاخد طول الصفحة كلها. رقم: كارت بطول ثابت جوه صفحة أطول منه.
+    """
+    stream = ft.Column(messages or [ft.Text(empty, size=11, color=MUTED)],
+                       spacing=8, scroll=ft.ScrollMode.AUTO, expand=True, auto_scroll=True)
+    inner = ft.Column([*head, ft.Container(stream, expand=True), composer],
+                      spacing=8, expand=True)
+    if height:  # كارت شات جوه صفحة فيها حاجات تانية
+        return ft.Container(ft.Container(inner, padding=10), height=height,
+                            bgcolor="#0A0F35", border=ft.border.all(1, LINE),
+                            border_radius=16, data="chat-page")
+    return ft.Column(inner.controls, spacing=8, expand=True, data="chat-page")
+
+
 def quick_bar():
     """شريط المنصات فوق صفحة المتصفح: المربوط الأول وعليه نقطة خضرا."""
     linked = [name for name in LINK_ORDER if linked_key(name)]
@@ -897,33 +946,28 @@ TASK_COLORS = {"جديد": "#9AA6B5", "شغال": "#FFC531", "خلص": "#2ED573"
 
 
 def group_chat():
-    """محادثة جماعية بسيطة: نصوص عادية جوه Column — بلا ويدجتات متقدمة."""
+    """محادثة المساعدين: كارت طولي، الرسائل بتتحرك في النص، وخانة الكتابة تحت."""
     data = agents_state()
     chat = agents_chat()
     lines = []
     for message in chat["messages"][-40:]:
         who = "محمد" if message["role"] == "user" else message.get("by") or "مساعد"
-        lines.append(ft.Text(f"{who}: {message['text']}", size=12, selectable=True,
-                             color="#FFFFFF" if message["role"] == "user" else "#CFE9F5",
-                             data=f"chat-msg-{message.get('when', '')}"))
+        block = [chat_bubble(message["text"], mine=message["role"] == "user", who=who,
+                             note=message.get("when", ""))]
         if message["role"] != "user":
             index = chat["messages"].index(message)
-            lines.append(ft.Row([
-                *([ft.ElevatedButton("نفّذ", data=f"chat-run-{index}", bgcolor="#14503F",
-                                     color="#FFFFFF",
-                                     on_click=lambda e, m=message: agent_execute(m))]
+            block.append(ft.Row([
+                *([ft.TextButton("نفّذ", data=f"chat-run-{index}",
+                                 on_click=lambda e, m=message: agent_execute(m))]
                   if message.get("action") else []),
-                ft.ElevatedButton("عدّل", data=f"chat-edit-{index}", bgcolor="#1B2740",
-                                  color="#FFFFFF",
-                                  on_click=lambda e, m=message: data.__setitem__(
-                                      "command", m["text"]) or render()),
-                ft.ElevatedButton("اعمل غيره", data=f"chat-again-{index}",
-                                  bgcolor="#1B2740", color="#FFFFFF",
-                                  on_click=lambda e, m=message: agent_dispatch(
-                                      "اعمل نسخة تانية من: " + m["text"])),
-            ], spacing=6))
-    if not lines:
-        lines.append(ft.Text("لسه مفيش رسائل — اكتب أول طلب تحت.", size=11, color="#9AA6B5"))
+                ft.TextButton("عدّل", data=f"chat-edit-{index}",
+                              on_click=lambda e, m=message: data.__setitem__(
+                                  "command", m["text"]) or render()),
+                ft.TextButton("اعمل غيره", data=f"chat-again-{index}",
+                              on_click=lambda e, m=message: agent_dispatch(
+                                  "اعمل نسخة تانية من: " + m["text"])),
+            ], spacing=2))
+        lines.append(ft.Column(block, spacing=2, tight=True))
     chats = data.get("chats") or []
     switch = ft.Row([ft.Text("محادثة المساعدين", size=14, weight=ft.FontWeight.BOLD),
                      *[ft.ElevatedButton(
@@ -936,21 +980,23 @@ def group_chat():
                                        color="#FFFFFF",
                                        on_click=lambda e: new_chat())],
                     spacing=6, wrap=True, data="chat-pick")
-    return box(ft.Column([
-        switch,
-        ft.Text("اكتب مرة واحدة — المدير يوزّع والردود بتيجي هنا باسم كل مساعد.",
-                size=10, color="#9AA6B5"),
-        *lines,
-        *([ft.ProgressBar(color="#B06BFF")] if data["busy"] else []),
-        *([ft.Text(data["error"], size=11, color="#FF6B7A")] if data["error"] else []),
-        ft.TextField(hint_text="اكتب طلبك للمساعدين...", data="agent-command",
-                     text_size=12, value=data.get("command", ""),
-                     on_change=lambda e: data.__setitem__("command",
-                                                          e.control.value or "")),
-        ft.ElevatedButton("ابعت", data="agent-dispatch", bgcolor="#1E6BFF",
-                          color="#FFFFFF",
-                          on_click=lambda e: agent_dispatch(data.get("command", ""))),
-    ], spacing=6))
+    field = ft.TextField(hint_text="اكتب طلبك للمساعدين...", data="agent-command",
+                         text_size=12, expand=True, value=data.get("command", ""),
+                         border_radius=12, filled=True, bgcolor="#0A0F35",
+                         on_change=lambda e: data.__setitem__("command",
+                                                              e.control.value or ""),
+                         on_submit=lambda e: agent_dispatch(e.control.value))
+    send = ft.IconButton(ft.Icons.SEND, data="agent-dispatch", bgcolor=BLUE,
+                         icon_color="#FFFFFF", tooltip="ابعت",
+                         on_click=lambda e: agent_dispatch(data.get("command", "")))
+    return chat_page(
+        [switch,
+         *([ft.ProgressBar(color="#B06BFF")] if data["busy"] else []),
+         *([ft.Text(data["error"], size=11, color="#FF6B7A")] if data["error"] else [])],
+        lines,
+        chat_composer(field, send,
+                      "اكتب مرة واحدة — المدير يوزّع والردود بتيجي هنا باسم كل مساعد."),
+        height=420, empty="لسه مفيش رسائل — اكتب أول طلب تحت.")
 
 
 def tasks_panel():
@@ -991,6 +1037,8 @@ def build(env):
     """يحقن احتياجات main() في مساحة أسماء الموديول ويرجّع الدوال الجاهزة."""
     globals().update(env)
     return {"media_assistant": media_assistant,
+            "chat_bubble": chat_bubble, "chat_composer": chat_composer,
+            "chat_page": chat_page,
             "linker_assistant": linker_assistant,
             "quick_bar": quick_bar,
             "platform_strip": platform_strip,

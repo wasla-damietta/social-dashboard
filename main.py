@@ -2340,18 +2340,21 @@ def main(page: ft.Page):
             page.run_thread(work)
 
         field = ft.TextField(hint_text="اكتب سؤالك...", expand=True, data="chat-input",
+                             text_size=13, border_radius=12, filled=True, bgcolor="#0A0F35",
                              on_submit=lambda e: ask(e.control.value))
-        bubbles = [ft.Container(
-            ft.Text(t, selectable=True, size=13),
-            bgcolor=BLUE if r == "user" else CARD, border_radius=16, padding=12,
-            alignment=ft.alignment.center_right if r == "user" else ft.alignment.center_left)
-            for r, t in chat]
+        send = ft.IconButton(ft.Icons.SEND, data="chat-send", bgcolor=PURPLE,
+                             icon_color="#FFFFFF", tooltip="ابعت",
+                             on_click=lambda e: ask(field.value))
         chips = [ft.OutlinedButton(q, data="chat-chip", on_click=lambda e, q=q: ask(q))
                  for q in ("ما أفضل منصة نمواً؟", "اقترح 3 منشورات لهذا الأسبوع", "لخّص أرقامي")]
-        return [head, *( [ft.Row(chips, wrap=True)] if not chat else bubbles),
-                *([ft.ProgressBar(color=PURPLE)] if state["chat_busy"] else []),
-                ft.Row([field, ft.IconButton(ft.Icons.SEND, data="chat-send", bgcolor=PURPLE,
-                                             on_click=lambda e: ask(field.value))])]
+        bubbles = [panel("chat_bubble")(t, mine=(r == "user")) for r, t in chat]
+        if not chat:
+            bubbles = [ft.Text("اسألني عن أرقامك، أو اطلب خطة أو منشورات جاهزة.", size=11,
+                               color=MUTED),
+                       ft.Row(chips, wrap=True, spacing=6)]
+        return [panel("chat_page")(
+            [head, *([ft.ProgressBar(color=PURPLE)] if state["chat_busy"] else [])],
+            bubbles, panel("chat_composer")(field, send))]
 
     # ---------- مزوّدو الذكاء والوكيل الرئيسي ----------
     def ai_keys():
@@ -4852,6 +4855,8 @@ def main(page: ft.Page):
 
 
     def render():
+        # الشات بياخد طول الصفحة كلها، فمفيش سكرول بره الصفحة وقت الشات
+        body.scroll = None if state["view"] == "assistant" else ft.ScrollMode.AUTO
         if state["mode"] is None:
             body.controls = welcome()
         else:
