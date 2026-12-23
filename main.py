@@ -2330,10 +2330,8 @@ def main(page: ft.Page):
 
             def work():
                 try:
-                    chat.append(("assistant", ai_request(key, assistant_system(), text,
-                                                         provider, past[-10:], model_of(provider))))
-                except ValueError as error:
-                    chat.append(("assistant", "تعذر الرد: " + str(error)))
+                    chat.append(panel("chat_answer")(key, provider, assistant_system(), text,
+                                                     past[-10:], model_of(provider)))
                 finally:
                     state["chat_busy"] = False
                     render()
@@ -2348,7 +2346,8 @@ def main(page: ft.Page):
                              on_click=lambda e: ask(field.value))
         chips = [ft.OutlinedButton(q, data="chat-chip", on_click=lambda e, q=q: ask(q))
                  for q in ("ما أفضل منصة نمواً؟", "اقترح 3 منشورات لهذا الأسبوع", "لخّص أرقامي")]
-        bubbles = [panel("chat_bubble")(t, mine=(r == "user")) for r, t in chat]
+        bubbles = [panel("chat_bubble")(m[1], mine=(m[0] == "user"), kind=m[0],
+                                       provider=m[2] if len(m) > 2 else "") for m in chat]
         if not chat:
             bubbles = [ft.Text("اسألني عن أرقامك، أو اطلب خطة أو منشورات جاهزة.", size=11,
                                color=MUTED),
