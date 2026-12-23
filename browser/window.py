@@ -4,6 +4,7 @@
 WebView2 حقيقية، والمساعد بيقرا الصفحة ويتصرف فيها عن طريق evaluate_js —
 مسار مباشر بيرجع القيمة نفسها، مش حيلة كونسول.
 """
+import ctypes
 import os
 import sys
 import threading
@@ -104,6 +105,19 @@ def open_window(url, title="المتصفح"):
                 return window
             except Exception:
                 STATE["window"] = None
+        if sys.platform.startswith("win"):
+            # WebView2 بيقرا الإعدادات دي من البيئة: بلا GPU (شاشة بيضاء على
+            # كروت قديمة) وبروفايل في AppData (صلاحيات الكتابة مضمونة).
+            profile = os.path.join(_data_folder(), "webview2")
+            try:
+                os.makedirs(profile, exist_ok=True)
+            except OSError:
+                profile = ""
+            args = "--disable-gpu --disable-software-rasterizer"
+            if profile:
+                args += ' --user-data-dir="%s"' % profile
+            os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = args
+            os.environ.setdefault("WEBVIEW2_USER_DATA_FOLDER", profile)
         window = webview.create_window(title, url, width=1100, height=800,
                                        text_select=True)
         STATE["window"] = window
@@ -115,9 +129,18 @@ def open_window(url, title="المتصفح"):
             kwargs = {"gui": gui} if gui else {}
 
             def run():
+                # WinForms/WebView2 محتاجين STA؛ خيط بايثون بيبدأ MTA فالنافذة
+                # بتطلع بيضاء أو ما بتفتحش. CoInitializeEx(0x2) بيحوّله لـSTA.
+                if sys.platform.startswith("win"):
+                    try:
+                        ctypes.windll.ole32.CoInitializeEx(None, 0x2)
+                    except Exception:
+                        pass
                 try:
                     webview.start(**kwargs)
-                except BaseException as error:  # الحلقة لازم تشتغل في الخيط الرئيسي
+                except TypeError:  # نسخة pywebview أقدم من storage_path
+                    webview.start(**({"gui": kwargs["gui"]} if kwargs.get("gui") else {}))
+                except BaseException as error:
                     STATE["error"] = str(error) or error.__class__.__name__
                 finally:
                     STATE["window"] = None
@@ -290,3 +313,41 @@ def _data_folder():
     except Exception:
         base = os.environ.get("APPDATA") if sys.platform.startswith("win") else ""
         return os.path.join(base or os.path.expanduser("~"), "SocialCounter")
+
+
+def install_runtime(progress=lambda text: ""):
+    """ينزّل WebView2 Evergreen Bootstrapper ويشغّله صامت — بلا أي خطوة من المستخدم.
+
+    بيرجع (نجح؟، رسالة عربية للعرض).
+    """
+    if not sys.platform.startswith("win"):
+        return False, "التثبيت التلقائي لمحرك المتصفح على ويندوز فقط"
+    if webview2_version():
+        return True, "WebView2 موجود بالفعل (نسخة %s)" % webview2_version()
+    import subprocess
+    target = os.path.join(_data_folder(), "MicrosoftEdgeWebview2Setup.exe")
+    try:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+    except OSError:
+        pass
+    progress("بنزّل محرك المتصفح...")
+    try:
+        import httpx
+        with httpx.stream("GET", RUNTIME_URL, follow_redirects=True, timeout=180) as answer:
+            answer.raise_for_status()
+            with open(target, "wb") as handle:
+                for chunk in answer.iter_bytes():
+                    handle.write(chunk)
+    except Exception as error:  # الشبكة أو الكتابة
+        return False, "تعذر تنزيل محرك المتصفح: %s" % error
+    progress("بثبّت المحرك...")
+    try:
+        done = subprocess.run([target, "/silent", "/install"], timeout=300,
+                              capture_output=True)
+    except (OSError, subprocess.SubprocessError) as error:
+        return False, "تعذر تشغيل مثبّت المحرك: %s" % error
+    version = webview2_version()
+    if version:
+        return True, "اتسطّب WebView2 (نسخة %s). اقفل التطبيق وافتحه تاني." % version
+    return False, ("المثبّت خلص (كود %s) بس WebView2 لسه مش ظاهر — شغّل التطبيق "
+                   "كمسؤول مرة واحدة أو نزّله من الرابط." % done.returncode)
