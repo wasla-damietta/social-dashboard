@@ -127,3 +127,58 @@ button.ghost {
 }
 button.ghost:hover { border-color: var(--cyan); }
 .hint { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
+
+/* ---------- قسم الإعدادات ---------- */
+#settings-panel { overflow: auto; gap: 14px; }
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+.card-head h3 { margin: 0 0 4px; font-size: 15px; }
+.card-head .hint { margin: 0 0 10px; }
+.card-body { display: flex; flex-direction: column; gap: 10px; }
+.key-row { display: flex; gap: 12px; align-items: flex-start; }
+.key-name { min-width: 120px; color: var(--muted); font-size: 12px; padding-top: 4px; }
+.key-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.key-chip {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: #0A1136; border: 1px solid var(--line); border-radius: 10px;
+  padding: 4px 8px; font-size: 12px;
+}
+button.mini {
+  height: 26px; padding: 0 10px; font-size: 12px; border-radius: 8px;
+  background: #16205A; color: var(--text); border: 1px solid var(--line); cursor: pointer;
+}
+button.mini.danger { border-color: #7A2338; color: #FF9EB4; }
+.add-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.add-row select, .add-row input {
+  height: 32px; border-radius: 8px; border: 1px solid var(--line);
+  background: #0A1136; color: var(--text); padding: 0 10px; font-family: inherit;
+}
+.add-row input { flex: 1; min-width: 220px; }
+.path-row { display: flex; gap: 10px; align-items: center; font-size: 12px; }
+.path-label { min-width: 110px; color: var(--muted); }
+.path-row code {
+  direction: ltr; background: #0A1136; border: 1px solid var(--line);
+  border-radius: 8px; padding: 4px 8px; font-size: 12px; flex: 1; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.backup-row {
+  display: flex; gap: 10px; align-items: center; font-size: 12px;
+  border-bottom: 1px dashed var(--line); padding-bottom: 8px;
+}
+.backup-row .muted { color: var(--muted); margin-inline-start: auto; }
+pre.log {
+  max-height: 220px; overflow: auto; background: #0A1136; border: 1px solid var(--line);
+  border-radius: 10px; padding: 10px; font-size: 11px; direction: ltr; text-align: left;
+  margin: 0; white-space: pre-wrap;
+}
+.empty { color: var(--muted); font-size: 12px; margin: 0; }
+.toast {
+  position: sticky; top: 0; z-index: 5; margin-bottom: 10px;
+  background: #10361F; border: 1px solid #1E6B3C; color: #9DF3BF;
+  border-radius: 10px; padding: 8px 12px; font-size: 12px;
+}
+.toast.bad { background: #3A1220; border-color: #7A2338; color: #FFB4C4; }

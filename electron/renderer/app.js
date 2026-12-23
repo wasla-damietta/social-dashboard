@@ -6,9 +6,7 @@ const SECTIONS = [
   { id: "content", label: "المحتوى والتقارير", icon: "▤" },
   { id: "games", label: "الألعاب والبث", icon: "◈" },
   { id: "studio", label: "استوديو التوليد", icon: "✦" },
-  { id: "library", label: "مكتبة البحوث", icon: "▣" },
   { id: "publish", label: "بنشات النشر", icon: "➤" },
-  { id: "academy", label: "الأكاديمية", icon: "◎" },
   { id: "browser", label: "المتصفح", icon: "🌐" },
   { id: "media", label: "الاستوديو", icon: "▷" },
   { id: "settings", label: "الإعدادات", icon: "⚙" },
@@ -24,6 +22,7 @@ const list = document.getElementById("bookmarks");
 const ctx = document.getElementById("ctx");
 const chatPanel = document.getElementById("chat-panel");
 const providersPanel = document.getElementById("providers-panel");
+const settingsPanel = document.getElementById("settings-panel");
 const messagesBox = document.getElementById("messages");
 const chatInput = document.getElementById("chat-input");
 const chatSend = document.getElementById("chat-send");
@@ -57,10 +56,12 @@ async function select(id) {
   const isBrowser = id === "browser";
   const isChat = id === "agents";
   const isProviders = id === "providers";
+  const isSettings = id === "settings";
   shell.hidden = !isBrowser;
   chatPanel.hidden = !isChat;
   providersPanel.hidden = !isProviders;
-  content.hidden = isBrowser || isChat || isProviders;
+  settingsPanel.hidden = !isSettings;
+  content.hidden = isBrowser || isChat || isProviders || isSettings;
   const rect = shell.getBoundingClientRect();
   window.api.showBrowser(isBrowser, {
     left: Math.round(rect.left),
@@ -69,6 +70,7 @@ async function select(id) {
   });
   if (isChat) refreshHealth();
   if (isProviders) renderProviders();
+  if (isSettings) window.SCSections.settings(settingsPanel);
   if (isBrowser) {
     if (!urlInput.value) urlInput.value = "https://example.com";
     requestAnimationFrame(() => {
