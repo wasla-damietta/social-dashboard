@@ -3082,7 +3082,7 @@ def main(page: ft.Page):
             "IMAGE_SIZES": IMAGE_SIZES, "navigate": navigate, "agents_state": agents_state,
             "agents_save": agents_save, "agent_dispatch": agent_dispatch, "re": re, "MUTED": MUTED,
             "CARD": CARD, "GREEN": GREEN, "CYAN": CYAN, "BLUE": BLUE,
-            "PURPLE": PURPLE, "LINE": LINE, "BG": BG, "title": title, "box": box,
+            "PURPLE": PURPLE, "LINE": LINE, "BG": BG, "CATEGORIES": CATEGORIES, "title": title, "box": box,
             "active_user": active_user})[name]
 
     def agents_view():
@@ -3873,20 +3873,17 @@ def main(page: ft.Page):
                           on_click=lambda e: open_outside()),
             ft.IconButton(ft.Icons.STAR if starred else ft.Icons.STAR_BORDER,
                           data="browser-star", on_click=star),
+            ft.IconButton(ft.Icons.MENU, data="browser-side-toggle",
+                          tooltip="المفضلة والسجل",
+                          on_click=lambda e: (data.update(side=not data.get("side")), render())),
+            ft.IconButton(ft.Icons.SMART_TOY, data="browser-assist-toggle",
+                          tooltip="أدوات المساعد",
+                          on_click=lambda e: (data.update(assist=not data.get("assist")),
+                                              render())),
             ft.ElevatedButton("اذهب", data="browser-go", bgcolor=BLUE, color="#FFFFFF",
                               on_click=lambda e: navigate(address.value))])
 
         stage = browser_stage(tab)
-
-        more_items = [
-            *([ft.PopupMenuItem(text=f"★ {item['title']}",
-                                on_click=lambda e, u=item["url"]: navigate(u))]
-              for item in favorites[:8]),
-        ] or [ft.PopupMenuItem(text="لا مفضلة بعد")]
-        more_items.append(ft.PopupMenuItem(text="— آخر الصفحات —", disabled=True))
-        more_items += [ft.PopupMenuItem(text=item["title"],
-                                        on_click=lambda e, u=item["url"]: navigate(u))
-                       for item in data["history"][:8]] or []
 
         assistant_row = ft.Row([
             ft.ElevatedButton("لخّص الصفحة", data="agent-summary", bgcolor=PURPLE,
@@ -3904,9 +3901,8 @@ def main(page: ft.Page):
                          on_change=lambda e: data.update(draft=e.control.value or "")),
             ft.TextButton("املأ أول حقل", data="agent-fill", on_click=fill_field),
             ft.TextButton("اضغط زراً", data="agent-click", on_click=click_button),
-            ft.PopupMenuButton(icon=ft.Icons.MORE_VERT, data="browser-more",
-                               tooltip="المفضلة والسجل", items=more_items),
         ], wrap=True, spacing=6)
+        assistant_row = [assistant_row] if data.get("assist") else []
 
         engine_text, engine_color = engine_status()
         return [
@@ -3916,11 +3912,11 @@ def main(page: ft.Page):
                     *([ft.ProgressBar(color=PURPLE, width=90)] if data["busy"] else [])]),
             tabs_row,
             bar,
-            panel("quick_bar")(),
-            assistant_row,
+            panel("platform_strip")(),
+            *assistant_row,
             *([ft.Text(data["note"], size=11, color=CYAN)] if data["note"] else []),
             *([box(ft.Text(data["answer"], size=12, selectable=True))] if data["answer"] else []),
-            ft.Row([ft.Container(ft.Column([
+            ft.Row([*([ft.Container(ft.Column([
                 ft.Text("المفضلة", size=11, color=MUTED),
                 *([ft.TextButton(item["title"], data=f"side-fav-{i}",
                                  on_click=lambda e, u=item["url"]: navigate(u))
@@ -3933,8 +3929,9 @@ def main(page: ft.Page):
                    for i, item in enumerate(data["history"][:12])] or
                   [ft.Text("مفيش سجل بعد", size=10, color=MUTED)]),
             ], spacing=2, scroll=ft.ScrollMode.AUTO, data="browser-side"),
-                width=200, bgcolor=CARD, padding=10, border_radius=12),
-                ft.Container(stage, expand=True)], spacing=8, height=520,
+                width=200, bgcolor=CARD, padding=10, border_radius=12)]
+                   if data.get("side") else []),
+                ft.Container(stage, expand=True)], spacing=8, height=500,
                 vertical_alignment=ft.CrossAxisAlignment.STRETCH),
         ]
 
