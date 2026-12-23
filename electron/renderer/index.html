@@ -37,15 +37,26 @@
       <div class="bookmarks" id="bookmarks"></div>
     </section>
 
-    <section class="content" id="chat-panel" hidden>
-      <div class="banner" id="chat-banner" hidden>
-        <span id="chat-banner-text"></span>
-        <button class="primary small" id="chat-banner-action">حط مفتاح</button>
-      </div>
-      <div class="messages" id="messages"></div>
-      <div class="composer">
-        <textarea id="chat-input" rows="2" placeholder="اكتب رسالتك…"></textarea>
-        <button class="primary" id="chat-send">ابعت</button>
+    <section class="content chat-layout" id="chat-panel" hidden>
+      <aside class="chat-side">
+        <button class="primary small" id="chat-new">+ محادثة جديدة</button>
+        <div class="chat-list" id="chat-list"></div>
+      </aside>
+      <div class="chat-main">
+        <div class="chat-head">
+          <select id="assistant-select" title="المساعد"></select>
+          <button class="mini" id="assistant-add" title="مساعد جديد">＋</button>
+          <select id="model-select" title="الموديل"></select>
+        </div>
+        <div class="banner" id="chat-banner" hidden>
+          <span id="chat-banner-text"></span>
+          <button class="primary small" id="chat-banner-action">حط مفتاح</button>
+        </div>
+        <div class="messages" id="messages"></div>
+        <div class="composer">
+          <textarea id="chat-input" rows="2" placeholder="اكتب رسالتك… (Enter يبعت · Shift+Enter سطر جديد)"></textarea>
+          <button class="primary" id="chat-send">ابعت</button>
+        </div>
       </div>
     </section>
 

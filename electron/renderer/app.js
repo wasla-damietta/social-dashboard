@@ -27,10 +27,18 @@ const messagesBox = document.getElementById("messages");
 const chatInput = document.getElementById("chat-input");
 const chatSend = document.getElementById("chat-send");
 const chatBanner = document.getElementById("chat-banner");
+const chatList = document.getElementById("chat-list");
+const chatNew = document.getElementById("chat-new");
+const assistantSelect = document.getElementById("assistant-select");
+const assistantAdd = document.getElementById("assistant-add");
+const modelSelect = document.getElementById("model-select");
 const chatBannerText = document.getElementById("chat-banner-text");
 const providersBox = document.getElementById("providers");
 
 let chatHistory = [];
+let chatId = "";
+let chatAssistant = "";
+let chatProvider = "";
 
 let active = "home";
 let ctxUrl = "";
@@ -68,7 +76,7 @@ async function select(id) {
     top: Math.round(rect.bottom),
     width: Math.round(rect.width),
   });
-  if (isChat) refreshHealth();
+  if (isChat) { refreshHealth(); loadSelectors().then(loadChatList).catch((error) => console.error(error)); }
   if (isProviders) renderProviders();
   if (isSettings) window.SCSections.settings(settingsPanel);
   if (isBrowser) {
@@ -202,27 +210,124 @@ async function refreshHealth() {
   if (!health.ok && health.message) showBanner("المحرك المحلي مش شغال: " + health.message);
 }
 
+async function loadChatList() {
+  const data = await window.api.sidecarCall("/chats", "GET");
+  chatList.innerHTML = "";
+  if (!(data.items || []).length) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = "مفيش محادثات لسه";
+    chatList.appendChild(empty);
+  }
+  for (const item of data.items || []) {
+    const row = document.createElement("div");
+    row.className = "chat-item" + (item.id === chatId ? " active" : "");
+    const name = document.createElement("span");
+    name.textContent = item.title;
+    const del = document.createElement("button");
+    del.className = "mini danger";
+    del.textContent = "×";
+    del.title = "حذف المحادثة";
+    del.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      await window.api.sidecarCall("/chats/delete", "POST", { id: item.id });
+      if (item.id === chatId) { chatId = ""; messagesBox.innerHTML = ""; }
+      await loadChatList();
+    });
+    row.appendChild(name);
+    row.appendChild(del);
+    row.addEventListener("click", () => openChat(item.id));
+    chatList.appendChild(row);
+  }
+  if (!chatId && data.active) await openChat(data.active);
+}
+
+async function openChat(id) {
+  const data = await window.api.sidecarCall("/chats/get", "POST", { id });
+  if (!data.ok) return;
+  chatId = data.chat.id;
+  chatAssistant = data.chat.assistant || chatAssistant;
+  if (chatAssistant) assistantSelect.value = chatAssistant;
+  messagesBox.innerHTML = "";
+  for (const message of data.chat.messages || []) {
+    bubble(message.content, message.role === "user",
+           message.role === "assistant" && message.provider ? message.provider + " · " + (message.model || "") : "");
+  }
+  await loadChatList();
+}
+
+async function newChat() {
+  const data = await window.api.sidecarCall("/chats/new", "POST", { assistant: chatAssistant });
+  if (data.ok) {
+    chatId = data.chat.id;
+    messagesBox.innerHTML = "";
+    await loadChatList();
+  }
+}
+
+async function loadSelectors() {
+  const assistants = await window.api.sidecarCall("/assistants", "GET");
+  assistantSelect.innerHTML = "";
+  for (const item of assistants.items || []) {
+    const option = document.createElement("option");
+    option.value = item.id;
+    option.textContent = item.name;
+    assistantSelect.appendChild(option);
+  }
+  chatAssistant = assistants.active || (assistants.items || [])[0]?.id || "";
+  if (chatAssistant) assistantSelect.value = chatAssistant;
+
+  const models = await window.api.sidecarCall("/models", "GET");
+  modelSelect.innerHTML = "";
+  const auto = document.createElement("option");
+  auto.value = "";
+  auto.textContent = "تلقائي (الأرخص المتاح)";
+  modelSelect.appendChild(auto);
+  for (const item of models.items || []) {
+    const option = document.createElement("option");
+    option.value = item.key;
+    option.textContent = item.name + (item.hasKey ? "" : " (بدون مفتاح)");
+    modelSelect.appendChild(option);
+  }
+  modelSelect.value = chatProvider;
+}
+
 async function sendChat() {
   const text = (chatInput.value || "").trim();
   if (!text) return;
+  if (!chatId) await newChat();
+  if (!chatId) { showBanner("مش قادر أفتح محادثة جديدة"); return; }
   chatInput.value = "";
   bubble(text, true);
-  chatHistory.push({ role: "user", content: text });
   chatSend.disabled = true;
-  const result = await window.api.chat({ messages: chatHistory.slice(-12) });
+  const result = await window.api.sidecarCall("/chat", "POST", {
+    chatId, message: text, assistantId: chatAssistant, provider: chatProvider,
+  });
   chatSend.disabled = false;
   if (result.ok) {
     hideBanner();
-    chatHistory.push({ role: "assistant", content: result.reply });
     bubble(result.reply, false, "المزوّد: " + result.provider + " · " + result.model);
+    await loadChatList();
   } else {
     // رسالة واحدة بس فوق الشات — مش فقاعة خطأ مع كل رسالة
     showBanner(result.message || "مفيش رد");
-    chatHistory.pop();
   }
 }
 
 chatSend.addEventListener("click", sendChat);
+chatNew.addEventListener("click", newChat);
+assistantSelect.addEventListener("change", async () => {
+  chatAssistant = assistantSelect.value;
+  await window.api.sidecarCall("/assistants/set", "POST", { id: chatAssistant });
+});
+assistantAdd.addEventListener("click", async () => {
+  const name = window.prompt("اسم المساعد", "");
+  if (!name) return;
+  const system = window.prompt("تعليماته (System prompt)", "أنت مساعد مصري موجز وواضح.") || "";
+  const data = await window.api.sidecarCall("/assistants/add", "POST", { name, system });
+  if (data.ok) await loadSelectors();
+});
+modelSelect.addEventListener("change", () => { chatProvider = modelSelect.value; });
 chatInput.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendChat(); }
 });
