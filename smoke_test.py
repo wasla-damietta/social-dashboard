@@ -342,12 +342,13 @@ assert find_nav(desk).visible is True \
 page = desk
 nav = find_nav(desk)
 assert desk.navigation_bar is not nav  # كمبيوتر: قائمة جانبية بدل الشريط السفلي
-assert nav_count(desk) == 8 and desk.window.width > 900
+assert nav_count(desk) == 10 and desk.window.width > 900
 # ترتيب القائمة الجانبية: من فوق لتحت زي ما اتطلب
 assert side_nav_rows(desk) == [
     ("nav-0", "الرئيسية"), ("nav-1", "المساعدين"), ("nav-2", "المحتوى"),
-    ("nav-3", "التقارير"), ("nav-4", "المنصات"), ("nav-5", "الإضافات"),
-    ("nav-6", "المتصفح"), ("nav-7", "الإعدادات")]
+    ("nav-3", "التقارير"), ("nav-4", "الفهرس"), ("nav-5", "الألعاب والبث"),
+    ("nav-6", "الإضافات"), ("nav-7", "الذكاء"), ("nav-8", "المتصفح"),
+    ("nav-9", "الإعدادات")]
 # عناوين الأقسام ظاهرة، وزر «منشور جديد» بارز
 _heads = [c for c in walk(desk.add.call_args[0][0])
           if str(getattr(c, "data", "")).startswith("nav-head-")]
@@ -368,22 +369,26 @@ assert not any(isinstance(c, ft.Text) and c.value == "الإعدادات" and c.
 _toggle.on_click(None)
 assert _side.width == 216 and all(h.visible for h in _heads)
 # عناصر مش شغالة أو مكررة اتشالت من القائمة
-assert not any("النمو" in label or "الفهرس" in label for _, label in side_nav_rows(desk))
+assert not any("النمو" in label for _, label in side_nav_rows(desk))  # بند مكرر اتشال
+assert any("الفهرس" in label for _, label in side_nav_rows(desk))  # رجع عنصر مستقل
 for _tab in range(nav_count(desk)):  # كل تبويبات الكمبيوتر تُرسم دون أخطاء
     nav.selected_index = _tab
     nav.on_change(MagicMock(control=nav))
     assert desk.update.called and everything()
-nav.selected_index = 4  # المنصات: الربط + الألعاب والبث
+nav.selected_index = 4  # الفهرس
 nav.on_change(MagicMock(control=nav))
-assert any(c.data == "plat-link" for c in everything())
-next(c for c in everything() if c.data == "plat-games").on_click(None)  # قسم الألعاب
+assert everything()
+nav.selected_index = 5  # الألعاب والبث
+nav.on_change(MagicMock(control=nav))
 assert any(c.data == "games-link" for c in everything())
 nav.selected_index = 1  # المساعدين
 nav.on_change(MagicMock(control=nav))
-next(c for c in everything() if c.data == "agent-tab-ai").on_click(None)  # أدوات الذكاء
+assert next(c for c in everything() if c.data == "agent-tab-ai")  # المساعدين + أدوات الذكاء
+nav.selected_index = 7  # الذكاء (عنصر مستقل)
+nav.on_change(MagicMock(control=nav))
 assert next(c for c in everything() if c.data == "ai-tab-tools")
 next(c for c in everything() if c.data == "ai-tab-assistant").on_click(None)
-nav.selected_index = 7  # الإعدادات (آخر عنصر في القائمة)
+nav.selected_index = 9  # الإعدادات (آخر عنصر في القائمة)
 nav.on_change(MagicMock(control=nav))
 labels = [c.text for c in everything() if isinstance(c, ft.ElevatedButton)]
 assert "متابعة عجائب البحر" not in labels and "التحويل إلى حساباتي" not in labels
@@ -417,7 +422,7 @@ desk.open.assert_called()
 
 
 # الاختيار بين الشكلين من الإعدادات (نسخة الكمبيوتر)
-nav.selected_index = 7
+nav.selected_index = 9
 nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == "layout-hub").on_click(None)
 assert desk_store["layout"] == "hub"
@@ -427,7 +432,7 @@ _dh = everything()
 for control in _dh:
     control.before_update()
 assert any(c.data == "hub-new" for c in _dh)  # بلا حسابات: رسالة ربط بدل المركز
-nav.selected_index = 7
+nav.selected_index = 9
 nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == "layout-panel").on_click(None)
 assert desk_store["layout"] == "panel"
@@ -858,7 +863,7 @@ assert desk_store["ai_pin"] == {"image": "openai"}
 assert any(isinstance(c, ft.Text) and "OpenAI" in (c.value or "") for c in everything())
 _pv.PROVIDERS["pollinations"].generate = _real_pollinations
 
-nav.selected_index = 5  # تبويب الإضافات
+nav.selected_index = 6  # تبويب الإضافات
 nav.on_change(MagicMock(control=nav))
 assert any(c.data == "plug-setup-telegram" for c in everything())
 next(c for c in everything() if c.data == "plug-add").on_click(None)
@@ -879,7 +884,7 @@ nav.selected_index = 0
 nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == "hub-new").on_click(None)
 assert any(c.data == f"pub-{_key}" for c in everything())
-nav.selected_index = 5
+nav.selected_index = 6
 nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == f"plug-del-{_key}").on_click(None)
 assert desk_store["custom_plugins"] == []
@@ -955,8 +960,8 @@ desk2.run_thread.side_effect = lambda work: work()
 desk2.platform = ft.PagePlatform.WINDOWS
 app.main(desk2)
 _nav2 = find_nav(desk2)
-assert nav_count(desk2) == 8
-_nav2.selected_index = 6
+assert nav_count(desk2) == 10
+_nav2.selected_index = 8
 _nav2.on_change(MagicMock(control=_nav2))
 _controls = [c for root in [desk2.add.call_args[0][0]] for c in walk(root)]
 assert any(getattr(c, "data", None) == "browser-address" for c in _controls)
@@ -972,7 +977,7 @@ assert any(getattr(c, "data", None) == "agent-summary" for c in _controls)
 assert any(getattr(c, "data", None) == "agent-fill" for c in _controls)
 assert any(getattr(c, "data", None) in ("browser-open", "browser-outside") for c in _controls)
 assert any(isinstance(c, ft.Text) and "المحرك" in (c.value or "") for c in _controls)
-_nav2.selected_index = 7  # الإعدادات: عنوان الباك اند + سطر الجلسات
+_nav2.selected_index = 9  # الإعدادات: عنوان الباك اند + سطر الجلسات
 _nav2.on_change(MagicMock(control=_nav2))
 _settings = [c for root in [desk2.add.call_args[0][0]] for c in walk(root)]
 assert any(getattr(c, "data", None) == "api-base" for c in _settings)
@@ -1125,7 +1130,7 @@ ac.plugins = lambda base, token="": ac.plugins.__wrapped__(base, token) \
     if hasattr(ac.plugins, "__wrapped__") else [
         {"platform": "tiktok", "status": "needs_approval", "status_note": "محتاج موافقة المنصة",
          "text_limit": 2200, "hashtag_limit": 5, "max_media": 10}]
-_nav3.selected_index = 5  # الإضافات
+_nav3.selected_index = 6  # الإضافات
 _nav3.on_change(MagicMock(control=_nav3))
 _plug = [c for root in [desk3.add.call_args[0][0]] for c in walk(root)]
 next(c for c in _plug if getattr(c, "data", None) == "plug-api").on_click(None)
@@ -1176,7 +1181,7 @@ _gate = [c for root in [desk4.add.call_args[0][0]] for c in walk(root)]
 assert any(isinstance(c, ft.Text) and "سجّل دخول" in (c.value or "") for c in _gate)
 assert not any(getattr(c, "data", None) == "api-cancel-p1" for c in _gate)
 
-_nav4.selected_index = 7  # الإعدادات: الإيميل والباسورد
+_nav4.selected_index = 9  # الإعدادات: الإيميل والباسورد
 _nav4.on_change(MagicMock(control=_nav4))
 _form = [c for root in [desk4.add.call_args[0][0]] for c in walk(root)]
 next(c for c in _form if getattr(c, "data", None) == "api-mail").on_change(
@@ -1657,9 +1662,8 @@ _gs.run_thread.side_effect = lambda work: work()
 _gs.platform = ft.PagePlatform.WINDOWS
 app.main(_gs)
 _gnav = find_nav(_gs)
-_gnav.selected_index = 4  # المنصات
+_gnav.selected_index = 5  # الألعاب والبث
 _gnav.on_change(MagicMock(control=_gnav))
-next(c for c in walk(_gs.add.call_args[0][0]) if getattr(c, "data", None) == "plat-games").on_click(None)
 _g = [c for root in [_gs.add.call_args[0][0]] for c in walk(root)]
 assert any(getattr(c, "data", None) == "live-twitch" for c in _g)
 app.FETCHERS["twitch"] = _tw_fetch
