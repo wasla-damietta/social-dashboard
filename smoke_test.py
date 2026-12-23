@@ -836,7 +836,7 @@ nav.selected_index = 2
 nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == "ai").on_click(None)
 next(c for c in everything() if c.data == "ai-providers").on_click(None)
-next(c for c in everything() if c.data == "key-add-openai").on_click(None)
+next(c for c in everything() if c.data == "pkey-add-openai").on_click(None)
 _d = desk.open.call_args[0][0]
 _dfind(_d, "key-label").value = "نص"
 _dfind(_d, "key-value").value = "sk-text"
@@ -854,7 +854,7 @@ assert any(isinstance(c, ft.Text) and "a sailboat on a blue sea" in (c.value or 
            for c in everything())
 
 next(c for c in everything() if c.data == "ai-providers").on_click(None)
-next(c for c in everything() if str(c.data).startswith("key-edit-openai")).on_click(None)
+next(c for c in everything() if str(c.data).startswith("pkey-edit-openai")).on_click(None)
 _dfind(desk.open.call_args[0][0], "key-drop").on_click(None)
 nav.selected_index = 2
 nav.on_change(MagicMock(control=nav))
@@ -867,19 +867,19 @@ assert any(isinstance(c, ft.Text) and "لا يفهم العربية" in (c.value
 
 # ---------- شاشة «مزوّدي الذكاء»: مفتاحان لمزوّدين مختلفين ----------
 next(c for c in everything() if c.data == "ai-providers").on_click(None)
-assert any(c.data == "key-add-openai" for c in everything())
+assert any(c.data == "pkey-add-openai" for c in everything())
 assert any(c.data == "pin-image" for c in everything())
-next(c for c in everything() if c.data == "key-add-openai").on_click(None)
+next(c for c in everything() if c.data == "pkey-add-openai").on_click(None)
 _dialog = desk.open.call_args[0][0]
 _dfind(_dialog, "key-label").value = "حسابي"
 _dfind(_dialog, "key-value").value = "sk-openai-test"
 _dfind(_dialog, "key-save").on_click(None)
 assert any(isinstance(c, ft.Text) and "1 مفتاح" in (c.value or "") for c in everything())
-next(c for c in everything() if str(c.data).startswith("key-edit-openai")).on_click(None)
+next(c for c in everything() if str(c.data).startswith("pkey-edit-openai")).on_click(None)
 _edit = desk.open.call_args[0][0]
 assert _dfind(_edit, "key-label").value == "حسابي"
 _dfind(_edit, "key-drop").on_click(None)
-assert any(isinstance(c, ft.Text) and "0 مفتاح" in (c.value or "") for c in everything())
+assert any(isinstance(c, ft.Text) and "بدون مفتاح" in (c.value or "") for c in everything())
 next(c for c in everything() if c.data == "pin-image").on_change(
     MagicMock(control=MagicMock(value="openai")))
 assert desk_store["ai_pin"] == {"image": "openai"}
@@ -1008,296 +1008,23 @@ assert any(getattr(c, "data", None) == "agent-summary" for c in _c3)
 assert any(getattr(c, "data", None) == "agent-fill" for c in _c3)
 assert any(getattr(c, "data", None) in ("browser-open", "browser-outside") for c in _controls)
 assert any(isinstance(c, ft.Text) and "المحرك" in (c.value or "") for c in _controls)
-_nav2.selected_index = 9  # الإعدادات: عنوان الباك اند + سطر الجلسات
+_nav2.selected_index = 9  # الإعدادات: مفيش خانة باك اند — التطبيق محلي
 _nav2.on_change(MagicMock(control=_nav2))
 _settings = [c for root in [desk2.add.call_args[0][0]] for c in walk(root)]
-assert any(getattr(c, "data", None) == "api-base" for c in _settings)
+assert not any(getattr(c, "data", None) == "api-base" for c in _settings)
+assert any(isinstance(c, ft.Text) and "محلي بالكامل" in (c.value or "") for c in _settings)
 assert any("WebView2" in (c.value or "") for c in _settings if isinstance(c, ft.Text))
 for _c in _controls:
     _c.before_update()
 bs.path = _orig_path
 print("browser ok")
-# ---------- طبقة الباك اند ----------
-import api.client as ac
+# ---------- الباك اند اتشال: التطبيق محلي بالكامل ----------
+print("local only ok")
 
-assert ac.clean_base("  example.com/ ") == "https://example.com"
-assert ac.clean_base("") == ""
-assert ac.status_label({"status": "needs_approval"}) == "محتاج موافقة المنصة"
-assert ac.status_label({"status": "paid"}) == "مدفوع"
-assert ac.status_label({}) == "غير معروف"
-
-try:
-    ac.plugins("")
-    raise AssertionError("كان لازم يرفض بلا عنوان")
-except ac.ApiError as _e:
-    assert "غير مضبوط" in str(_e)
-
-
-class _Api:
-    status_code = 200
-    def __init__(self, body):
-        self._body = body
-    def json(self):
-        return self._body
-
-
-_calls = []
-
-
-def _fake_get(url, params=None, headers=None, timeout=None):
-    _calls.append(("GET", url, params, headers))
-    if url.endswith("/api/v1/plugins"):
-        return _Api({"plugins": [{"platform": "tiktok", "status": "needs_approval",
-                                  "status_note": "محتاج موافقة المنصة", "text_limit": 2200,
-                                  "hashtag_limit": 5, "max_media": 10,
-                                  "media_required": False}]})
-    if url.endswith("/api/v1/posts"):
-        return _Api({"posts": [{"id": "p1", "status": "scheduled"}]})
-    if url.endswith("/api/v1/calendar"):
-        return _Api({"days": [{"date": "2026-12-23", "posts": [{"id": "p1"}]}]})
-    return _Api({})
-
-
-def _fake_request(method, url, json=None, headers=None, timeout=None, content=None):
-    if content is not None:
-        json = jsonlib.loads(content.decode("utf-8"))
-    _calls.append((method, url, json, headers))
-    if url.endswith("/cancel"):
-        return _Api({"id": "p1", "status": "draft"})
-    return _Api({"id": "p2", "status": "scheduled"})
-
-
-_orig_ac_get, _orig_ac_req = ac.httpx.get, ac.httpx.request
-ac.httpx.get, ac.httpx.request = _fake_get, _fake_request
-
-_pl = ac.plugins("https://api.example.com/")
-assert _pl[0]["platform"] == "tiktok" and ac.status_label(_pl[0]) == "محتاج موافقة المنصة"
-assert _calls[-1][1] == "https://api.example.com/api/v1/plugins"
-_ps = ac.posts("https://api.example.com", status="scheduled", platform="tiktok",
-               date_from="2026-12-01", date_to="2026-12-31")
-assert _ps[0]["id"] == "p1"
-assert _calls[-1][2] == {"status": "scheduled", "platform": "tiktok",
-                         "from": "2026-12-01", "to": "2026-12-31"}
-_new = ac.create_post("https://api.example.com", "نص", media=["https://x/a.jpg"],
-                      scheduled_for="2026-12-23T18:00:00")
-assert _new["status"] == "scheduled"
-assert _calls[-1][2] == {"text": "نص", "media": ["https://x/a.jpg"],
-                         "scheduled_for": "2026-12-23T18:00:00"}
-_cancel = ac.cancel_post("https://api.example.com", "p1")
-assert _calls[-1][1].endswith("/api/v1/posts/p1/cancel") and _cancel["status"] == "draft"
-_cal = ac.calendar("https://api.example.com", "2026-12-01", "2026-12-31")
-assert _cal[0]["date"] == "2026-12-23"
-assert ac.adaptation_of({"results": [{"platform": "telegram",
-                                      "adaptation": "Telegram allows 4096 characters"}]}) \
-    == [("telegram", "Telegram allows 4096 characters")]
-
-
-class _Bad(_Api):
-    status_code = 500
-
-
-ac.httpx.get = lambda *a, **k: _Bad({})
-try:
-    ac.plugins("https://api.example.com")
-    raise AssertionError("كان لازم يرفض 500")
-except ac.ApiError as _e:
-    assert "500" in str(_e)
-ac.httpx.get, ac.httpx.request = _orig_ac_get, _orig_ac_req
-print("api ok")
-# ---------- شاشات الباك اند ----------
-ac.load_session = lambda: {"base": "https://api.example.com", "token": "t0k",
-                           "email": "m@example.com"}
-ac.save_session = lambda base, token, email="": "/tmp/session"
-ac.clear_session = lambda: None
-ac.plugins = lambda base, token="": [
-    {"platform": "tiktok", "status": "needs_approval",
-     "status_note": "محتاج موافقة المنصة", "text_limit": 2200, "hashtag_limit": 5,
-     "max_media": 10, "media_required": False},
-    {"platform": "x", "status": "paid", "status_note": "مدفوع", "text_limit": 280}]
-ac.posts = lambda base, status="", platform="", date_from="", date_to="", token="": [
-    {"id": "p1", "title": "منشور مجدول", "status": "scheduled", "at": "2026-12-23T18:00"}]
-ac.calendar = lambda base, date_from, date_to, token="": [
-    {"date": "2026-12-23", "posts": [{"id": "p1", "title": "منشور مجدول",
-                                      "status": "scheduled", "at": "18:00",
-                                      "platforms": ["telegram"]}]}]
-_cancelled = []
-ac.cancel_post = lambda base, post_id, token="": (_cancelled.append(post_id),
-                                                 {"id": post_id, "status": "draft"})[1]
-_sent_posts = []
-ac.create_post = lambda base, text, media=None, scheduled_for="", platforms=None, token="": (
-    _sent_posts.append({"text": text, "media": media, "when": scheduled_for,
-                        "platforms": platforms}),
-    {"id": "p9", "status": "scheduled",
-     "results": [{"platform": "telegram", "status": "scheduled",
-                  "adaptation": "Telegram allows 4096 characters"}]})[1]
-
-desk_store["api_base"] = "https://api.example.com"
-desk3 = MagicMock()
-desk3.client_storage.get.side_effect = desk_store.get
-desk3.client_storage.set.side_effect = desk_store.__setitem__
-desk3.run_thread.side_effect = lambda work: work()
-desk3.platform = ft.PagePlatform.WINDOWS
-app.main(desk3)
-_nav3 = find_nav(desk3)
-_nav3.selected_index = 2  # المحتوى
-_nav3.on_change(MagicMock(control=_nav3))
-_cont = [c for root in [desk3.add.call_args[0][0]] for c in walk(root)]
-assert any(getattr(c, "data", None) == "api-status" for c in _cont)  # فلتر الحالة
-if not any(getattr(c, "data", None) == "api-cancel-p1" for c in _cont):
-    next(c for c in _cont if getattr(c, "data", None) == "api-load-posts").on_click(None)
-    _cont = [c for root in [desk3.add.call_args[0][0]] for c in walk(root)]
-assert any(getattr(c, "data", None) == "api-platform" for c in _cont)
-assert any(getattr(c, "data", None) == "api-load-posts" for c in _cont)
-assert any(getattr(c, "data", None) == "api-cancel-p1" for c in _cont)  # زر إلغاء الجدولة
-
-next(c for c in _cont if getattr(c, "data", None) == "api-cancel-p1").on_click(None)
-assert _cancelled == ["p1"]
-
-next(c for c in _cont if getattr(c, "data", None) == "api-calendar").on_click(None)
-_cal = [c for root in [desk3.add.call_args[0][0]] for c in walk(root)]
-assert any(getattr(c, "data", None) == "cal-cancel-p1" for c in _cal)
-assert any(isinstance(c, ft.Text) and c.value == "2026-12-23" for c in _cal)
-
-# حالة البلجنات من السيرفر
-ac.plugins = lambda base, token="": ac.plugins.__wrapped__(base, token) \
-    if hasattr(ac.plugins, "__wrapped__") else [
-        {"platform": "tiktok", "status": "needs_approval", "status_note": "محتاج موافقة المنصة",
-         "text_limit": 2200, "hashtag_limit": 5, "max_media": 10}]
-_nav3.selected_index = 6  # الإضافات
-_nav3.on_change(MagicMock(control=_nav3))
-_plug = [c for root in [desk3.add.call_args[0][0]] for c in walk(root)]
-next(c for c in _plug if getattr(c, "data", None) == "plug-api").on_click(None)
-_plug = [c for root in [desk3.add.call_args[0][0]] for c in walk(root)]
-assert any(isinstance(c, ft.Text) and c.value == "محتاج موافقة المنصة" for c in _plug)
-assert any(isinstance(c, ft.Text) and "2200 حرف" in (c.value or "") for c in _plug)
-
-# النشر عبر الباك اند + سطر adaptation
-_nav3.selected_index = 0
-_nav3.on_change(MagicMock(control=_nav3))
-next(c for c in walk(desk3.add.call_args[0][0]) if getattr(c, "data", None) == "rail-publish").on_click(None)  # «منشور جديد»
-_pub = [c for root in [desk3.add.call_args[0][0]] for c in walk(root)]
-next(c for c in _pub if getattr(c, "data", None) == "pub-text").on_change(
-    MagicMock(control=MagicMock(value="نص تجريبي")))
-_box = next(c for c in _pub if str(getattr(c, "data", "")).startswith("pub-")
-            and c.__class__ is ft.Checkbox)
-_box.on_change(MagicMock(control=MagicMock(value=True)))
-_pub = [c for root in [desk3.add.call_args[0][0]] for c in walk(root)]
-next(c for c in _pub if getattr(c, "data", None) == "pub-when").on_change(
-    MagicMock(control=MagicMock(value="2026-12-23 18:00")))
-next(c for c in _pub if getattr(c, "data", None) == "pub-go").on_click(None)
-_dialog = desk3.open.call_args[0][0]
-_dconf = [c for c in walk(_dialog) if getattr(c, "data", None) == "pub-confirm"]
-assert _dconf
-_dconf[0].on_click(None)
-assert _sent_posts and _sent_posts[0]["text"] == "نص تجريبي"
-assert _sent_posts[0]["when"] == "2026-12-23 18:00"
-_after = [c for root in [desk3.add.call_args[0][0]] for c in walk(root)]
-assert any("Telegram allows 4096 characters" in (getattr(c, "value", "") or "")
-           for c in _after if isinstance(c, ft.Text))
-print("backend screens ok")
-# ---------- تسجيل الدخول والتوكن ----------
-_saved = []
-ac.load_session = lambda: {}
-ac.login = lambda base, email, password, register=False: "tok-1"
-ac.save_session = lambda base, token, email="": _saved.append((base, token, email))
-desk4 = MagicMock()
-desk4.client_storage.get.side_effect = desk_store.get
-desk4.client_storage.set.side_effect = desk_store.__setitem__
-desk4.run_thread.side_effect = lambda work: work()
-desk4.platform = ft.PagePlatform.WINDOWS
-app.main(desk4)
-_nav4 = find_nav(desk4)
-
-_nav4.selected_index = 2  # المحتوى قبل الدخول: بوابة «سجّل دخول»
-_nav4.on_change(MagicMock(control=_nav4))
-_gate = [c for root in [desk4.add.call_args[0][0]] for c in walk(root)]
-assert any(isinstance(c, ft.Text) and "سجّل دخول" in (c.value or "") for c in _gate)
-assert not any(getattr(c, "data", None) == "api-cancel-p1" for c in _gate)
-
-_nav4.selected_index = 9  # الإعدادات: الإيميل والباسورد
-_nav4.on_change(MagicMock(control=_nav4))
-_form = [c for root in [desk4.add.call_args[0][0]] for c in walk(root)]
-next(c for c in _form if getattr(c, "data", None) == "api-mail").on_change(
-    MagicMock(control=MagicMock(value="m@example.com")))
-next(c for c in _form if getattr(c, "data", None) == "api-password").on_change(
-    MagicMock(control=MagicMock(value="secret")))
-next(c for c in _form if getattr(c, "data", None) == "api-login").on_click(None)
-assert _saved == [("https://api.example.com", "tok-1", "m@example.com")]
-_after_login = [c for root in [desk4.add.call_args[0][0]] for c in walk(root)]
-assert any(isinstance(c, ft.Text) and "مسجّل دخول" in (c.value or "") for c in _after_login)
-assert any(getattr(c, "data", None) == "api-signout" for c in _after_login)
-print("auth ok")
 # ---------- الوارد والإحصائيات والميديا ----------
-ac.load_session = lambda: {"base": "https://api.example.com", "token": "t0k",
-                           "email": "m@example.com"}
-ac.inbox = lambda base, unread=False, kind="", account_id="", token="": [
-    {"id": "c1", "author": "سارة", "platform": "tiktok", "text": "فيديو جميل",
-     "kind": "comment", "unread": True}]
-_replies = []
-ac.inbox_reply = lambda base, item_id, text, token="": (
-    _replies.append((item_id, text)), {"id": item_id, "status": "sent"})[1]
-ac.inbox_suggest = lambda base, item_id, token="": {"id": item_id, "text": "شكراً ليك!"}
-ac.inbox_read = lambda base, item_id, token="": {"id": item_id}
-ac.inbox_classify = lambda base, item_id, token="": {"id": item_id}
-ac.inbox_sync = lambda base, token="": {"synced": 3}
-ac.stats_health = lambda base, token="": {"has_data": False}
-ac.stats_sync = lambda base, token="": {"ok": True}
-ac.stats_summary = lambda base, days=30, token="": {"followers": 452134, "views": 15500000,
-                                                   "engagement": 96142, "posts": 68}
-ac.stats_platforms = lambda base, token="": [{"platform": "tiktok", "followers": 96800,
-                                              "engagement": 1240}]
-ac.stats_posts = lambda base, token="": [{"title": "مقطع قصير", "likes": 120, "comments": 8}]
-ac.stats_best_times = lambda base, token="": [{"day": "الأحد", "hour": "20:00", "score": 91}]
-ac.stats_report = lambda base, token="", period="weekly": {"text": "التقرير الأسبوعي: نمو 4%"}
-ac.media_list = lambda base, token="": [{"id": "m1", "filename": "shot.png", "kind": "image",
-                                        "size": 1024, "url": "https://api.example.com/m1.png"}]
-ac.media_delete = lambda base, media_id, token="": {"deleted": True}
+# الوارد والإحصائيات والميديا كانت من السيرفر — اتشالت
+print("server screens removed ok")
 
-desk5 = MagicMock()
-desk5.client_storage.get.side_effect = desk_store.get
-desk5.client_storage.set.side_effect = desk_store.__setitem__
-desk5.run_thread.side_effect = lambda work: work()
-desk5.platform = ft.PagePlatform.WINDOWS
-app.main(desk5)
-_nav5 = find_nav(desk5)
-_nav5.selected_index = 2  # المحتوى
-_nav5.on_change(MagicMock(control=_nav5))
-_c5 = [c for root in [desk5.add.call_args[0][0]] for c in walk(root)]
-next(c for c in _c5 if getattr(c, "data", None) == "open-inbox").on_click(None)
-_inb = [c for root in [desk5.add.call_args[0][0]] for c in walk(root)]
-assert any(isinstance(c, ft.Text) and "فيديو جميل" in (c.value or "") for c in _inb)
-next(c for c in _inb if getattr(c, "data", None) == "inbox-suggest-c1").on_click(None)
-_inb = [c for root in [desk5.add.call_args[0][0]] for c in walk(root)]
-assert any(isinstance(c, ft.TextField) and c.value == "شكراً ليك!" for c in _inb)
-next(c for c in _inb if getattr(c, "data", None) == "inbox-send-c1").on_click(None)
-assert _replies == [("c1", "شكراً ليك!")]
-next(c for c in _inb if getattr(c, "data", None) == "inbox-read-c1").on_click(None)
-next(c for c in _inb if getattr(c, "data", None) == "inbox-sync").on_click(None)
-
-# الإحصائيات: مفيش بيانات
-_nav5.selected_index = 2
-_nav5.on_change(MagicMock(control=_nav5))
-_c5 = [c for root in [desk5.add.call_args[0][0]] for c in walk(root)]
-next(c for c in _c5 if getattr(c, "data", None) == "open-stats").on_click(None)
-_st = [c for root in [desk5.add.call_args[0][0]] for c in walk(root)]
-assert any(isinstance(c, ft.Text) and c.value == "لسه مفيش بيانات" for c in _st)
-
-# الإحصائيات: فيه بيانات
-ac.stats_health = lambda base, token="": {"has_data": True}
-next(c for c in _st if getattr(c, "data", None) == "stats-load").on_click(None)
-_st = [c for root in [desk5.add.call_args[0][0]] for c in walk(root)]
-assert any(isinstance(c, ft.Text) and c.value == "452134" for c in _st)
-assert any(isinstance(c, ft.Text) and "التقرير الأسبوعي" in (c.value or "") for c in _st)
-
-# مكتبة الميديا
-_nav5.selected_index = 2
-_nav5.on_change(MagicMock(control=_nav5))
-_c5 = [c for root in [desk5.add.call_args[0][0]] for c in walk(root)]
-next(c for c in _c5 if getattr(c, "data", None) == "open-media").on_click(None)
-_md = [c for root in [desk5.add.call_args[0][0]] for c in walk(root)]
-assert any(isinstance(c, ft.Text) and c.value == "shot.png" for c in _md)
-next(c for c in _md if getattr(c, "data", None) == "media-del-m1").on_click(None)
-print("inbox/stats/media ok")
 # ---------- المساعدون المتخصصون ----------
 import agents as ag
 
@@ -1352,9 +1079,6 @@ class _FakeRouter:
 
 _orig_router = app.Router
 app.Router = _FakeRouter
-_replies2 = []
-ac.inbox_reply = lambda base, item_id, text, token="": (
-    _replies2.append((item_id, text)), {"id": item_id})[1]
 
 desk6 = MagicMock()
 desk6.client_storage.get.side_effect = desk_store.get
@@ -1373,36 +1097,18 @@ assert any(getattr(c, "data", None) == "agent-command" for c in _ag)
 assert sum(1 for c in _ag if str(getattr(c, "data", "")).startswith("lib-need-")) == 19
 assert any(getattr(c, "data", None) == "agent-system" for c in _ag)
 _banner = [c for c in _ag if getattr(c, "data", None) == "agents-context"]
-assert _banner and ("بالباك اند" in _banner[0].value)
+assert _banner and ("محلي" in _banner[0].value)  # مفيش سيرفر: كل حاجة محلية
 
 next(c for c in _ag if getattr(c, "data", None) == "agent-input").on_change(
     MagicMock(control=MagicMock(value="رتّب التعليقات")))
-ac.assistant_run = lambda base, assistant_id, message, context=None, provider="", model="", history=None, token="": {
-    "assistant_id": assistant_id, "reply": "اقتراح رد", "provider": "openai", "model": "gpt-4o-mini",
-    "missing": ["مفيش تاريخ نشر لسه"],
-    "actions": [{"type": "reply", "inbox_id": "c1", "text": "شكراً ليك!",
-                 "confirmed": False},
-                {"type": "reply", "inbox_id": "c9", "text": "جاهز", "confirmed": True}]}
-ac.assistants = lambda base, token="": [
-    {"id": "writer", "system": "برومبت السيرفر", "is_customized": True}]
-ac.set_assistant_prompt = lambda base, assistant_id, system, token="": {"ok": True}
 
 next(c for c in _ag if getattr(c, "data", None) == "agent-run").on_click(None)
 _ag = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
+# الرد محلي من المزوّد (مفيش سيرفر): نص الرد ظاهر ومفيش أي رد قالب جاهز
 assert any(isinstance(c, ft.Text) and "اقتراح رد" in (c.value or "") for c in _ag)
-assert any(getattr(c, "data", None) == "agent-action-0" for c in _ag)  # إجراء مقترح
-assert not any(getattr(c, "data", None) == "agent-action-1" for c in _ag)  # confirmed:true مرفوض
-assert any(isinstance(c, ft.Text) and "مفيش تاريخ نشر" in (c.value or "") for c in _ag)
-
-next(c for c in _ag if getattr(c, "data", None) == "agent-action-0").on_click(None)
-_dlg = desk6.open.call_args[0][0]
-_go = [c for c in walk(_dlg) if getattr(c, "data", None) == "agent-confirm-go"]
-assert _go
-_go[0].on_click(None)
-assert _replies2 == [("c1", "شكراً ليك!")]
+assert not any(isinstance(c, ft.Text) and "بصفتي المدير" in (c.value or "") for c in _ag)
 
 # من غير اتصال: نفس الشاشة تشتغل على مزوّد محلي وتقول إن البيانات ناقصة
-ac.load_session = lambda: {}
 desk7 = MagicMock()
 desk7.client_storage.get.side_effect = desk_store.get
 desk7.client_storage.set.side_effect = desk_store.__setitem__
@@ -1416,15 +1122,12 @@ _c7 = [c for root in [desk7.add.call_args[0][0]] for c in walk(root)]
 next(c for c in _c7 if getattr(c, "data", None) == "open-agents").on_click(None)
 _ag7 = [c for root in [desk7.add.call_args[0][0]] for c in walk(root)]
 _b7 = [c for c in _ag7 if getattr(c, "data", None) == "agents-context"]
-assert _b7 and "غير متصل" in _b7[0].value
+assert _b7 and "محلي" in _b7[0].value
 next(c for c in _ag7 if getattr(c, "data", None) == "agent-input").on_change(
     MagicMock(control=MagicMock(value="اكتب بوست")))
 next(c for c in _ag7 if getattr(c, "data", None) == "agent-run").on_click(None)
 _ag7 = [c for root in [desk7.add.call_args[0][0]] for c in walk(root)]
 assert any(isinstance(c, ft.Text) and "اقتراح رد" in (c.value or "") for c in _ag7)
-ac.load_session = lambda: {"base": "https://api.example.com", "token": "t0k",
-                           "email": "m@example.com"}
-
 # الأمر الحر يوزّع على المساعد المناسب
 _ag = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
 next(c for c in _ag if getattr(c, "data", None) == "agent-command").on_change(
@@ -1879,10 +1582,19 @@ next(c for c in _lc if getattr(c, "data", None) == "open-agents").on_click(None)
 _ag = [c for root in [deskL.add.call_args[0][0]] for c in walk(root)]
 next(c for c in _ag if getattr(c, "data", None) == "agent-input").on_change(
     MagicMock(control=MagicMock(value="ابحث عن مصادر")))
-ac.assistant_run = lambda base, assistant_id, message, context=None, provider="", model="", history=None, token="": {
-    "assistant_id": assistant_id,
-    "reply": "أفضل مصدر: https://example.com/source\nACTION: reply | c1 | تم",
-    "missing": [], "actions": []}
+# الرد محلي: الرابط جاي من نص المزوّد نفسه (مفيش سيرفر)
+class _LinkRouter:
+    def __init__(self, *a, **k):
+        pass
+
+    def text(self, system, turns):
+        class _R:
+            value = "أفضل مصدر: https://example.com/source"
+            note = "fake · model · key"
+        return _R()
+
+
+app.Router = _LinkRouter
 next(c for c in _ag if getattr(c, "data", None) == "agent-run").on_click(None)
 _ag = [c for root in [deskL.add.call_args[0][0]] for c in walk(root)]
 _links = [c for c in _ag if str(getattr(c, "data", "")).startswith("agent-link-")]

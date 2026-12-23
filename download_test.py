@@ -27,8 +27,22 @@ panels.build({
     "BLUE": "#0A6CFF", "PURPLE": "#8B2CF5", "LINE": "#26347A", "BG": "#070B2A",
 })
 
-before = panels.tools_installed()
+import json as _json
+import shutil
+
 name = "clipcheck"
+# نضّف أي تثبيت قديم من تجربة سابقة عشان الاختبار يبقى قابل للتكرار
+old = panels.tools_installed().get(name)
+if old:
+    shutil.rmtree(old, ignore_errors=True)
+    index_path = os.path.join(store.folder(), "tools_installed.json")
+    with open(index_path, encoding="utf-8") as handle:
+        data = _json.load(handle)
+    data.pop(name, None)
+    with open(index_path, "w", encoding="utf-8") as handle:
+        _json.dump(data, handle, ensure_ascii=False)
+
+before = panels.tools_installed()
 assert name not in before, before
 panels.tool_install(name)
 after = panels.tools_installed()
