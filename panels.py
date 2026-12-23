@@ -753,26 +753,57 @@ def quick_bar():
 
 
 def platform_strip():
-    """شريط كل المنصات تحت سطر العنوان، مقسّمة على تصنيفاتها (المربوط عليه نقطة خضرا)."""
-    groups = []
-    for head, names in CATEGORIES.items():
-        chips = [ft.ElevatedButton(
-            ALL[name][1], data=f"plat-strip-{name}",
-            bgcolor="#12343F" if linked_key(name) else CARD, color="#FFFFFF",
-            icon=ft.Icons.CIRCLE if linked_key(name) else ft.Icons.PUBLIC,
-            icon_color=GREEN if linked_key(name) else MUTED,
-            height=26,
+    """شريط المنصات: صف تصنيفات + أول منصات التصنيف النشط + «المزيد» — مفيش قص ولا أكتر من صفين."""
+    cats = [head for head in CATEGORIES if any(n in ALL for n in CATEGORIES[head])]
+    active = state.get("plat_cat") if state.get("plat_cat") in cats else (cats[0] if cats else "")
+
+    def cat_chip(head):
+        return ft.ElevatedButton(
+            head, data=f"plat-cat-{head}", height=26,
+            bgcolor=BLUE if head == active else CARD, color="#FFFFFF",
+            on_click=lambda e, h=head: (state.update(plat_cat=h), render()))
+
+    def plat_chip(name):
+        on = bool(linked_key(name))
+        return ft.ElevatedButton(
+            ALL[name][1], data=f"plat-strip-{name}", height=26,
+            bgcolor="#12343F" if on else CARD, color="#FFFFFF",
+            icon=ft.Icons.CIRCLE if on else ft.Icons.PUBLIC,
+            icon_color=GREEN if on else MUTED,
             on_click=lambda e, n=name: navigate(manager_url(n)))
-            for name in names if name in ALL]
-        if chips:
-            groups.append(ft.Row([
-                ft.Text(head, size=10, color=MUTED, width=64),
-                ft.Container(ft.Row(chips, spacing=5, scroll=ft.ScrollMode.AUTO),
-                             expand=True)], spacing=6,
-                vertical_alignment=ft.CrossAxisAlignment.CENTER))
-    return ft.Container(ft.Column(groups, spacing=3, tight=True), bgcolor="#0A0F35",
-                        border=ft.border.all(1, LINE), border_radius=12,
-                        padding=ft.padding.symmetric(4, 8), data="plat-strip")
+
+    names = [n for n in CATEGORIES.get(active, []) if n in ALL]
+    shown, rest = names[:5], names[5:]
+    more = []
+    if rest:
+        def open_more(e):
+            def pick(name):
+                page.close(dialog)
+                navigate(manager_url(name))
+            chips = [ft.ElevatedButton(
+                ALL[name][1], data=f"plat-more-{name}", height=26,
+                bgcolor="#12343F" if linked_key(name) else CARD, color="#FFFFFF",
+                icon=ft.Icons.CIRCLE if linked_key(name) else ft.Icons.PUBLIC,
+                icon_color=GREEN if linked_key(name) else MUTED,
+                on_click=lambda ev, n=name: pick(n)) for name in rest]
+            dialog = ft.AlertDialog(
+                bgcolor=CARD, title=ft.Text(f"منصات {active}", rtl=True),
+                content=ft.Container(ft.Column([ft.Row(chips, wrap=True, spacing=4)],
+                                               tight=True, scroll=ft.ScrollMode.AUTO),
+                                     width=560, height=320),
+                actions=[ft.TextButton("إغلاق", on_click=lambda ev: page.close(dialog))])
+            page.open(dialog)
+        more = [ft.TextButton(f"المزيد ({len(rest)})", data="plat-more", on_click=open_more)]
+    return ft.Container(ft.Row([
+        ft.Row([cat_chip(head) for head in cats], spacing=4),
+        ft.VerticalDivider(width=1, color=LINE),
+        ft.Row([plat_chip(n) for n in shown], spacing=4),
+        *more,
+        ft.Container(expand=True),
+        ft.Text("● مربوط", size=10, color=MUTED)], spacing=6,
+        vertical_alignment=ft.CrossAxisAlignment.CENTER),
+        bgcolor="#0A0F35", border=ft.border.all(1, LINE), border_radius=12,
+        padding=ft.padding.symmetric(4, 8), height=46, data="plat-strip")
 
 AGENT_ICONS = {"edit": ft.Icons.EDIT_NOTE, "calendar": ft.Icons.CALENDAR_MONTH,
                "forum": ft.Icons.FORUM, "insights": ft.Icons.INSIGHTS,
