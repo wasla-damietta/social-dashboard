@@ -1436,6 +1436,11 @@ def install_engine(e=None):
     page.run_thread(work)
 
 
+# بادجات أدوات المكتبة: جاهزة / محتاجة مفتاح / محتاجة تثبيت
+BADGE = {"ready": ("جاهزة", "#0B1020", "#22E58A"),
+         "key": ("محتاجة مفتاح", "#0B1020", "#FFC531"),
+         "install": ("محتاجة تثبيت", "#0B1020", "#19D3FF")}
+
 LIBRARY_CATS = [("platforms", "منصات", ft.Icons.SEND),
                 ("agents", "مساعدين", ft.Icons.SUPPORT_AGENT),
                 ("tools", "أدوات", ft.Icons.APPS),
@@ -1547,8 +1552,8 @@ def library_view():
     keys = ai_keys() or {}
     data = agents_state()
     assistants = list(data.get("items") or [])
-    external = [(group, name, note, price) for group, group_tools in AI_TOOLS.items()
-                for name, _url, note, price in group_tools]
+    external = [(group, tool[0], tool[2], tool[3], tool[4] if len(tool) > 4 else "")
+                for group, group_tools in AI_TOOLS.items() for tool in group_tools]
 
     def on_count(kind, names):
         return sum(1 for n in names if not library_off(kind, n))
@@ -1614,11 +1619,16 @@ def library_view():
             rows.append(library_row(ft.Icons.BUILD, name, note, name, kind="tool"))
         rows.append(ft.Text(f"أدوات ذكاء خارجية ({len(external)})", size=12, color=CYAN,
                             weight=ft.FontWeight.BOLD, rtl=True))
-        for group, name, note, _price in external:
+        for group, name, note, _price, badge in external:
+            chip = BADGE.get(badge)
             rows.append(library_row(
                 ft.Icons.OPEN_IN_NEW, name, f"{group} · {note}", name, kind="tool",
                 action=lambda u=TOOL_URL.get(name): page.launch_url(u) if u else None,
-                action_label="فتح"))
+                action_label="فتح",
+                extra=ft.Container(ft.Text(chip[0], size=10, color=chip[1]),
+                                   bgcolor=chip[2], border_radius=10,
+                                   padding=ft.padding.symmetric(3, 9),
+                                   data=f"lib-badge-{name}") if chip else None))
         return rows
 
     def ai_rows():

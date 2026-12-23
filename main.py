@@ -825,6 +825,18 @@ AI_TOOLS = {
         ("Groq", "https://console.groq.com", "نصوص سريعة بواجهة برمجية", MIXED),
         ("OpenRouter", "https://openrouter.ai", "نماذج كثيرة بمفتاح واحد", MIXED),
     ],
+    "فيديو وصوت": [
+        ("Cutlass", "https://cutlass.sh/", "محرر فيديو مفتوح المصدر فيه ذكاء وMCP — تثبيت على جهازك", FREE, "install"),
+        ("clipcheck", "https://klakix.com/clipcheck", "أداة CLI+MCP تفحص فيديو الـAI محلياً قبل ما تستخدمه", FREE, "install"),
+        ("ReaVideo", "https://reavideo.ai/en/", "يحلل الفيديو مشهد مشهد ويطلع VIDEO.md تعيد بناءه منه", FREE, "install"),
+        ("Eleven Lipsync", "https://elevenlabs.io/", "مزامنة شفايف دقيقة من ElevenLabs", MIXED, "key"),
+        ("SpeechGen", "https://speechgen.io/ar/", "نص لكلام بـ٩٠+ صوت عربي بلهجات منها المصري", PAID, "key"),
+        ("Risha", "https://www.risha.ai/ar", "منصة عربية للفيديو والصورة والصوت والترجمة", PAID, "key"),
+        ("mydubly", "https://mydubly.com/ai-dubbing", "دبلجة فيديو بالـAI بتحافظ على صوت كل متحدث", MIXED, "key"),
+        ("HyperFrames", "https://hyperframes.heygen.com/", "محرر فيديو AI مفتوح المصدر من HeyGen", FREE, "install"),
+        ("video-use", "https://video-use.com/", "تقطيع ومونتاج فيديو بالـagent — محتاج مفتاح ElevenLabs", MIXED, "key"),
+        ("Quran Reels", "https://quranreels.tech/en", "أدوات إسلامية مجانية وصانع ريلز قرآن من المتصفح", FREE, "ready"),
+    ],
     "وكلاء ومساعدون آخرون": [
         ("Muse (Meta)", "https://ai.meta.com/muse/", "وكيل شخصي من Meta", MIXED),
         ("Manus", "https://manus.im", "وكيل ينفذ مهام كاملة", MIXED),
@@ -4092,7 +4104,7 @@ def main(page: ft.Page):
                                 spacing=0, expand=True),
                             ft.ElevatedButton("فتح", data="tool",
                                               on_click=lambda e, u=url: page.launch_url(u))]))
-                            for name, url, note, price in found]
+                            for name, url, note, price, *_ in found]
 
             def search(e):
                 ai["query"] = (e.control.value or "").lower().strip()
