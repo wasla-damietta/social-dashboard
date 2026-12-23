@@ -1,0 +1,8 @@
+[
+  {"name": "AI Studio", "url": "https://aistudio.google.com/apikey"},
+  {"name": "Groq", "url": "https://console.groq.com/keys"},
+  {"name": "OpenRouter", "url": "https://openrouter.ai/keys"},
+  {"name": "Hugging Face", "url": "https://huggingface.co/settings/tokens"},
+  {"name": "GitHub", "url": "https://github.com/wasla-damietta/social-dashboard"},
+  {"name": "Business Suite", "url": "https://business.facebook.com/"}
+]
