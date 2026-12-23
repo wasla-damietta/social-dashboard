@@ -3920,7 +3920,22 @@ def main(page: ft.Page):
             assistant_row,
             *([ft.Text(data["note"], size=11, color=CYAN)] if data["note"] else []),
             *([box(ft.Text(data["answer"], size=12, selectable=True))] if data["answer"] else []),
-            ft.Container(stage, expand=True),
+            ft.Row([ft.Container(ft.Column([
+                ft.Text("المفضلة", size=11, color=MUTED),
+                *([ft.TextButton(item["title"], data=f"side-fav-{i}",
+                                 on_click=lambda e, u=item["url"]: navigate(u))
+                   for i, item in enumerate(favorites[:10])] or
+                  [ft.Text("لا مفضلة بعد", size=10, color=MUTED)]),
+                ft.Divider(height=1, color=LINE),
+                ft.Text("آخر الصفحات", size=11, color=MUTED),
+                *([ft.TextButton(item["title"], data=f"side-hist-{i}",
+                                 on_click=lambda e, u=item["url"]: navigate(u))
+                   for i, item in enumerate(data["history"][:12])] or
+                  [ft.Text("مفيش سجل بعد", size=10, color=MUTED)]),
+            ], spacing=2, scroll=ft.ScrollMode.AUTO, data="browser-side"),
+                width=200, bgcolor=CARD, padding=10, border_radius=12),
+                ft.Container(stage, expand=True)], spacing=8, height=520,
+                vertical_alignment=ft.CrossAxisAlignment.STRETCH),
         ]
 
     def open_ai(mode=None):
