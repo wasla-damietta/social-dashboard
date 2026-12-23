@@ -3602,7 +3602,9 @@ def main(page: ft.Page):
     def engine_status():
         """(نص الحالة، اللون) — بيتعرض في شاشة المتصفح بالحرف."""
         if not browser_window.available():
-            return "المحرك مش متاح على الجهاز ده", "#FF6B7A"
+            why = browser_window.reason() if hasattr(browser_window, "reason") else ""
+            return ("المحرك مش متاح: " + why)[:300] if why else \
+                "المحرك مش متاح على الجهاز ده", "#FF6B7A"
         name = browser_window.engine_name()
         if browser_window.is_open():
             return f"المحرك: {name} — النافذة مفتوحة", GREEN
@@ -4982,6 +4984,18 @@ def main(page: ft.Page):
     render()
     if state["mode"]:
         refresh()
+    try:  # سطر تشخيص على القرص: هل محرك المتصفح اتحمّل فعلاً؟
+        import browser.window as _bw
+        _ok = _bw.available()
+        _log = os.path.join(store.folder(), "browser.log")
+        os.makedirs(os.path.dirname(_log), exist_ok=True)
+        with open(_log, "a", encoding="utf-8") as _handle:
+            _handle.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} webview "
+                          f"{'ok' if _ok else 'fail'} | {_bw.reason()[:400]} | "
+                          f"frozen={getattr(sys, 'frozen', False)} | "
+                          f"exe={sys.executable}\n")
+    except Exception:  # اللوج عمره ما يوقف التطبيق
+        pass
     check_update(False)
 
 
