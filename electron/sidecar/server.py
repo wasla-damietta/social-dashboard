@@ -22,6 +22,7 @@ import app_log  # noqa: E402
 import settings_api  # noqa: E402
 import chats  # noqa: E402
 import content_api  # noqa: E402
+import publish_api  # noqa: E402
 
 TOKEN = os.environ.get("SIDECAR_TOKEN") or ""
 PORT = int(os.environ.get("SIDECAR_PORT") or 0)
@@ -181,6 +182,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(content_api.reports())
         if path == "/content":
             return self._send(content_api.content())
+        if path == "/posts":
+            return self._send(publish_api.list_posts())
+        if path == "/publishers":
+            return self._send(publish_api.publishers())
         return self._send({"ok": False, "message": "مش موجود"}, 404)
 
     def do_POST(self):  # noqa: N802
@@ -208,7 +213,11 @@ class Handler(BaseHTTPRequestHandler):
                   "/assistants/delete": chats.drop_assistant,
                   "/reports/refresh": content_api.refresh,
                   "/content/delete": content_api.delete_item,
-                  "/reports/income": content_api.set_income}
+                  "/reports/income": content_api.set_income,
+                  "/posts/save": publish_api.save_post,
+                  "/posts/delete": publish_api.delete_post,
+                  "/publishers/creds": publish_api.save_creds,
+                  "/publish": publish_api.publish}
         handler = routes.get(path)
         if not handler:
             return self._send({"ok": False, "message": "مش موجود"}, 404)
