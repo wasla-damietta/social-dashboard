@@ -59,7 +59,7 @@ def main():
         raise AssertionError("كان المفروض يفشل")
     except ValueError as error:
         text = str(error)
-        assert "عربية" in text, text
+        assert "المفتاح" in text, text
         assert "codec" not in text.lower(), text
 
     # providers المباشرين كمان
@@ -70,7 +70,11 @@ def main():
         api_key("مفتاح عربي")
         raise AssertionError("كان المفروض يفشل")
     except ProviderError as error:
-        assert "عربية" in str(error), error
+        assert "المفتاح" in str(error), error
+    # مفتاح Gemini شكله غلط: رسالة بتقول الشكل الصح
+    from providers.base import clean_key
+    _key, _problem = clean_key("AIza123", "gemini")
+    assert "AIza" in _problem and "٣٩" in _problem, _problem
 
     print("encoding test ok")
     srv.shutdown()

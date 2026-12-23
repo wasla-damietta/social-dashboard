@@ -1,6 +1,12 @@
-"""تحديث نسخة الكمبيوتر: تنزيل الـzip، تجهيز سكربت الاستبدال، وتشغيله بعد الإغلاق."""
+"""تحديث نسخة الكمبيوتر: تنزيل الـzip، تجهيز عامل الاستبدال، وتشغيله بعد الإغلاق.
+
+الاستبدال بيحصل بعامل بايثون (update_worker.py) مش ملف bat، عشان المسارات
+العربية والمسافات تعدي سليمة على ويندوز.
+"""
 import os
+import shutil
 import subprocess
+import sys
 import tempfile
 import zipfile
 
@@ -35,7 +41,7 @@ def install_desktop_update(url, progress=lambda text: None):
     target = os.path.dirname(exe_path)
     probe = os.path.join(target, ".write-test")
     try:
-        with open(probe, "w") as handle:
+        with open(probe, "w", encoding="utf-8") as handle:
             handle.write("x")
         os.remove(probe)
     except OSError:
@@ -59,9 +65,10 @@ def install_desktop_update(url, progress=lambda text: None):
     source = find_payload(extracted, os.path.basename(exe_path))
     if not source:
         raise ValueError("ملف التحديث غير مناسب")
-    script = os.path.join(work, "update.bat")
-    with open(script, "w", encoding="utf-8") as handle:
-        handle.write(update_script(source, target, exe_path, os.getpid()))
-    subprocess.Popen(["cmd", "/c", script], creationflags=0x00000008 | 0x00000200,
-                     close_fds=True)
+    worker = os.path.join(work, "update_worker.py")
+    shutil.copyfile(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                 "update_worker.py"), worker)
+    flags = 0x00000008 | 0x00000200 if os.name == "nt" else 0
+    subprocess.Popen([sys.executable, worker, str(os.getpid()), source, target, exe_path],
+                     creationflags=flags, close_fds=True, cwd=work)
     return True

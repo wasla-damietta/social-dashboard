@@ -270,11 +270,9 @@ options[0].on_click(None)
 assert empty["mode"] == "own"
 # التطبيق يبدأ بلا مفاتيح ولا أسرار — بس حسابات ADHAM العامة (طلب محمد)
 assert all("key" not in v and "token" not in v for v in (empty.get("accounts") or {}).values())
-if not app.SHARED_OPTION:
-    assert {v.get("profile") for v in empty["accounts"].values()} == {"adham"}
-    assert empty["profiles"][-1]["name"] == "ADHAM"
-else:
-    assert not (empty.get("accounts") or {})  # وضع عجائب البحر: مفيش حسابات ADHAM
+# النسختان تبدأان فارغة: مفيش حسابات ولا أسرار قبل ما المستخدم يضيف بنفسه
+assert not (empty.get("accounts") or {})
+assert empty.get("mode") == "own" and not empty.get("ai_keys")
 nav = friend.navigation_bar
 for tab in range(5):
     nav.selected_index = tab
