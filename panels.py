@@ -4,6 +4,7 @@
 عشان main.py يفضل صغير والملفات تترفع على GitHub من غير حد الحجم.
 """
 import os
+import re
 import time
 from datetime import datetime
 
@@ -751,11 +752,67 @@ def quick_bar():
         spacing=6)], spacing=0)
 
 
+AGENT_ICONS = {"edit": ft.Icons.EDIT_NOTE, "calendar": ft.Icons.CALENDAR_MONTH,
+               "forum": ft.Icons.FORUM, "insights": ft.Icons.INSIGHTS,
+               "travel_explore": ft.Icons.TRAVEL_EXPLORE, "image": ft.Icons.IMAGE,
+               "movie": ft.Icons.MOVIE, "link": ft.Icons.LINK, "hub": ft.Icons.HUB,
+               "smart_toy": ft.Icons.SMART_TOY}
+
+def new_agent_dialog():
+    data = agents_state()
+    name = ft.TextField(label="اسم المساعد", data="new-agent-name")
+    role = ft.TextField(label="دوره في سطر", data="new-agent-role")
+    prompt = ft.TextField(label="البرومبت", data="new-agent-prompt", multiline=True,
+                          min_lines=3, max_lines=6)
+    tools = {}
+    tool_row = []
+    for key, label in (("read", "قراءة"), ("reply", "رد"), ("publish", "نشر"),
+                       ("schedule", "جدولة")):
+        tools[key] = ft.Checkbox(label=label, value=key == "read",
+                                 data=f"new-agent-tool-{key}")
+        tool_row.append(tools[key])
+    when = ft.TextField(label="المواعيد (مثال: كل يوم ٨ م)", data="new-agent-when")
+    mode = ft.Dropdown(label="وضع التنفيذ", data="new-agent-mode", value="draft",
+                       options=[ft.dropdown.Option("draft", "مسودة تحتاج موافقة"),
+                                ft.dropdown.Option("auto", "تلقائي")])
+
+    def save(e):
+        title_ = (name.value or "").strip()
+        if not title_:
+            notify("اكتب اسم المساعد")
+            return
+        key = "custom-" + re.sub(r"\W+", "-", title_.lower())[:24] + str(len(data["items"]))
+        entry = {"key": key, "name": title_, "icon": "smart_toy", "custom": True,
+                 "mission": (role.value or "").strip() or "مساعد مخصص",
+                 "system": (prompt.value or "").strip() or "أنت مساعد مخصص لمهمة واحدة.",
+                 "tools": [k for k, box_ in tools.items() if box_.value],
+                 "mode": mode.value or "draft", "schedule": (when.value or "").strip(),
+                 "provider": "", "model": "", "chat": []}
+        data["items"].append(entry)
+        agents_save()
+        data["active"] = key
+        page.close(dialog)
+        notify("اتضاف المساعد")
+        render()
+
+    dialog = ft.AlertDialog(
+        modal=True, bgcolor=CARD, title=ft.Text("مساعد جديد", rtl=True),
+        content=ft.Column([name, role, prompt, ft.Text("الأدوات المسموحة", size=11),
+                           ft.Row(tool_row, wrap=True), when, mode], spacing=8,
+                          tight=True, scroll=ft.ScrollMode.AUTO, width=420),
+        actions=[ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),
+                 ft.ElevatedButton("حفظ", data="new-agent-save", bgcolor=BLUE,
+                                   color="#FFFFFF", on_click=save)])
+    page.open(dialog)
+
+
 def build(env):
     """يحقن احتياجات main() في مساحة أسماء الموديول ويرجّع الدوال الجاهزة."""
     globals().update(env)
     return {"media_assistant": media_assistant,
             "linker_assistant": linker_assistant,
             "quick_bar": quick_bar,
+            "new_agent_dialog": new_agent_dialog,
+            "AGENT_ICONS": AGENT_ICONS,
             "media_state": media_state,
             "media_generate": media_generate}
