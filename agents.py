@@ -6,6 +6,11 @@
 import re
 
 SPECIALISTS = [
+    {"key": "manager", "name": "المدير", "icon": "hub",
+     "mission": "يوزّع الطلب على المساعد المناسب ويجمع الردود — مش بينتج محتوى بنفسه",
+     "system": ("أنت المدير. بتقرأ طلب المستخدم وتقول أنهي مساعد يتولاه وليه، وتجمع ردوده "
+                "في إجابة واحدة مرتبة. ممنوع تألّف محتوى بنفسك: لو مفيش مساعد مناسب قول كده "
+                "واقترح مين ينفع.")},
     {"key": "writer", "name": "كاتب المحتوى", "icon": "edit",
      "mission": "بوست/ريل/كابشن بصوت الصفحة",
      "system": ("أنت كاتب محتوى عربي لصفحات محمد (يوتيوب، تيك توك، إنستجرام). اكتب بالعامية "
@@ -61,8 +66,9 @@ def defaults():
 
 
 def merge(saved):
-    """يدمج المحفوظ (برومبت/مزوّد/محادثة) مع التعريفات الحالية."""
-    saved = {item.get("key"): item for item in (saved or []) if isinstance(item, dict)}
+    """يدمج المحفوظ (برومبت/مزوّد/محادثة) مع التعريفات الحالية + المخصصين."""
+    raw = [item for item in (saved or []) if isinstance(item, dict)]
+    saved = {item.get("key"): item for item in raw}
     items = []
     for item in defaults():
         old = saved.get(item["key"]) or {}
@@ -72,6 +78,18 @@ def merge(saved):
         item["chat"] = [m for m in (old.get("chat") or [])
                         if isinstance(m, dict) and m.get("text")][-30:]
         items.append(item)
+    for entry in raw:  # المساعدين اللي المستخدم ضافهم بنفسه
+        key = entry.get("key") or ""
+        if not key or key in KEYS or not entry.get("custom"):
+            continue
+        items.append({"key": key, "name": entry.get("name") or key,
+                      "icon": entry.get("icon") or "smart_toy",
+                      "mission": entry.get("mission") or "مساعد مخصص",
+                      "system": entry.get("system") or "أنت مساعد مخصص لمهمة واحدة.",
+                      "provider": entry.get("provider") or "", "model": "",
+                      "chat": entry.get("chat") or [], "custom": True,
+                      "tools": entry.get("tools") or [], "mode": entry.get("mode") or "draft",
+                      "schedule": entry.get("schedule") or ""})
     return items
 
 
