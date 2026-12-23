@@ -2858,6 +2858,11 @@ def main(page: ft.Page):
             items = agents_mod.merge(saved)
             state["agents"] = {"items": items, "active": items[0]["key"],
                                "main": page.client_storage.get("agent_main") or [],
+                               "chats": page.client_storage.get(
+                                   f"agent_chats_{active_user()}") or [],
+                               "tasks": page.client_storage.get(
+                                   f"agent_tasks_{active_user()}") or [],
+                               "active_chat": "",
                                "busy": False, "error": "", "note": "", "actions": [],
                                "missing": [], "server": False,
                                "command": "", "input": ""}
@@ -2867,6 +2872,8 @@ def main(page: ft.Page):
         data = agents_state()
         page.client_storage.set("agents", data["items"])
         page.client_storage.set("agent_main", data["main"][-40:])
+        page.client_storage.set(f"agent_chats_{active_user()}", data.get("chats") or [])
+        page.client_storage.set(f"agent_tasks_{active_user()}", data.get("tasks") or [])
 
     def agents_context():
         api = api_state()
@@ -2965,6 +2972,14 @@ def main(page: ft.Page):
                 if to_main:
                     data["main"].append({"role": "assistant", "text": clean,
                                          "by": item["name"]})
+                    panel("agents_chat")()["messages"].append(
+                        {"role": "assistant", "text": clean, "by": item["name"],
+                         "note": note, "when": f"{datetime.now():%H:%M}",
+                         "action": (data.get("actions") or [None])[0]})
+                    task = next((t for t in data["tasks"]
+                                 if t["text"] == prompt and t["status"] == "شغال"), None)
+                    if task:
+                        task["status"] = "محتاج موافقة" if data.get("actions") else "خلص"
                 data["note"] = f"{item['name']} · {note}"
                 agents_save()
             except (ProviderError, ValueError, api_client.ApiError) as error:
@@ -2984,6 +2999,12 @@ def main(page: ft.Page):
         key = agents_mod.choose(command)
         item = agents_mod.find(data["items"], key)
         data["main"].append({"role": "user", "text": command})
+        chat = panel("agents_chat")()
+        chat["messages"].append({"role": "user", "text": command,
+                                 "when": f"{datetime.now():%Y-%m-%d %H:%M}", "by": "محمد"})
+        data["tasks"].append({"id": f"t{len(data['tasks']) + 1}",
+                              "text": command, "status": "شغال", "owner": item["name"],
+                              "when": f"{datetime.now():%Y-%m-%d %H:%M}", "chat": chat["id"]})
         data["active"] = key
         data["note"] = f"وزّعت الأمر على: {item['name']}"
         agent_run(key, command, to_main=True)
@@ -3059,7 +3080,7 @@ def main(page: ft.Page):
             "TRANSLATE_SYSTEM": TRANSLATE_SYSTEM, "ProviderError": ProviderError,
             "TEXT": TEXT, "IMAGE": IMAGE, "VIDEO": VIDEO, "store": store,
             "IMAGE_SIZES": IMAGE_SIZES, "navigate": navigate, "agents_state": agents_state,
-            "agents_save": agents_save, "re": re, "MUTED": MUTED,
+            "agents_save": agents_save, "agent_dispatch": agent_dispatch, "re": re, "MUTED": MUTED,
             "CARD": CARD, "GREEN": GREEN, "CYAN": CYAN, "BLUE": BLUE,
             "PURPLE": PURPLE, "LINE": LINE, "BG": BG, "title": title, "box": box,
             "active_user": active_user})[name]
@@ -3164,19 +3185,8 @@ def main(page: ft.Page):
                   for key, name in (("all", "الكل"), ("linked", "المربوط"),
                                     ("custom", "المخصص"))],
             ], wrap=True),
-            box(ft.Column([
-                title("المساعد الرئيسي", ft.Icons.AUTO_AWESOME),
-                ft.Text("اكتب أمرك بالعربي وهو يوزّعه على المساعد المناسب.", size=11,
-                        color=MUTED),
-                ft.TextField(hint_text="مثال: رتّب تعليقات النهاردة واقترح ردود",
-                             data="agent-command", text_size=12, value=data["command"],
-                             on_change=lambda e: data.__setitem__("command",
-                                                                  e.control.value or ""),
-                             on_submit=lambda e: agent_dispatch(e.control.value)),
-                ft.ElevatedButton("وزّع الأمر", data="agent-dispatch", bgcolor=PURPLE,
-                                  color="#FFFFFF",
-                                  on_click=lambda e: agent_dispatch(data["command"])),
-                *main_chat])),
+            panel("group_chat")(),
+            panel("tasks_panel")(),
             ft.Row(cards, wrap=True),
             *([*panel("media_assistant")(item["key"])] if item["key"] in ("image", "video") else
               [*panel("linker_assistant")()] if item["key"] == "linker" else
