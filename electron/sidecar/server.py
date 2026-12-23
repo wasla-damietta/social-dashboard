@@ -19,6 +19,7 @@ from providers import PROVIDERS, TEXT  # noqa: E402
 from providers import catalog, probe, store  # noqa: E402
 from providers.base import clean_key, key_shape  # noqa: E402
 import app_log  # noqa: E402
+import settings_api  # noqa: E402
 
 TOKEN = os.environ.get("SIDECAR_TOKEN") or ""
 PORT = int(os.environ.get("SIDECAR_PORT") or 0)
@@ -123,6 +124,12 @@ class Handler(BaseHTTPRequestHandler):
                                "keys": sum(len(v or []) for v in keys().values())})
         if path == "/providers":
             return self._send({"ok": True, "items": provider_payload()})
+        if path == "/settings":
+            return self._send(settings_api.state())
+        if path == "/backups":
+            return self._send(settings_api.backups())
+        if path == "/diagnostics":
+            return self._send(settings_api.diagnostics())
         return self._send({"ok": False, "message": "مش موجود"}, 404)
 
     def do_POST(self):  # noqa: N802
@@ -135,7 +142,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send({"ok": False, "message": "JSON غلط"}, 400)
         path = urlparse(self.path).path
         routes = {"/chat": chat, "/keys": add_key, "/keys/delete": drop_key,
-                  "/test": test_key}
+                  "/test": test_key,
+                  "/settings/downloadDir": settings_api.set_download_dir,
+                  "/settings/profile": settings_api.set_profile,
+                  "/settings/profile/add": settings_api.add_profile,
+                  "/backup/create": settings_api.create_backup,
+                  "/backup/restore": settings_api.restore_backup}
         handler = routes.get(path)
         if not handler:
             return self._send({"ok": False, "message": "مش موجود"}, 404)
