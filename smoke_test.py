@@ -1866,4 +1866,17 @@ _cards = _panels.session_panel("instagram", {}, {})
 assert any(getattr(c, "data", None) == "session-read-instagram" for c in walk(_cards[0]))
 print("session read ok")
 
+# ---------- تشخيص المتصفح: WebView2 / pythonnet / pywebview ----------
+import browser.window as _bw
+
+_diag = _bw.diagnose()
+assert {"pywebview", "webview2", "pythonnet", "last_error", "tried"} <= set(_diag)
+_title, _hint = _bw.problem()
+assert isinstance(_title, str) and _title and isinstance(_hint, str) and _hint
+assert isinstance(_bw.webview2_version(), str)
+assert _bw.RUNTIME_URL.startswith("https://")
+assert isinstance(_bw.log("smoke"), str)
+assert _diag["frozen"] in (True, False) and isinstance(_diag["exe"], str)
+print("browser diagnostics ok")
+
 print("smoke test ok")
