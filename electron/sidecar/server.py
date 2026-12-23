@@ -23,6 +23,7 @@ import settings_api  # noqa: E402
 import chats  # noqa: E402
 import content_api  # noqa: E402
 import publish_api  # noqa: E402
+import studio_api  # noqa: E402
 
 TOKEN = os.environ.get("SIDECAR_TOKEN") or ""
 PORT = int(os.environ.get("SIDECAR_PORT") or 0)
@@ -186,6 +187,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(publish_api.list_posts())
         if path == "/publishers":
             return self._send(publish_api.publishers())
+        if path == "/studio":
+            return self._send(studio_api.capabilities())
         return self._send({"ok": False, "message": "مش موجود"}, 404)
 
     def do_POST(self):  # noqa: N802
@@ -217,7 +220,8 @@ class Handler(BaseHTTPRequestHandler):
                   "/posts/save": publish_api.save_post,
                   "/posts/delete": publish_api.delete_post,
                   "/publishers/creds": publish_api.save_creds,
-                  "/publish": publish_api.publish}
+                  "/publish": publish_api.publish,
+                  "/studio/generate": studio_api.generate}
         handler = routes.get(path)
         if not handler:
             return self._send({"ok": False, "message": "مش موجود"}, 404)
