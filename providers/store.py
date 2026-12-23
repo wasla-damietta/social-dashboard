@@ -21,6 +21,32 @@ def path():
     return os.path.join(folder(), FILE)
 
 
+SNAPSHOT = "data.json"
+
+
+def snapshot_path():
+    """نسخة بيانات المستخدم في AppData — تعيش بعد تحديث التطبيق."""
+    return os.path.join(folder(), SNAPSHOT)
+
+
+def load_snapshot():
+    try:
+        with open(snapshot_path(), encoding="utf-8") as handle:
+            data = json.load(handle)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_snapshot(data):
+    """كتابة ذرّية: ملف مؤقت ثم استبدال، عشان التحديث ما يضيّعش البيانات."""
+    os.makedirs(folder(), exist_ok=True)
+    temp = snapshot_path() + ".tmp"
+    with open(temp, "w", encoding="utf-8") as handle:
+        json.dump(data, handle, ensure_ascii=False)
+    os.replace(temp, snapshot_path())
+
+
 class _Blob(ctypes.Structure):
     _fields_ = [("cbData", ctypes.c_uint32), ("pbData", ctypes.POINTER(ctypes.c_char))]
 
