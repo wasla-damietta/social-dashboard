@@ -2,9 +2,10 @@
 import random
 from urllib.parse import quote
 
-from .base import IMAGE, Media, Model, Provider, ProviderError, check, http, measure
+from .base import IMAGE, VIDEO, Media, Model, Provider, ProviderError, check, http, measure
 
 KEYED = "https://gen.pollinations.ai/image/{}"
+VIDEO_URL = "https://gen.pollinations.ai/video/{}"
 FREE = "https://image.pollinations.ai/prompt/{}"
 FREE_AREA = 768 * 768
 
@@ -28,7 +29,13 @@ class Pollinations(Provider):
     models = [Model("tongyi-mai/z-image-turbo", "Z-Image Turbo", IMAGE, 0.0,
                     "مجاني بدون مفتاح بحد 768 بكسل ومع شعار"),
               Model("black-forest-labs/flux.1-schnell", "FLUX schnell", IMAGE, 0.0,
-                    "سريع، ينزل بالمقاس تلقائياً")]
+                    "سريع، ينزل بالمقاس تلقائياً"),
+              Model("google/veo-3.1-fast", "Veo 3.1 Fast", VIDEO, None,
+                    "فيديو قصير — يحتاج مفتاح ورصيد"),
+              Model("bytedance/seedance-2.0-fast", "Seedance 2 Fast", VIDEO, None,
+                    "فيديو قصير — يحتاج مفتاح ورصيد"),
+              Model("alibaba/wan-2.2-fast", "Wan 2.2 Fast", VIDEO, None,
+                    "فيديو قصير — يحتاج مفتاح ورصيد")]
     sizes = [("ستوري 1080×1920", 1080, 1920), ("مربع 1080×1080", 1080, 1080),
              ("أفقي 1920×1080", 1920, 1080)]
     help = ("مفتاح مجاني من enter.pollinations.ai يفتح كل المقاسات وبلا شعار. "
@@ -37,7 +44,31 @@ class Pollinations(Provider):
     def ready(self, keys):
         return True  # المفتاح اختياري
 
-    def generate(self, creds, prompt, size, seed=None, model=None):
+    def video(self, creds, prompt, size, model, duration=4):
+        """فيديو من نص. Pollinations بيطلب مفتاح sk_ للفيديو (بخلاف الصور)."""
+        prompt = (prompt or "").strip()
+        if not prompt:
+            raise ProviderError("وصف الفيديو فارغ")
+        api_key = ((creds or {}).get("key") or "").strip()
+        if not api_key:
+            raise ProviderError("توليد الفيديو محتاج مفتاح Pollinations — الصور بتشتغل من غير "
+                                "مفتاح، الفيديو لأ", "auth")
+        width, height = int(size[0]), int(size[1])
+        params = {"model": model, "width": width, "height": height,
+                  "duration": max(1, int(duration or 4)), "nologo": "true"}
+        headers = {"authorization": f"Bearer {api_key}"}
+        url = VIDEO_URL.format(quote(prompt, safe=""))
+        response = check(http("GET", url, params=params, headers=headers), "Pollinations")
+        kind = (response.headers.get("content-type") or "").split(";")[0].strip()
+        if not kind.startswith("video/") or not response.content:
+            raise ProviderError("رد غير متوقع من Pollinations للفيديو، جرّب موديل تاني")
+        return Media(response.content, kind, url=str(response.request.url),
+                     width=width, height=height)
+
+    def generate(self, creds, prompt, size, seed=None, model=None, duration=None):
+        model = model or self.default_model(IMAGE)
+        if self.model_kind(model) == VIDEO:
+            return self.video(creds, prompt, size, model, duration)
         prompt = (prompt or "").strip()
         if not prompt:
             raise ProviderError("وصف الصورة فارغ")
