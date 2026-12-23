@@ -179,3 +179,114 @@ def current_url():
         return evaluate("location.href")
     except WindowError:
         return ""
+
+
+# ---------- تشخيص شامل: ليه المتصفح مش شغال على جهاز المستخدم ----------
+WEBVIEW2_GUID = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+RUNTIME_URL = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+NO_RUNTIME = ("WebView2 Runtime مش متسطّب على ويندوز. نزّله من الرابط الرسمي "
+              "(تثبيت ٢ ميجا، وبعدها اقفل التطبيق وافتحه تاني).")
+
+
+def webview2_version():
+    """نسخة WebView2 Runtime من الريجستري أو من مجلد التثبيت، '' يعني مش موجود."""
+    if not sys.platform.startswith("win"):
+        return ""
+    try:
+        import winreg
+    except ImportError:
+        winreg = None
+    if winreg is not None:
+        places = [(winreg.HKEY_LOCAL_MACHINE,
+                   r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\\" + WEBVIEW2_GUID),
+                  (winreg.HKEY_LOCAL_MACHINE,
+                   r"SOFTWARE\Microsoft\EdgeUpdate\Clients\\" + WEBVIEW2_GUID),
+                  (winreg.HKEY_CURRENT_USER,
+                   r"Software\Microsoft\EdgeUpdate\Clients\\" + WEBVIEW2_GUID)]
+        for root, path in places:
+            try:
+                with winreg.OpenKey(root, path) as key:
+                    value, _ = winreg.QueryValueEx(key, "pv")
+                if value:
+                    return str(value)
+            except OSError:
+                continue
+    for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles")):
+        if not base:
+            continue
+        folder = os.path.join(base, "Microsoft", "EdgeWebView", "Application")
+        try:
+            found = sorted(os.listdir(folder))
+        except OSError:
+            continue
+        for version in reversed(found):
+            if os.path.exists(os.path.join(folder, version, "msedgewebview2.exe")):
+                return version
+    return ""
+
+
+def pythonnet_ready():
+    """pythonnet (clr) هو اللي pywebview بيستخدمه على ويندوز."""
+    try:
+        import clr  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def diagnose():
+    """قاموس بالفحوصات: كل احتمال ليه قيمة واضحة، بيتكتب في browser.log."""
+    module, why, tried = load()
+    runtime = webview2_version()
+    return {"platform": sys.platform, "pywebview": module is not None,
+            "pywebview_error": why, "tried": tried,
+            "pythonnet": pythonnet_ready(), "webview2": runtime,
+            "window": STATE.get("window") is not None, "last_error": STATE.get("error") or "",
+            "frozen": bool(getattr(sys, "frozen", False)), "exe": sys.executable}
+
+
+def problem():
+    """(عنوان المشكلة، الحل المقترح) — جاهزين للعرض في شاشة المتصفح."""
+    found = diagnose()
+    if not found["pywebview"]:
+        return ("حزمة المتصفح الداخلي مش موجودة في النسخة",
+                "النسخة دي مش متسطّب فيها pywebview/pythonnet. حدّث التطبيق من لينك "
+                "الإصدار، أو افتح الصفحة في متصفح النظام.")
+    if sys.platform.startswith("win") and not found["webview2"]:
+        return ("WebView2 Runtime مش متسطّب", NO_RUNTIME)
+    if sys.platform.startswith("win") and not found["pythonnet"]:
+        return ("pythonnet مش متحمّل", "شغّل التطبيق تاني بعد التحديث؛ ولو استمر "
+                "افتح الصفحة في متصفح النظام.")
+    if found["last_error"]:
+        return ("المحرك موجود بس النافذة فشلت", found["last_error"][:300])
+    return ("المحرك جاهز", "افتح المتصفح، ولو النافذة طلعت بيضاء حدّث WebView2.")
+
+
+def log(note=""):
+    """يكتب تقرير الفحص في %APPDATA%\\SocialCounter\\browser.log — من غير أسرار."""
+    found = diagnose()
+    target = os.path.join(_data_folder(), "browser.log")
+    try:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "a", encoding="utf-8") as handle:
+            handle.write(
+                "%s %s pywebview=%s webview2=%s pythonnet=%s window=%s frozen=%s\n"
+                "  error=%s\n  tried=%s\n  exe=%s\n" % (
+                    time.strftime("%Y-%m-%d %H:%M:%S"), note or "-",
+                    "ok" if found["pywebview"] else "fail", found["webview2"] or "none",
+                    "ok" if found["pythonnet"] else "fail", found["window"],
+                    found["frozen"], (found["pywebview_error"] or found["last_error"] or "-")[:400],
+                    "، ".join(found["tried"]) or "-", found["exe"]))
+        return target
+    except OSError:
+        return ""
+
+
+def _data_folder():
+    """مجلد بيانات التطبيق — نفس مسار مفاتيح الذكاء (providers.store)."""
+    try:
+        from providers.store import folder
+        return folder()
+    except Exception:
+        base = os.environ.get("APPDATA") if sys.platform.startswith("win") else ""
+        return os.path.join(base or os.path.expanduser("~"), "SocialCounter")
