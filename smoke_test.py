@@ -1,4 +1,5 @@
 """فحص سريع: يبني كل الشاشات والنوافذ بصفحة وهمية وبيانات اختبار."""
+import sys
 from datetime import date, timedelta
 import re
 from unittest.mock import MagicMock
@@ -1880,5 +1881,13 @@ assert _bw.RUNTIME_URL.startswith("https://")
 assert isinstance(_bw.log("smoke"), str)
 assert _diag["frozen"] in (True, False) and isinstance(_diag["exe"], str)
 print("browser diagnostics ok")
+
+# ---------- تثبيت WebView2 من جوه التطبيق ----------
+_ok, _message = _bw.install_runtime()
+if not sys.platform.startswith("win"):
+    assert _ok is False and "ويندوز" in _message
+else:
+    assert isinstance(_message, str) and _message
+print("runtime install ok")
 
 print("smoke test ok")

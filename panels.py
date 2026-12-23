@@ -872,6 +872,21 @@ def chat_page(head, messages, composer, height=None,
     return ft.Column(inner.controls, spacing=8, expand=True, data="chat-page")
 
 
+def install_engine(e=None):
+    """تنزيل وتثبيت WebView2 من جوه التطبيق — من غير أي خطوة من المستخدم."""
+    def work():
+        ok, message = browser_window.install_runtime()
+        notify(message)
+        if ok:
+            try:
+                browser_window.close_window()
+            except Exception:
+                pass
+        render()
+
+    page.run_thread(work)
+
+
 def engine_card(problem, webview2, open_outside):
     """شاشة «محرك المتصفح مش متاح»: السبب بالحرف + الحل + بديل مضمون.
 
@@ -886,8 +901,10 @@ def engine_card(problem, webview2, open_outside):
                               data="browser-outside", bgcolor=BLUE, color="#FFFFFF",
                               on_click=lambda e: open_outside())]
     if not webview2:
-        rows.append(ft.TextButton("نزّل WebView2 Runtime", icon=ft.Icons.DOWNLOAD,
-                                  data="browser-runtime",
+        rows.append(ft.ElevatedButton("ثبّت محرك المتصفح تلقائياً", icon=ft.Icons.DOWNLOAD,
+                                      data="browser-install", bgcolor=PURPLE,
+                                      color="#FFFFFF", on_click=install_engine))
+        rows.append(ft.TextButton("أو نزّله بنفسك من مايكروسوفت", data="browser-runtime",
                                   on_click=lambda e: open_outside(browser_window.RUNTIME_URL)))
     return ft.Column(rows, spacing=8, alignment=ft.MainAxisAlignment.CENTER,
                      horizontal_alignment=ft.CrossAxisAlignment.CENTER)
@@ -1162,7 +1179,7 @@ def build(env):
     return {"media_assistant": media_assistant,
             "chat_bubble": chat_bubble, "chat_composer": chat_composer,
             "chat_page": chat_page, "session_read": session_read, "session_panel": session_panel, "read_error": read_error,
-            "engine_card": engine_card,
+            "engine_card": engine_card, "install_engine": install_engine,
             "linker_assistant": linker_assistant,
             "quick_bar": quick_bar,
             "platform_strip": platform_strip,
