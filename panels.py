@@ -752,6 +752,28 @@ def quick_bar():
         spacing=6)], spacing=0)
 
 
+def platform_strip():
+    """شريط كل المنصات تحت سطر العنوان، مقسّمة على تصنيفاتها (المربوط عليه نقطة خضرا)."""
+    groups = []
+    for head, names in CATEGORIES.items():
+        chips = [ft.ElevatedButton(
+            ALL[name][1], data=f"plat-strip-{name}",
+            bgcolor="#12343F" if linked_key(name) else CARD, color="#FFFFFF",
+            icon=ft.Icons.CIRCLE if linked_key(name) else ft.Icons.PUBLIC,
+            icon_color=GREEN if linked_key(name) else MUTED,
+            height=26,
+            on_click=lambda e, n=name: navigate(manager_url(n)))
+            for name in names if name in ALL]
+        if chips:
+            groups.append(ft.Row([
+                ft.Text(head, size=10, color=MUTED, width=64),
+                ft.Container(ft.Row(chips, spacing=5, scroll=ft.ScrollMode.AUTO),
+                             expand=True)], spacing=6,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER))
+    return ft.Container(ft.Column(groups, spacing=3, tight=True), bgcolor="#0A0F35",
+                        border=ft.border.all(1, LINE), border_radius=12,
+                        padding=ft.padding.symmetric(4, 8), data="plat-strip")
+
 AGENT_ICONS = {"edit": ft.Icons.EDIT_NOTE, "calendar": ft.Icons.CALENDAR_MONTH,
                "forum": ft.Icons.FORUM, "insights": ft.Icons.INSIGHTS,
                "travel_explore": ft.Icons.TRAVEL_EXPLORE, "image": ft.Icons.IMAGE,
@@ -940,6 +962,7 @@ def build(env):
     return {"media_assistant": media_assistant,
             "linker_assistant": linker_assistant,
             "quick_bar": quick_bar,
+            "platform_strip": platform_strip,
             "new_agent_dialog": new_agent_dialog,
             "AGENT_ICONS": AGENT_ICONS,
             "group_chat": group_chat, "tasks_panel": tasks_panel,
