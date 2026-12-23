@@ -1268,7 +1268,7 @@ print("inbox/stats/media ok")
 # ---------- المساعدون المتخصصون ----------
 import agents as ag
 
-assert len(ag.defaults()) == 8 and {a["key"] for a in ag.defaults()} == ag.KEYS
+assert len(ag.defaults()) == 9 and {a["key"] for a in ag.defaults()} == ag.KEYS
 assert {"image", "video", "linker"} <= ag.KEYS  # المساعدين الجدد
 assert ag.choose("اعمل صورة للقطة") == "image"
 assert ag.choose("عايز فيديو ريلز") == "video"
@@ -1326,7 +1326,7 @@ _nav6.on_change(MagicMock(control=_nav6))
 _c6 = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
 next(c for c in _c6 if getattr(c, "data", None) == "open-agents").on_click(None)
 _ag = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
-assert sum(1 for c in _ag if str(getattr(c, "data", "")).startswith("agent-card-")) == 8
+assert sum(1 for c in _ag if str(getattr(c, "data", "")).startswith("agent-card-")) == 9
 assert any(getattr(c, "data", None) == "agent-command" for c in _ag)
 assert any(getattr(c, "data", None) == "agent-system" for c in _ag)
 _banner = [c for c in _ag if getattr(c, "data", None) == "agents-context"]
