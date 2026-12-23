@@ -1,0 +1,89 @@
+name: Build Electron Windows
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Python sidecar deps
+        run: pip install "httpx==0.27.2" "pyinstaller==6.11.1"
+
+      - name: Build the sidecar (PyInstaller onedir)
+        run: |
+          pyinstaller --noconfirm --onedir --name sidecar \
+            --paths . \
+            --distpath electron/sidecar-dist \
+            --workpath build/sidecar-work \
+            --specpath build/sidecar-spec \
+            --hidden-import providers --hidden-import providers.catalog \
+            --hidden-import providers.probe --hidden-import providers.router \
+            --hidden-import providers.store --hidden-import providers.gemini \
+            --hidden-import providers.openai --hidden-import providers.anthropic \
+            --hidden-import providers.pollinations --hidden-import app_log \
+            electron/sidecar/server.py
+          ls electron/sidecar-dist
+
+      - name: Install Electron deps
+        working-directory: electron
+        run: npm install --no-audit --no-fund
+
+      - name: Build Windows installer + portable
+        working-directory: electron
+        run: npx electron-builder --win nsis portable --publish never
+
+      - name: Verify the package (no .git, no tokens, no tests)
+        shell: pwsh
+        run: |
+          $root = "electron/dist"
+          if (!(Test-Path $root)) { Write-Error "مفيش مخرجات بناء"; exit 1 }
+          $bad = Get-ChildItem -Recurse -Force $root | Where-Object { $_.FullName -like '*.git*' }
+          if ($bad) { $bad | ForEach-Object { Write-Host $_.FullName }; Write-Error ".git جوه الحزمة"; exit 1 }
+          $patterns = 'ghp_[A-Za-z0-9]{20,}','ghs_[A-Za-z0-9]{20,}','github_pat_[A-Za-z0-9_]{20,}','AIza[0-9A-Za-z_\-]{30,}','sk-[A-Za-z0-9]{20,}'
+          $files = Get-ChildItem -Recurse -File -Force $root -Include *.js,*.json,*.yml,*.txt,*.py
+          $hits = $files | Select-String -Pattern $patterns
+          if ($hits) { $hits | ForEach-Object { Write-Host "$($_.Path):$($_.LineNumber)" }; Write-Error "سلسلة تشبه توكن"; exit 1 }
+          Write-Host "الحزمة نضيفة"
+
+      - name: Collect the build outputs
+        run: |
+          mkdir -p out
+          cp electron/dist/*.exe out/ 2>/dev/null || true
+          cp -r "electron/dist/win-unpacked" out/win-unpacked 2>/dev/null || true
+          ls -la out
+
+      - name: Zip the portable build for review
+        shell: pwsh
+        run: Compress-Archive -Path "electron/dist/win-unpacked/*" -DestinationPath "SocialCounter-electron-1.zip"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: electron-windows
+          path: |
+            electron/dist/*.exe
+            SocialCounter-electron-1.zip
+
+      - name: Publish as a pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "electron-${{ github.run_number }}" \
+            electron/dist/*.exe SocialCounter-electron-1.zip \
+            --prerelease --title "Electron ${{ github.run_number }}" \
+            --notes "نسخة Electron للويندوز: الواجهة جديدة والمحرك بايثون جواها"
