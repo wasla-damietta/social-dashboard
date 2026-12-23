@@ -1,6 +1,9 @@
 name: Build Electron Windows
 
 on:
+  push:
+    branches: ["wasla-damietta-patch-1", "desktop-electron"]
+    paths: ["electron/**", ".github/workflows/electron.yml"]
   workflow_dispatch:
     inputs:
       branch:
