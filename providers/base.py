@@ -64,6 +64,12 @@ class Provider:
         found = self.models_of(kind)
         return found[0].id if found else ""
 
+    def model_kind(self, model_id):
+        for model in self.models:
+            if model.id == model_id:
+                return model.kind
+        return ""
+
     def cost_of(self, model_id):
         for model in self.models:
             if model.id == model_id:
