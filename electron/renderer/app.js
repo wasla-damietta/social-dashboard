@@ -24,6 +24,7 @@ const chatPanel = document.getElementById("chat-panel");
 const providersPanel = document.getElementById("providers-panel");
 const settingsPanel = document.getElementById("settings-panel");
 const contentPanel = document.getElementById("content-panel");
+const publishPanel = document.getElementById("publish-panel");
 const messagesBox = document.getElementById("messages");
 const chatInput = document.getElementById("chat-input");
 const chatSend = document.getElementById("chat-send");
@@ -67,12 +68,14 @@ async function select(id) {
   const isProviders = id === "providers";
   const isSettings = id === "settings";
   const isContent = id === "content";
+  const isPublish = id === "publish";
   shell.hidden = !isBrowser;
   chatPanel.hidden = !isChat;
   providersPanel.hidden = !isProviders;
   settingsPanel.hidden = !isSettings;
   contentPanel.hidden = !isContent;
-  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent;
+  publishPanel.hidden = !isPublish;
+  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish;
   const rect = shell.getBoundingClientRect();
   window.api.showBrowser(isBrowser, {
     left: Math.round(rect.left),
@@ -83,6 +86,7 @@ async function select(id) {
   if (isProviders) renderProviders();
   if (isSettings) window.SCSections.settings(settingsPanel);
   if (isContent) window.SCSections.content(contentPanel);
+  if (isPublish) window.SCSections.publish(publishPanel);
   if (isBrowser) {
     if (!urlInput.value) urlInput.value = "https://example.com";
     requestAnimationFrame(() => {
