@@ -2413,9 +2413,10 @@ def main(page: ft.Page):
                     try:
                         store.add_media({"kind": "image", "path": path, "prompt": prompt,
                                          "width": media.width or size[1],
-                                         "height": media.height or size[2]})
-                    except OSError:
-                        pass
+                                         "height": media.height or size[2],
+                                         "bytes": len(media.data)})
+                    except OSError as error:
+                        made["error"] = "اتولّدت بس مش اتسجلت في المكتبة: %s" % error
                     made.update(
                         data=base64.b64encode(media.data).decode(), url=media.url,
                         path=path, prompt=prompt,

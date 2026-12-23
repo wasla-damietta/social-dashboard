@@ -401,6 +401,15 @@ def studio_generate():
                                 f"{kind}-{datetime.now():%Y%m%d-%H%M%S}{media.extension}")
             with open(path, "wb") as handle:
                 handle.write(media.data)
+            # التسجيل في الفهرس لحظة التوليد — المكتبة بتقرا الفهرس مش المجلد
+            try:
+                store.add_media({"kind": kind, "path": path, "prompt": prompt,
+                                 "provider": pin or "auto",
+                                 "width": media.width or size[1],
+                                 "height": media.height or size[2],
+                                 "bytes": len(media.data)})
+            except OSError as error:
+                st["error"] = "اتولّد بس مش اتسجل في المكتبة: %s" % error
             st.update(made=path, note=result.note or "")
         except (ProviderError, ValueError, OSError) as error:
             st["error"] = str(error) or "تعذر التوليد"
