@@ -6,6 +6,7 @@ import random
 import re
 import subprocess
 import sys
+import time
 import tempfile
 import zipfile
 from datetime import date, datetime, timedelta
@@ -22,9 +23,10 @@ import httpx
 
 from plugins import (PLUGINS as PUBLISHERS, TEMPLATE as PLUGIN_TEMPLATE, JsonPlugin,
                      PublishError, describe as plugin_describe, parse_spec, plugin_key)
-from providers import IMAGE, KIND_NAME, PROVIDERS, TEXT, TEXT_PROVIDERS, ProviderError, Router
+from providers import IMAGE, KIND_NAME, PROVIDERS, TEXT, TEXT_PROVIDERS, VIDEO, ProviderError, Router
 from providers import store
 import agents as agents_mod
+import panels
 import secure
 import api.client as api_client
 import browser.page as browser_page
@@ -1349,7 +1351,8 @@ def main(page: ft.Page):
              "chat": [], "chat_busy": False, "home_all": False, "panel_days": 30,
              "pub": {"text": "", "sel": set(), "results": [], "busy": False, "media": "",
                      "when": ""},
-             "browser": None,
+             "browser": None, "nav_collapsed": False, "agent_seg": "agents",
+             "plat_seg": "link",
              "updated": page.client_storage.get("updated")}
     mode = page.client_storage.get("mode") or ("shared" if accounts else None)
     if not SHARED_OPTION:
@@ -3043,6 +3046,23 @@ def main(page: ft.Page):
                        *link_buttons(text, "agent-link")], spacing=2),
             bgcolor=BLUE if mine else CARD, border_radius=10, padding=10)
 
+    def panel(name):
+        """شاشات المساعدين الجديدة من panels.py باحتياجاتها من هنا."""
+        return panels.build({
+            "state": state, "render": render, "notify": notify, "page": page,
+            "posts": posts, "accounts": accounts, "ai_keys": ai_keys, "router": router,
+            "store_accounts": store_accounts, "active_user": active_user,
+            "open_providers": open_providers, "open_link": open_link,
+            "account_link": account_link, "base": base, "ALL": ALL, "FIELDS": FIELDS,
+            "NO_READ": NO_READ, "LOGIN_URLS": LOGIN_URLS,
+            "browser_window": browser_window, "arabic_prompt": arabic_prompt,
+            "TRANSLATE_SYSTEM": TRANSLATE_SYSTEM, "ProviderError": ProviderError,
+            "TEXT": TEXT, "IMAGE": IMAGE, "VIDEO": VIDEO, "store": store,
+            "IMAGE_SIZES": IMAGE_SIZES, "navigate": navigate, "MUTED": MUTED,
+            "CARD": CARD, "GREEN": GREEN, "CYAN": CYAN, "BLUE": BLUE,
+            "PURPLE": PURPLE, "LINE": LINE, "BG": BG, "title": title, "box": box,
+            "active_user": active_user})[name]
+
     def agents_view():
         data = agents_state()
         item = agents_mod.find(data["items"], data["active"])
@@ -3121,7 +3141,9 @@ def main(page: ft.Page):
                                   on_click=lambda e: agent_dispatch(data["command"])),
                 *main_chat])),
             ft.Row(cards, wrap=True),
-            box(ft.Column([
+            *([*panel("media_assistant")(item["key"])] if item["key"] in ("image", "video") else
+              [*panel("linker_assistant")()] if item["key"] == "linker" else
+              [box(ft.Column([
                 title(item["name"], ft.Icons.PERSON),
                 ft.Text(item["mission"], size=11, color=MUTED),
                 prompt_box, provider,
@@ -3134,7 +3156,7 @@ def main(page: ft.Page):
                                                   data.__setitem__("input", ""))),
                 ft.ElevatedButton("شغّل", data="agent-run", bgcolor=BLUE, color="#FFFFFF",
                                   on_click=lambda e: agent_run(data["active"], data["input"])),
-                *action_row])),
+                *action_row]))]),
             *([ft.Text(data["note"], size=11, color=CYAN)] if data["note"] else []),
             *([ft.Text(data["error"], size=12, color="#FF6B7A")] if data["error"] else []),
         ]
@@ -3845,6 +3867,7 @@ def main(page: ft.Page):
                     *([ft.ProgressBar(color=PURPLE, width=90)] if data["busy"] else [])]),
             tabs_row,
             bar,
+            panel("quick_bar")(),
             assistant_row,
             *([ft.Text(data["note"], size=11, color=CYAN)] if data["note"] else []),
             *([box(ft.Text(data["answer"], size=12, selectable=True))] if data["answer"] else []),
@@ -4151,6 +4174,11 @@ def main(page: ft.Page):
                 *([ft.Image(src=post["image"], width=140, fit=ft.ImageFit.CONTAIN,
                             border_radius=12)]
                   if post.get("image") and os.path.exists(post["image"]) else []),
+                *([ft.Row([ft.Icon(ft.Icons.MOVIE, color=CYAN, size=20),
+                           ft.Text(os.path.basename(post["video"]), size=11, color=MUTED),
+                           ft.TextButton("افتح", data=f"post-video-{post['id']}",
+                                         on_click=lambda e, p=post: page.launch_url("file://" + p["video"].replace("\\", "/")))])]
+                  if post.get("video") and os.path.exists(post["video"]) else []),
                 ft.Row([
                     ft.ElevatedButton("تعديل", on_click=lambda e, p=post: edit_post(p)),
                     ft.ElevatedButton("نسخ", on_click=lambda e, p=post: copy_post(p)),
@@ -4713,40 +4741,44 @@ def main(page: ft.Page):
             ]),
         ]
 
-    def growth_tab():
-        linked = user_keys()
-        rows = []
-        for key in linked:
-            info = stats.get(key, {})
+    def agents_screen():
+        seg = state["agent_seg"]
 
-            def cell(days):
-                value = follower_delta(history, key, days)
-                return ft.Text("—" if value is None else f"{value:+,}", size=13,
-                               color=MUTED if not value else (GREEN if value > 0 else "#FF6B7A"),
-                               width=70, text_align=ft.TextAlign.CENTER)
-            rows.append(ft.Container(ft.Row([
-                badge(key, 30),
-                ft.Text(account_name(key, accounts[key], True), expand=True, max_lines=1,
-                        overflow=ft.TextOverflow.ELLIPSIS),
-                ft.Text(f"{info['followers']:,}" if info.get("followers") is not None else "—",
-                        width=80, text_align=ft.TextAlign.CENTER),
-                cell(7), cell(30), cell(90)]),
-                on_click=lambda e, k=key: show(k)))
-        header = ft.Row([ft.Container(expand=True)] + [
-            ft.Text(t, size=11, color=MUTED, width=w, text_align=ft.TextAlign.CENTER)
-            for t, w in (("المتابعون", 80), ("7 أيام", 70), ("30 يوماً", 70), ("90 يوماً", 70))])
-        body_items = [header, *rows] if rows else [
-            ft.Text("اربط حساباتك لتظهر أرقام النمو.", color=MUTED)]
-        return [title("النمو", ft.Icons.TRENDING_UP),
-                ft.Text("تتراكم الأرقام كلما حدّثت التطبيق، فتظهر الفروق مع الوقت.",
-                        size=11, color=MUTED),
-                box(ft.Column(body_items, spacing=10))]
+        def pick(value):
+            state["agent_seg"] = value
+            render()
+
+        tabs = ft.Row([
+            ft.ElevatedButton("المساعدين", data="agent-tab-agents", expand=1,
+                              bgcolor=BLUE if seg == "agents" else CARD, color="#FFFFFF",
+                              on_click=lambda e: pick("agents")),
+            ft.ElevatedButton("أدوات الذكاء", data="agent-tab-ai", expand=1,
+                              bgcolor=BLUE if seg == "ai" else CARD, color="#FFFFFF",
+                              on_click=lambda e: pick("ai"))], spacing=8)
+        return [tabs, *(ai_tab() if seg == "ai" else agents_view())]
+
+    def platforms_screen():
+        seg = state["plat_seg"]
+
+        def pick(value):
+            state["plat_seg"] = value
+            render()
+
+        tabs = ft.Row([
+            ft.ElevatedButton("ربط الحسابات", data="plat-link", expand=1,
+                              bgcolor=BLUE if seg == "link" else CARD, color="#FFFFFF",
+                              on_click=lambda e: pick("link")),
+            ft.ElevatedButton("الألعاب والبث", data="plat-games", expand=1,
+                              bgcolor=BLUE if seg == "games" else CARD, color="#FFFFFF",
+                              on_click=lambda e: pick("games"))], spacing=8)
+        return [tabs, *(games_tab() if seg == "games" else index())]
 
     if desktop:
-        views = [home, games_tab, ai_tab, growth_tab, reports, index, content_tab,
-                 lambda: plugins_view(False), settings, browser_view]
-        TAB.update(reports=4, index=5, content=6, settings=8)
-        BROWSER_TAB = 9
+        views = [home, agents_screen, content_tab, reports, index, games_tab,
+                 lambda: plugins_view(False), ai_tab, browser_view, settings]
+        TAB.update(agents=1, content=2, reports=3, index=4, games=5, plugins=6, ai=7,
+                   browser=8, settings=9)
+        BROWSER_TAB = 8
     else:
         views = [home, reports, index, content_tab, settings]
         BROWSER_TAB = -1
@@ -4791,39 +4823,145 @@ def main(page: ft.Page):
         state["tab"] = tab
         state["detail"] = None
         state["view"] = "browser" if tab == BROWSER_TAB else None
-        nav.selected_index = tab
+        if desktop:
+            nav.select(tab)
+        else:
+            nav.selected_index = tab
         render()
 
     def show(key):
         state["detail"] = key
         render()
 
-    DESTINATIONS = [
-        (ft.Icons.HOME, "الرئيسية"),
-        *(((ft.Icons.SPORTS_ESPORTS, "الألعاب والبث"), (ft.Icons.SMART_TOY, "الذكاء"),
-           (ft.Icons.TRENDING_UP, "النمو")) if desktop else ()),
-        (ft.Icons.BAR_CHART, "التقارير"), (ft.Icons.EXPLORE, "الفهرس"),
-        (ft.Icons.EDIT_NOTE, "المحتوى"),
-        *(((ft.Icons.EXTENSION, "الإضافات"),) if desktop else ()),
-        (ft.Icons.SETTINGS, "الإعدادات"),
-        *(((ft.Icons.PUBLIC, "المتصفح"),) if desktop else ())]
     if desktop:
-        # قائمة جانبية ثابتة في كل واجهات الكمبيوتر
-        nav = ft.NavigationRail(
-            selected_index=0, extended=True, min_extended_width=190, bgcolor=CARD,
-            indicator_color=BLUE, label_type=ft.NavigationRailLabelType.NONE,
-            on_change=lambda e: go(e.control.selected_index),
-            leading=ft.Container(ft.Row([ft.Icon(ft.Icons.AUTO_AWESOME, color=CYAN),
-                                         ft.Text("عداد المنصات", weight=ft.FontWeight.BOLD)]),
-                                 padding=ft.padding.only(top=12, bottom=12)),
-            trailing=ft.Container(
-                ft.ElevatedButton("منشور جديد", icon=ft.Icons.SEND, data="rail-publish",
-                                  bgcolor=BLUE, color="#FFFFFF",
-                                  on_click=lambda e: open_publish()), padding=12),
-            destinations=[ft.NavigationRailDestination(icon=icon, label=label)
-                          for icon, label in DESTINATIONS])
+        # قائمة جانبية بعناوين أقسام + زر طيّ
+        GROUPS = [
+            (None, [(0, ft.Icons.HOME_OUTLINED, "الرئيسية"),
+                    (1, ft.Icons.SUPPORT_AGENT, "المساعدين")]),
+            ("المحتوى والتقارير", [(2, ft.Icons.EDIT_NOTE, "المحتوى"),
+                                   (3, ft.Icons.BAR_CHART, "التقارير")]),
+            ("المنصات", [(4, ft.Icons.EXPLORE, "الفهرس"),
+                         (5, ft.Icons.SPORTS_ESPORTS, "الألعاب والبث")]),
+            ("الأدوات", [(6, ft.Icons.EXTENSION, "الإضافات"),
+                         (7, ft.Icons.SMART_TOY, "الذكاء"),
+                         (8, ft.Icons.PUBLIC, "المتصفح")]),
+            (None, [(9, ft.Icons.SETTINGS, "الإعدادات")]),
+        ]
+        nav_rows, compact_hidden = [], []
+        column = ft.Column(spacing=2, scroll=ft.ScrollMode.AUTO, expand=True)
+
+        def nav_row(index, icon, label):
+            ic = ft.Icon(icon, size=18, color="#9AA6B5")
+            tx = ft.Text(label, size=13, color="#C9D1DC", max_lines=1,
+                         overflow=ft.TextOverflow.ELLIPSIS)
+            cont = ft.Container(
+                ft.Row([ic, tx], spacing=10,
+                       vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                padding=ft.padding.symmetric(horizontal=10, vertical=9),
+                border_radius=10, bgcolor=ft.Colors.TRANSPARENT, data=f"nav-{index}",
+                on_click=lambda e, i=index: go(i))
+            nav_rows.append((index, cont, ic, tx))
+            return cont
+
+        for head, items in GROUPS:
+            if head:
+                hidden = ft.Container(
+                    ft.Text(head, size=10, color=MUTED, weight=ft.FontWeight.BOLD),
+                    padding=ft.padding.only(left=12, top=12, bottom=4),
+                    data=f"nav-head-{head}", visible=not state["nav_collapsed"])
+                compact_hidden.append(hidden)
+                column.controls.append(hidden)
+            elif column.controls:
+                hidden = ft.Container(
+                    ft.Divider(height=1, color=LINE),
+                    padding=ft.padding.symmetric(vertical=6),
+                    visible=not state["nav_collapsed"])
+                compact_hidden.append(hidden)
+                column.controls.append(hidden)
+            column.controls += [nav_row(i, icon, text) for i, icon, text in items]
+
+        brand_box = ft.Container(
+            ft.Text("عداد المنصات", size=13, weight=ft.FontWeight.BOLD),
+            expand=True, visible=not state["nav_collapsed"])
+        toggle = ft.IconButton(
+            icon=ft.Icons.CHEVRON_LEFT if not state["nav_collapsed"] else ft.Icons.CHEVRON_RIGHT,
+            icon_size=18, data="nav-collapse",
+            on_click=lambda e: toggle_nav())
+        pub = ft.FilledButton("منشور جديد", icon=ft.Icons.SEND, data="rail-publish",
+                              bgcolor=BLUE, color="#FFFFFF",
+                              on_click=lambda e: open_publish(),
+                              visible=not state["nav_collapsed"])
+        pub_icon = ft.IconButton(icon=ft.Icons.SEND, data="rail-publish-icon",
+                                 bgcolor=BLUE,
+                                 icon_color="#FFFFFF", visible=state["nav_collapsed"],
+                                 on_click=lambda e: open_publish())
+        side = ft.Container(
+            ft.Column([ft.Row([ft.Icon(ft.Icons.AUTO_AWESOME, color=CYAN, size=18),
+                               brand_box, toggle], spacing=6,
+                              vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                       ft.Container(column, expand=True),
+                       ft.Column([pub, pub_icon], spacing=0, tight=True)],
+                      spacing=10, expand=True),
+            width=72 if state["nav_collapsed"] else 216, bgcolor=CARD, data="side-nav",
+            padding=ft.padding.symmetric(horizontal=6, vertical=10))
+
+        def paint():
+            narrow = state["nav_collapsed"]
+            for index, cont, ic, tx in nav_rows:
+                on = index == state["tab"]
+                cont.bgcolor = BLUE if on else ft.Colors.TRANSPARENT
+                ic.color = "#FFFFFF" if on else "#9AA6B5"
+                tx.color = "#FFFFFF" if on else "#C9D1DC"
+                tx.weight = ft.FontWeight.BOLD if on else ft.FontWeight.NORMAL
+                tx.visible = not narrow
+                cont.content.alignment = (ft.MainAxisAlignment.CENTER if narrow
+                                          else ft.MainAxisAlignment.START)
+
+        def toggle_nav():
+            state["nav_collapsed"] = not state["nav_collapsed"]
+            narrow = state["nav_collapsed"]
+            side.width = 72 if narrow else 216
+            toggle.icon = ft.Icons.CHEVRON_RIGHT if narrow else ft.Icons.CHEVRON_LEFT
+            brand_box.visible = not narrow
+            pub.visible = not narrow
+            pub_icon.visible = narrow
+            for control in compact_hidden:
+                control.visible = not narrow
+            paint()
+            page.update()
+
+        class SideNav:
+            def __init__(self, control):
+                self.control = control
+
+            @property
+            def visible(self):
+                return self.control.visible
+
+            @visible.setter
+            def visible(self, value):
+                self.control.visible = value
+
+            @property
+            def selected_index(self):
+                return state["tab"]
+
+            @selected_index.setter
+            def selected_index(self, value):
+                go(value)
+
+            def select(self, value):
+                state["tab"] = value
+                paint()
+
+            def on_change(self, e=None):
+                pass
+
+        nav = SideNav(side)
+        side.nav = nav
+        paint()
         page.add(ft.SafeArea(ft.Row([
-            nav, ft.VerticalDivider(width=1, color=LINE),
+            side, ft.VerticalDivider(width=1, color=LINE),
             ft.Container(body, padding=12, expand=True)], expand=True,
             vertical_alignment=ft.CrossAxisAlignment.STRETCH), expand=True))
     else:
@@ -4831,7 +4969,11 @@ def main(page: ft.Page):
             bgcolor=CARD, indicator_color=BLUE,
             on_change=lambda e: go(e.control.selected_index),
             destinations=[ft.NavigationBarDestination(icon=icon, label=label)
-                          for icon, label in DESTINATIONS])
+                          for icon, label in [(ft.Icons.HOME, "الرئيسية"),
+                                              (ft.Icons.BAR_CHART, "التقارير"),
+                                              (ft.Icons.EXPLORE, "الفهرس"),
+                                              (ft.Icons.EDIT_NOTE, "المحتوى"),
+                                              (ft.Icons.SETTINGS, "الإعدادات")]])
         page.navigation_bar = nav
         page.add(ft.SafeArea(ft.Container(body, padding=12, expand=True), expand=True))
     nav.visible = state["mode"] is not None
