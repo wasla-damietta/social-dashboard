@@ -45,12 +45,18 @@ let chatProvider = "";
 let active = "home";
 let ctxUrl = "";
 
+const GROUPS = ["home", "content", "studio", "browser", "settings"];
+
 function renderNav() {
   nav.innerHTML = "";
+  let lastGroup = -1;
   for (const section of SECTIONS) {
     const button = document.createElement("button");
     button.dataset.id = section.id;
-    button.className = section.id === active ? "active" : "";
+    const groupIndex = GROUPS.indexOf(section.id);
+    if (groupIndex > 0 && groupIndex !== lastGroup) button.classList.add("new-group");
+    if (groupIndex >= 0) lastGroup = groupIndex;
+    button.className = (section.id === active ? "active " : "") + button.className;
     button.innerHTML = `<span class="ico">${section.icon}</span><span>${section.label}</span>`;
     button.addEventListener("click", () => select(section.id));
     nav.appendChild(button);
@@ -340,6 +346,7 @@ chatInput.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendChat(); }
 });
 document.getElementById("chat-banner-action").addEventListener("click", () => select("providers"));
+document.getElementById("placeholder-action").addEventListener("click", () => select("providers"));
 
 /* ---------- المزوّدين ---------- */
 
