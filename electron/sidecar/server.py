@@ -20,6 +20,7 @@ from providers import catalog, probe, store  # noqa: E402
 from providers.base import clean_key, key_shape  # noqa: E402
 import app_log  # noqa: E402
 import settings_api  # noqa: E402
+import chats  # noqa: E402
 
 TOKEN = os.environ.get("SIDECAR_TOKEN") or ""
 PORT = int(os.environ.get("SIDECAR_PORT") or 0)
@@ -50,20 +51,59 @@ def provider_payload():
 
 def chat(payload):
     from providers.router import Router
-    messages = payload.get("messages") or []
-    system = payload.get("system") or "أنت مساعد مصري موجز وواضح."
-    turns = [(m.get("role", "user"), m.get("content", "")) for m in messages]
-    if not turns:
+    text = (payload.get("message") or "").strip()
+    chat_id = payload.get("chatId") or ""
+    provider = (payload.get("provider") or "").strip()
+    assistant_id = payload.get("assistantId") or ""
+    system = (payload.get("system") or "").strip()
+    history = []
+    if chat_id:
+        found = chats.get_chat({"id": chat_id})
+        if found.get("ok"):
+            stored = found["chat"]
+            history = [(m.get("role", "user"), m.get("content", ""))
+                       for m in stored.get("messages") or []]
+            if not assistant_id:
+                assistant_id = stored.get("assistant") or ""
+    if not system:
+        for item in chats.assistants()["items"]:
+            if item.get("id") == assistant_id:
+                system = item.get("system") or ""
+                break
+    if not system:
+        system = "أنت مساعد مصري موجز وواضح."
+    if not text and not history:
         return {"ok": False, "message": "اكتب رسالة الأول"}
+    turns = history + ([("user", text)] if text else [])
+    if chat_id and text:
+        chats.append(chat_id, "user", text)
     try:
-        result = Router(PROVIDERS, keys(), free_text=True).text(system, turns)
+        router = Router(PROVIDERS, keys(),
+                        pinned=({"*": provider} if provider else None),
+                        free_text=True)
+        result = router.text(system, turns)
         app_log.log("chat.reply", provider=result.provider.name, chars=len(result.value or ""))
-        return {"ok": True, "reply": result.value, "provider": result.provider.name,
-                "model": result.model, "note": result.note}
+        answer = {"ok": True, "reply": result.value, "provider": result.provider.name,
+                  "model": result.model, "note": result.note}
+        if chat_id:
+            answer["chat"] = chats.append(chat_id, "assistant", result.value,
+                                          {"provider": result.provider.name, "model": result.model})
+        return answer
     except Exception as error:  # noqa: BLE001 - السبب بيرجع للواجهة بالحرف
         message = str(error) or type(error).__name__
         app_log.log("chat.error", error=message[:160])
         return {"ok": False, "needKey": True, "message": message}
+
+
+def models(_payload=None):
+    items = []
+    for provider in provider_payload():
+        if not provider.get("ready"):
+            continue
+        has_key = bool(provider.get("keys"))
+        items.append({"key": provider["key"], "name": provider["name"],
+                      "hasKey": has_key, "free": provider.get("badge") == "مجاني"})
+    return {"ok": True, "items": items, "auto": "تلقائي"}
 
 
 def add_key(payload):
@@ -130,6 +170,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(settings_api.backups())
         if path == "/diagnostics":
             return self._send(settings_api.diagnostics())
+        if path == "/chats":
+            return self._send(chats.list_chats())
+        if path == "/assistants":
+            return self._send(chats.assistants())
+        if path == "/models":
+            return self._send(models())
         return self._send({"ok": False, "message": "مش موجود"}, 404)
 
     def do_POST(self):  # noqa: N802
@@ -147,7 +193,14 @@ class Handler(BaseHTTPRequestHandler):
                   "/settings/profile": settings_api.set_profile,
                   "/settings/profile/add": settings_api.add_profile,
                   "/backup/create": settings_api.create_backup,
-                  "/backup/restore": settings_api.restore_backup}
+                  "/backup/restore": settings_api.restore_backup,
+                  "/chats/new": chats.new_chat,
+                  "/chats/get": chats.get_chat,
+                  "/chats/delete": chats.delete_chat,
+                  "/chats/rename": chats.rename_chat,
+                  "/assistants/set": chats.set_assistant,
+                  "/assistants/add": chats.add_assistant,
+                  "/assistants/delete": chats.drop_assistant}
         handler = routes.get(path)
         if not handler:
             return self._send({"ok": False, "message": "مش موجود"}, 404)
