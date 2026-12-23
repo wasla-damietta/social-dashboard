@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'" />
+  <title>Social Counter</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="logo">◎</span>
+      <div>
+        <strong>Social Counter</strong>
+        <small>نسخة سطح المكتب</small>
+      </div>
+    </div>
+    <nav id="nav"></nav>
+    <div class="side-foot">الإصدار 0.1 · هيكل أولي</div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <h1 id="page-title">الرئيسية</h1>
+      <div class="topbar-actions">
+        <span class="pill" id="engine-pill">المحرك: متوقف</span>
+      </div>
+    </header>
+
+    <section class="browser-shell" id="browser-shell" hidden>
+      <div class="url-row">
+        <button class="icon" id="go-back" title="رجوع">›</button>
+        <input id="url" dir="ltr" placeholder="https://" spellcheck="false" />
+        <button class="primary" id="go">فتح</button>
+        <button class="icon" id="add-bookmark" title="أضف المفضلة الحالية">＋</button>
+      </div>
+      <div class="bookmarks" id="bookmarks"></div>
+    </section>
+
+    <section class="content" id="chat-panel" hidden>
+      <div class="banner" id="chat-banner" hidden>
+        <span id="chat-banner-text"></span>
+        <button class="primary small" id="chat-banner-action">حط مفتاح</button>
+      </div>
+      <div class="messages" id="messages"></div>
+      <div class="composer">
+        <textarea id="chat-input" rows="2" placeholder="اكتب رسالتك…"></textarea>
+        <button class="primary" id="chat-send">ابعت</button>
+      </div>
+    </section>
+
+    <section class="content" id="providers-panel" hidden>
+      <p class="hint">كل مزوّد بسطر واحد وبادج: مجاني / محتاج مفتاح / مدفوع. المفتاح بيتنضف تلقائياً
+        وقت اللصق، والاختبار بنداء حقيقي مجاني.</p>
+      <div class="providers" id="providers"></div>
+    </section>
+
+    <section class="content" id="content">
+      <div class="placeholder" id="placeholder">
+        <h2 id="placeholder-title">الرئيسية</h2>
+        <p>الهيكل جاهز — الشاشة دي هتتوصل بمحرك بايثون بعد الموافقة على الشكل.</p>
+      </div>
+    </section>
+  </main>
+
+  <div class="ctx" id="ctx" hidden>
+    <button data-act="rename">تعديل الاسم</button>
+    <button data-act="remove">حذف</button>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
