@@ -1,5 +1,5 @@
 """Anthropic Claude: نصوص. التكلفة تقريبية وتتغير، راجع موقع المزوّد."""
-from .base import TEXT, Model, Provider, ProviderError, check, http
+from .base import TEXT, Model, Provider, ProviderError, api_key, check, http
 
 API = "https://api.anthropic.com/v1/messages"
 VERSION = "2023-06-01"
@@ -14,7 +14,7 @@ class Anthropic(Provider):
 
     def chat(self, creds, system, turns, model=None):
         response = check(http("POST", API, headers={
-            "x-api-key": creds["key"], "anthropic-version": VERSION,
+            "x-api-key": api_key(creds.get("key")), "anthropic-version": VERSION,
             "content-type": "application/json"},
             json={"model": model or self.default_model(TEXT), "max_tokens": 1200,
                   "system": system,

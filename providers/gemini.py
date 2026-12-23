@@ -1,5 +1,5 @@
 """Google Gemini: نصوص. التكلفة تقريبية وتتغير، راجع موقع المزوّد."""
-from .base import TEXT, Model, Provider, ProviderError, check, http
+from .base import TEXT, Model, Provider, ProviderError, api_key, check, http
 
 API = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
 
@@ -14,7 +14,7 @@ class Gemini(Provider):
 
     def chat(self, creds, system, turns, model=None):
         response = check(http("POST", API.format(model or self.default_model(TEXT)),
-                              headers={"x-goog-api-key": creds["key"],
+                              headers={"x-goog-api-key": api_key(creds.get("key")),
                                        "content-type": "application/json"},
                               json={"systemInstruction": {"parts": [{"text": system}]},
                                     "contents": [

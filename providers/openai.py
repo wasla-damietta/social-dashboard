@@ -1,5 +1,6 @@
 """OpenAI: نصوص وصور بمفتاح واحد. التكلفة تقريبية وتتغير، راجع موقع المزوّد."""
-from .base import IMAGE, TEXT, Media, Model, Provider, ProviderError, check, http, measure
+from .base import (IMAGE, TEXT, Media, Model, Provider, ProviderError, api_key, check,
+                   http, measure)
 
 API = "https://api.openai.com/v1"
 
@@ -16,7 +17,8 @@ class OpenAI(Provider):
     help = "مفتاح من platform.openai.com مع رصيد مدفوع مسبقاً."
 
     def _headers(self, creds):
-        return {"authorization": f"Bearer {creds['key']}", "content-type": "application/json"}
+        return {"authorization": f"Bearer {api_key(creds.get('key'))}",
+                "content-type": "application/json"}
 
     def chat(self, creds, system, turns, model=None):
         response = check(http("POST", f"{API}/chat/completions", headers=self._headers(creds),

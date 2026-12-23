@@ -2,7 +2,7 @@
 import random
 from urllib.parse import quote
 
-from .base import IMAGE, VIDEO, Media, Model, Provider, ProviderError, check, http, measure
+from .base import IMAGE, VIDEO, Media, Model, Provider, ProviderError, api_key, check, http, measure
 
 KEYED = "https://gen.pollinations.ai/image/{}"
 VIDEO_URL = "https://gen.pollinations.ai/video/{}"
@@ -49,14 +49,14 @@ class Pollinations(Provider):
         prompt = (prompt or "").strip()
         if not prompt:
             raise ProviderError("وصف الفيديو فارغ")
-        api_key = ((creds or {}).get("key") or "").strip()
-        if not api_key:
+        api_key_value = api_key((creds or {}).get("key"))
+        if not api_key_value:
             raise ProviderError("توليد الفيديو محتاج مفتاح Pollinations — الصور بتشتغل من غير "
                                 "مفتاح، الفيديو لأ", "auth")
         width, height = int(size[0]), int(size[1])
         params = {"model": model, "width": width, "height": height,
                   "duration": max(1, int(duration or 4)), "nologo": "true"}
-        headers = {"authorization": f"Bearer {api_key}"}
+        headers = {"authorization": f"Bearer {api_key_value}"}
         url = VIDEO_URL.format(quote(prompt, safe=""))
         response = check(http("GET", url, params=params, headers=headers), "Pollinations")
         kind = (response.headers.get("content-type") or "").split(";")[0].strip()
@@ -76,12 +76,12 @@ class Pollinations(Provider):
         seed = seed or random.randrange(1, 1_000_000)
         params = {"seed": seed, "nologo": "true", "private": "true"}
         headers = {}
-        api_key = ((creds or {}).get("key") or "").strip()
-        if api_key:
+        api_key_value = api_key((creds or {}).get("key"))
+        if api_key_value:
             url = KEYED.format(quote(prompt, safe=""))
             params.update({"model": model or self.default_model(IMAGE),
                            "width": width, "height": height})
-            headers["authorization"] = f"Bearer {api_key}"
+            headers["authorization"] = f"Bearer {api_key_value}"
         else:
             url = FREE.format(quote(prompt, safe=""))
             scale = min(1.0, (FREE_AREA / (width * height)) ** 0.5)
@@ -94,6 +94,6 @@ class Pollinations(Provider):
         made_w, made_h = dimensions(response.content, response, width, height)
         media = Media(response.content, kind, url=str(response.request.url),
                       width=made_w, height=made_h)
-        if not api_key:
+        if not api_key_value:
             media.capped = f"بدون مفتاح: النسخة المجانية بحد 768 بكسل، فالمقاس الحقيقي {made_w}×{made_h}"
         return media

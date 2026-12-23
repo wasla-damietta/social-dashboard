@@ -1,5 +1,45 @@
 """أساس مزوّدي الذكاء: القدرات والموديلات والتكلفة، بواجهة واحدة لكل مزوّد."""
+import json
+import re
+
 import httpx
+
+KEY_SHAPE = re.compile(r"[A-Za-z0-9_\-\.\:]{16,}")
+
+
+def api_key(value):
+    """مفتاح نقي للهيدر: لو المستخدم لصق نص فيه عربي أو مسافات، نستخرج المفتاح منه.
+
+    الهيدر في HTTP لازم ASCII، فأي حرف عربي جواه بيرمي UnicodeEncodeError
+    (ascii codec). هنا بنصلّح المصدر ونقول للمستخدم السبب بالعربي لو مفيش مفتاح.
+    """
+    value = (value or "").strip()
+    if not value:
+        return ""
+    if value.isascii() and " " not in value:
+        return value
+    found = KEY_SHAPE.findall(value)
+    if found:
+        return max(found, key=len)
+    raise ProviderError("المفتاح فيه حروف عربية أو رموز غريبة — انسخ المفتاح من موقع "
+                        "المزوّد لوحده والصقه من غير أي كلام معاه", "auth")
+
+
+def ascii_headers(headers):
+    """كل قيمة هيدر لازم ASCII — وإلا الطلب بيفشل بخطأ ترميز غامض."""
+    clean = {}
+    for name, value in (headers or {}).items():
+        text = str(value)
+        if not text.isascii():
+            raise ProviderError("قيمة غير مسموحة في طلب الشبكة (" + name + ") — "
+                                "غالباً المفتاح فيه حروف عربية", "auth")
+        clean[name] = text
+    return clean
+
+
+def json_body(payload):
+    """جسم الطلب UTF-8 صريح — مش معتمد على أي ترميز افتراضي."""
+    return json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
 TEXT, IMAGE, VIDEO = "text", "image", "video"
 KIND_NAME = {TEXT: "نص", IMAGE: "صورة", VIDEO: "فيديو"}
@@ -89,10 +129,18 @@ class Provider:
 
 def http(method, url, **kwargs):
     kwargs.setdefault("timeout", 180)
+    payload = kwargs.pop("json", None)
+    headers = dict(kwargs.get("headers") or {})
+    if payload is not None:
+        kwargs["content"] = json_body(payload)
+        headers.setdefault("content-type", "application/json; charset=utf-8")
+    kwargs["headers"] = ascii_headers(headers)
     try:
         return httpx.request(method, url, **kwargs)
     except httpx.HTTPError:
         raise ProviderError("تعذر الاتصال بالإنترنت", "net")
+    except UnicodeError:
+        raise ProviderError("الطلب فيه حروف غير مدعومة — غالباً المفتاح فيه عربي", "auth")
 
 
 def check(response, who="الخدمة"):
