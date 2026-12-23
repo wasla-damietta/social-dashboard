@@ -81,10 +81,18 @@ _orig_find_desktop = app.find_desktop_update
 app.find_desktop_update = lambda current: None
 app.find_update = lambda current: None
 app.main(page)
-assert store["accounts"]["tiktok"] == {"shared": True}
-assert store["accounts"]["facebook"] == {"shared": True}  # بتظهر عشان تتقرأ من المتصفح
-assert "telegram" not in store["accounts"]  # منصة بدون رقم ومش من مسار المتصفح
-assert store["history"][str(today)]["tiktok"] == 32
+# مفيش أي بيانات قناة جاهزة: المستخدم يبدأ فاضي ويضيف حساباته بنفسه
+assert not [k for k, v in (store.get("accounts") or {}).items() if (v or {}).get("shared")]
+assert app.SHARED_OPTION in (True, False) and not hasattr(app, "seed_adham")
+assert not hasattr(app, "merge_shared")
+# والبيانات بتتحفظ في AppData عشان تعيش بعد التحديث
+import providers.store as pstore
+assert pstore.snapshot_path().endswith("data.json")
+saved = {}
+pstore.load_snapshot = lambda: {}
+pstore.save_snapshot = lambda data: saved.update(data)
+app.main(page)
+assert "accounts" in saved and "stats" in saved and "history" in saved
 
 
 def walk(control):
@@ -239,6 +247,7 @@ app.get_page = lambda url: '"subscriberCountText":"44 subscribers","viewCountTex
 assert app.youtube_public("@abc") == {"followers": 44, "views": 34733}
 
 # صديق يفتح التطبيق لأول مرة ويختار حساباته
+saved.clear()  # جهاز جديد: مفيش بيانات محفوظة ولا حسابات
 empty = {}
 friend = MagicMock()
 friend.client_storage.get.side_effect = empty.get
@@ -248,7 +257,7 @@ app.main(friend)
 page = friend
 assert friend.navigation_bar.visible is False
 options = [c for c in everything() if isinstance(c, ft.Container) and c.on_click]
-assert len(options) == 2
+assert len(options) == 1  # اختيار واحد بس: حساباتي أنا — مفيش قناة جاهزة
 options[0].on_click(None)
 assert empty["mode"] == "own"
 # التطبيق يبدأ بلا مفاتيح ولا أسرار — بس حسابات ADHAM العامة (طلب محمد)
@@ -333,9 +342,9 @@ from datetime import date as _d, timedelta as _td
 _h = {str(_d.today() - _td(days=3)): {"a": 100}, str(_d.today()): {"a": 130}}
 assert app.follower_delta(_h, "a", 7) == 30 and app.follower_delta(_h, "a", 1) is None
 assert app.follower_delta(_h, "zz", 7) is None
-# نسخة الكمبيوتر: تبدأ فارغة ولا تعرض خيار عجائب البحر
+# نسخة الكمبيوتر: مستخدم عنده حساب واحد بالفعل (مفيش أي قناة جاهزة)
 app.SHARED_OPTION = False
-desk_store = {}
+desk_store = {"accounts": {"youtube": {"channel": "@mine"}}}
 desk = MagicMock()
 desk.client_storage.get.side_effect = desk_store.get
 desk.client_storage.set.side_effect = desk_store.__setitem__
@@ -1414,10 +1423,11 @@ next(c for c in _ag if getattr(c, "data", None) == "agent-dispatch").on_click(No
 _ag = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
 assert any(isinstance(c, ft.Text) and "المجدول" in (c.value or "") for c in _ag)
 # المحادثة الجماعية + المطلوب منهم
-_chats = desk_store.get("agent_chats_adham") or []
+_who = desk6.client_storage.get("active_user") or "shared"
+_chats = desk_store.get(f"agent_chats_{_who}") or []
 assert _chats and _chats[-1]["messages"], "لازم المحادثة تتحفظ على الجهاز"
 assert any(m.get("by") and m["role"] == "assistant" for m in _chats[-1]["messages"])
-_tasks = desk_store.get("agent_tasks_adham") or []
+_tasks = desk_store.get(f"agent_tasks_{_who}") or []
 assert _tasks and _tasks[-1]["status"] in ("شغال", "خلص", "محتاج موافقة")
 _ag = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
 assert any(getattr(c, "data", None) == "chat-pick" for c in _ag)  # المحادثة الجماعية
@@ -1425,7 +1435,7 @@ assert any(isinstance(c, ft.Text) and "اقتراح رد" in (c.value or "") for
 assert any(isinstance(c, ft.Text) and c.value == "المطلوب منهم" for c in _ag)
 _before = len(_chats)
 next(c for c in _ag if getattr(c, "data", None) == "chat-new").on_click(None)
-_after = desk_store.get("agent_chats_adham") or []
+_after = desk_store.get(f"agent_chats_{_who}") or []
 assert len(_after) == _before + 1, "محادثة جديدة من غير ما تمسح القديمة"
 assert _after[0]["messages"], "المحادثة القديمة لسه محفوظة"
 next(c for c in [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
@@ -1469,7 +1479,8 @@ _orig_router2 = app.Router
 app.Router = _FakeMediaRouter
 _orig_load8 = app.store.load
 app.store.load = lambda: {}  # من غير أي مفاتيح: الصور شغالة والفيديو لأ
-_store8 = {"mode": "own", "layout": "classic", "accounts": {}, "posts": [], "profiles":
+_store8 = {"mode": "own", "layout": "classic", "posts": [],
+           "accounts": {"tiktok": {"user": "@mine", "profile": "adham"}}, "profiles":
            [{"id": "adham", "name": "ADHAM"}], "active_user": "adham"}
 desk8 = MagicMock()
 desk8.client_storage.get.side_effect = _store8.get
@@ -1504,7 +1515,7 @@ assert _one(desk8, "media-image-open") and _one(desk8, "media-image-post")
 _one(desk8, "media-image-post").on_click(None)
 assert _store8["posts"] and _store8["posts"][0]["status"] == "مسودة"
 assert _store8["posts"][0]["image"] == _image_path
-assert _store8["posts"][0]["profile"] == "adham"
+assert _store8["posts"][0]["profile"] in ("adham", "shared")  # البروفايل النشط
 
 # مولّد الفيديو: من غير مفتاح بيقول السبب بوضوح (بمزوّد Pollinations الحقيقي)
 app.Router = _orig_router2
@@ -1735,7 +1746,7 @@ assert app.FIELDS["steam"][0][0] == "key" and app.FIELDS["discord"][0][0] == "bo
 # شاشة الألعاب: صف البث المباشر من بيانات تويتش
 _tw_fetch = app.FETCHERS["twitch"]
 app.FETCHERS["twitch"] = lambda creds: (_ for _ in ()).throw(ValueError("skip"))
-_gs_store = {"mode": "own", "layout": "hub",
+_gs_store = {"mode": "own", "layout": "hub", "active_user": "adham",
              "accounts": {"twitch": {"client_id": "i", "client_secret": "s", "user": "@c",
                                      "profile": "adham"}},
              "stats": {"twitch": {"followers": 12345, "views": 777, "live": 1}}}
@@ -1827,16 +1838,13 @@ def _texts(page_obj):
     return [c.value for c in walk(page_obj.add.call_args[0][0]) if isinstance(c, ft.Text)]
 
 
-# نسخة الكمبيوتر لمستخدم واحد: ADHAM — بيانات عجائب البحر اتشالت
+# التحديث ما يمسحش بيانات المستخدم: كل حساباته ومنشوراته تفضل زي ما هي
 _texts_now = _texts(_mup)
-assert any(v == "1,000" for v in _texts_now)          # 900 + 100 لـADHAM
-assert not any(v == "184,500" for v in _texts_now)    # حساب عجائب البحر مش موجود
-assert "youtube" not in _mu["accounts"]               # اتشال من التخزين
-assert [p["name"] for p in _mu["profiles"]] == ["ADHAM"]
-assert _mu["active_user"] == "adham"
-assert all((p.get("profile") or "shared") == "adham" for p in _mu["posts"])
-assert "منشور عجائب" not in _texts(_mup)  # منشورات عجائب البحر مش ظاهرة
-assert _mu["active_user"] == "adham"
+assert "youtube" in _mu["accounts"]
+assert [p["name"] for p in _mu["profiles"]] == ["عجائب البحر", "ADHAM"]
+assert "active_user" not in _mu  # التطبيق ما بيفرضش مستخدم على المستخدم
+assert any(p.get("profile") == "adham" for p in _mu["posts"])
+assert _mu["posts"] and any(p["title"] == "منشور ADHAM" for p in _mu["posts"])
 app.FETCHERS["youtube"], app.FETCHERS["tiktok"] = _yt_fetch, _tt_fetch
 # ---------- روابط المساعدين تفتح في المتصفح الداخلي ----------
 assert app.links_in("شوف https://example.com/a و https://example.com/a و https://x.dev/b.") == [

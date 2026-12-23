@@ -550,33 +550,6 @@ AUTO = set(FIELDS)
 
 
 
-SHARED_URL = ("https://raw.githubusercontent.com/wasla-damietta/"
-              "agaeb-elbahr-metrics/main/data/metrics.json")
-
-
-def load_shared():
-    return get_json(SHARED_URL, {})
-
-
-def merge_shared(data, accounts, stats, history, errors, hidden):
-    """يضيف أرقام الملف المشترك دون استبدال ما ربطه المستخدم بنفسه."""
-    for key, info in data.get("platforms", {}).items():
-        mine = key in accounts and not accounts[key].get("shared")
-        if not panels.shared_show(key, info, key in ALL, key in hidden, mine):
-            continue
-        accounts[key] = {"shared": True}
-        stats[key] = {m: info[m] for m in ("followers", "views", "likes", "comments", "posts", "handle")
-                      if info.get(m) is not None}
-        if info.get("stale"):
-            errors[key] = "تعذرت قراءة المنصة، وهذا آخر رقم معروف"
-        else:
-            errors.pop(key, None)
-    for day in data.get("history", []):
-        for key, value in day.get("followers", {}).items():
-            if value is not None and accounts.get(key, {}).get("shared"):
-                history.setdefault(day["date"], {})[key] = value
-
-
 RELEASE_URL = "https://api.github.com/repos/wasla-damietta/social-dashboard/releases/latest"
 LINKS = {
     "youtube": "https://www.youtube.com/{}", "tiktok": "https://www.tiktok.com/{}",
@@ -1219,7 +1192,7 @@ def main(page: ft.Page):
     page.padding = 0
 
     accounts = secure.open_all(page.client_storage.get("accounts") or {})
-    profiles = page.client_storage.get("profiles") or [{"id": "shared", "name": "عجائب البحر"}]
+    profiles = page.client_storage.get("profiles") or [{"id": "shared", "name": "حساباتي"}]
 
     def active_user():
         return page.client_storage.get("active_user") or "shared"
@@ -1278,30 +1251,6 @@ def main(page: ft.Page):
                                        color="#FFFFFF", on_click=save)])
         page.open(dialog)
 
-    def drop_shared():
-        """نسخة الكمبيوتر بقت لمستخدم واحد: ADHAM بس — بيانات عجائب البحر تتشال."""
-        nonlocal posts
-        gone = [k for k, v in accounts.items()
-                if (v or {}).get("profile", "shared") != "adham"]
-        for key in gone:
-            accounts.pop(key, None)
-            stats.pop(key, None)
-            errors.pop(key, None)
-        for day in list(history):
-            entry = history.get(day) or {}
-            if isinstance(entry, dict):
-                for key in gone:
-                    entry.pop(key, None)
-        posts = [p for p in posts if (p.get("profile") or "shared") == "adham"]
-        profiles[:] = [p for p in profiles if p.get("id") == "adham"] or [
-            {"id": "adham", "name": "ADHAM"}]
-        page.client_storage.set("profiles", profiles)
-        page.client_storage.set("active_user", "adham")
-        page.client_storage.set("posts", posts)
-        page.client_storage.set("stats", stats)
-        page.client_storage.set("history", history)
-        store_accounts()
-
     def link_account(key):
         """يفتح صفحة تسجيل الدخول جوه المتصفح الداخلي — محمد يسجل بنفسه."""
         url = LOGIN_URLS.get(base(key))
@@ -1310,27 +1259,29 @@ def main(page: ft.Page):
             return
         open_link(url)
 
-    def seed_adham():
-        """ملف ADHAM وحساباته التلاتة — مرة واحدة بس، بلا أي أسرار."""
-        if any(item["id"] == "adham" for item in profiles):
-            return
-        profiles.append({"id": "adham", "name": "ADHAM"})
-        page.client_storage.set("profiles", profiles)
-        for platform, creds in (
-                ("tiktok", {"user": "@a7d7hh"}),
-                ("youtube", {"channel": "@A7D7H"}),
-                ("instagram", {"user": "adham_mohamed411"})):
-            accounts[platform + "#adham"] = {**creds, "label": "ADHAM", "profile": "adham"}
-        store_accounts()
+    def persist():
+        """نسخة كاملة في AppData — الحسابات والأرقام تفضل بعد التحديث."""
+        try:
+            store.save_snapshot({"accounts": secure.seal_all(accounts), "stats": stats,
+                                 "history": history, "posts": posts})
+        except OSError:
+            pass
 
     def store_accounts():
         """يخزّن نسخة مشفّرة، والقيم في الذاكرة تفضل مقروءة."""
         page.client_storage.set("accounts", secure.seal_all(accounts))
+        persist()
     stats = page.client_storage.get("stats") or {}
     history = page.client_storage.get("history") or {}
     goals = page.client_storage.get("goals") or {}
     income = page.client_storage.get("income") or []
     posts = page.client_storage.get("posts") or []
+    saved = store.load_snapshot()  # بيانات المستخدم في AppData: بتفضل بعد أي تحديث
+    if saved:
+        accounts = secure.open_all(saved.get("accounts") or accounts)
+        stats = saved.get("stats") or stats
+        history = saved.get("history") or history
+        posts = saved.get("posts") or posts
     errors = {}
     for stale in [k for k, v in accounts.items() if not v.get("shared") and base(k) not in FETCHERS]:
         accounts.pop(stale)  # حسابات يدوية من إصدارات سابقة
@@ -1350,9 +1301,7 @@ def main(page: ft.Page):
              "browser": None, "nav_collapsed": False, "agent_seg": "agents",
              "plat_seg": "link",
              "updated": page.client_storage.get("updated")}
-    mode = page.client_storage.get("mode") or ("shared" if accounts else None)
-    if not SHARED_OPTION:
-        mode = "own"
+    mode = "own" if accounts else None
     state["mode"] = mode
     page.fonts = {"Tajawal": "/fonts/tajawal_regular.ttf"}
     page.theme = ft.Theme(font_family="Tajawal")
@@ -1412,12 +1361,6 @@ def main(page: ft.Page):
 
         def work():
             try:
-                if state["mode"] == "shared":
-                    try:
-                        merge_shared(load_shared(), accounts, stats, history, errors, hidden)
-                        store_accounts()
-                    except (ValueError, KeyError, TypeError, AttributeError):
-                        notify("تعذر تحميل أرقام عجائب البحر")
                 for key, creds in list(accounts.items()):
                     if creds.get("shared"):
                         continue
@@ -1437,6 +1380,7 @@ def main(page: ft.Page):
                         del history[old]
                 page.client_storage.set("stats", stats)
                 page.client_storage.set("history", history)
+                persist()
                 state["updated"] = f"{datetime.now():%Y-%m-%d %H:%M}"
                 page.client_storage.set("updated", state["updated"])
             finally:
@@ -1532,7 +1476,6 @@ def main(page: ft.Page):
                     text_align=ft.TextAlign.CENTER),
             ft.Text("ماذا تريد أن تتابع؟", color=MUTED, text_align=ft.TextAlign.CENTER),
             option("own", ft.Icons.PERSON, "حساباتي أنا", "ابدأ فارغاً واربط حساباتك"),
-            option("shared", ft.Icons.WAVES, "عجائب البحر", "أرقام الصفحة تتحدث تلقائياً"),
         ]
 
     def metric_card(metric, label, icon, colors):
@@ -1640,7 +1583,7 @@ def main(page: ft.Page):
             ft.Row([
                 ft.Icon(ft.Icons.BAR_CHART, color=CYAN, size=34),
                 ft.Column([ft.Text("عداد المنصات", size=24, weight=ft.FontWeight.BOLD),
-                           ft.Text("عجائب البحر" if state["mode"] == "shared"
+                           ft.Text("حسابي" if state["mode"] == "shared"
                                    else "Social Counter", size=12, color=MUTED)],
                           spacing=0, expand=True),
                 ft.IconButton(ft.Icons.REFRESH, on_click=refresh),
@@ -1848,6 +1791,7 @@ def main(page: ft.Page):
 
     def save_posts():
         page.client_storage.set("posts", posts)
+        persist()
         render()
 
     def edit_post(post):
@@ -1928,7 +1872,7 @@ def main(page: ft.Page):
         handle = info.get("handle") or creds.get("username") or ""
         if handle and not handle.startswith("@"):
             handle = "@" + handle
-        source = "عجائب البحر" if state["mode"] == "shared" else "حسابي"
+        source = "حسابي"
         rows = [
             ft.Row([badge(key, 34),
                     ft.Column([ft.Text(account_name(key, creds, True), size=13,
@@ -2556,6 +2500,7 @@ def main(page: ft.Page):
                           "title": (made["prompt"] or "صورة")[:60], "text": made["prompt"],
                           "image": made["path"], "platform": "", "date": "", "status": "فكرة"})
             page.client_storage.set("posts", posts)
+            persist()
             notify("حُفظت الصورة في مركز المحتوى")
 
         items = [
@@ -4096,6 +4041,7 @@ def main(page: ft.Page):
                           "title": first[:60], "text": ai["result"],
                           "platform": ai["platform"], "date": "", "status": "فكرة"})
             page.client_storage.set("posts", posts)
+            persist()
             notify("حُفظ في مركز المحتوى")
 
         def copy_result(e):
@@ -4442,11 +4388,6 @@ def main(page: ft.Page):
                         "واستخرج رمز الوصول (قد تنتهي صلاحيته فتحتاج لتجديده)",
                         selectable=True)),
             ft.ElevatedButton("تحديث الأرقام", icon=ft.Icons.REFRESH, on_click=refresh),
-            *([ft.ElevatedButton(
-                "التحويل إلى حساباتي" if state["mode"] == "shared" else "متابعة عجائب البحر",
-                icon=ft.Icons.SWAP_HORIZ,
-                on_click=lambda e: choose("own" if state["mode"] == "shared" else "shared"))]
-              if SHARED_OPTION else []),
             ft.ElevatedButton("الإضافات", icon=ft.Icons.EXTENSION, data="open-plugins",
                               on_click=lambda e: open_plugins()),
             ft.ElevatedButton("مزوّدي الذكاء", icon=ft.Icons.KEY, data="open-providers",
@@ -5068,8 +5009,6 @@ def main(page: ft.Page):
         page.navigation_bar = nav
         page.add(ft.SafeArea(ft.Container(body, padding=12, expand=True), expand=True))
     nav.visible = state["mode"] is not None
-    if not SHARED_OPTION:
-        seed_adham(); drop_shared()
     render()
     if state["mode"]:
         refresh()
