@@ -887,6 +887,115 @@ def install_engine(e=None):
     page.run_thread(work)
 
 
+def library_state():
+    """البلجنات المطفية محفوظة على الجهاز (اسم البلجن في قائمة)."""
+    if "plugin_off" not in state:
+        state["plugin_off"] = list(page.client_storage.get("plugin_off") or [])
+    return state["plugin_off"]
+
+
+def library_toggle(key, on):
+    off = library_state()
+    if on and key in off:
+        off.remove(key)
+    elif not on and key not in off:
+        off.append(key)
+    page.client_storage.set("plugin_off", off)
+    render()
+
+
+def library_row(icon, name, note, on, key, action=None, action_label="إعداد", extra=None):
+    """صف بلجن واحد: اسمه وحالته ومفتاح تشغيل/إطفاء وزرار إعداد."""
+    cells = [ft.Icon(icon, size=18, color=CYAN if on else MUTED),
+             ft.Column([ft.Text(name, size=13, weight=ft.FontWeight.BOLD, rtl=True),
+                        ft.Text(note, size=10, color=MUTED, rtl=True)],
+                       spacing=0, expand=True)]
+    if extra is not None:
+        cells.append(extra)
+    cells.append(ft.Switch(value=on, data=f"lib-switch-{key}",
+                           on_change=lambda e, k=key: library_toggle(k, bool(e.control.value))))
+    if action:
+        cells.append(ft.TextButton(action_label, data=f"lib-open-{key}",
+                                   on_click=lambda e: action()))
+    return ft.Container(ft.Row(cells, spacing=8,
+                               vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                        padding=ft.padding.symmetric(6, 10), border_radius=12,
+                        bgcolor="#0E1440", data=f"lib-row-{key}")
+
+
+def library_view():
+    """مكتبة البلجنات: بلجنات النشر + البلجنات المخصصة + مزوّدو الذكاء."""
+    off = library_state()
+    pubs = dict(PUBLISHERS)
+    specs = list(page.client_storage.get("custom_plugins") or [])
+    keys = ai_keys() or {}
+    counts = {"pubs": len(pubs), "custom": len(specs), "ai": len(PROVIDERS)}
+    total = counts["pubs"] + counts["custom"] + counts["ai"]
+    enabled = total - len([k for k in off if k in pubs])
+
+    def pubs_rows():
+        rows = []
+        for key, plugin in pubs.items():
+            saved = pub_creds(key) or {}
+            ready = plugin.ready(saved) if hasattr(plugin, "ready") else bool(saved)
+            kind = ("نشر مباشر بالـAPI" if getattr(plugin, "kind", "") == "api"
+                    else "بتفتح صفحة النشر وتضغط أنت")
+            state_text = "متصل" if ready else "مش متصل"
+            rows.append(library_row(
+                ft.Icons.SEND if getattr(plugin, "kind", "") == "api" else ft.Icons.OPEN_IN_NEW,
+                plugin.name, f"{kind} · {state_text}", key not in off, key,
+                action=lambda k=key: setup_plugin(k),
+                extra=ft.Container(ft.Text(state_text, size=10,
+                                           color=GREEN if ready else "#FFC531"),
+                                   data=f"lib-state-{key}")))
+        return rows
+
+    def custom_rows():
+        if not specs:
+            return [ft.Text("مفيش بلجنات مخصصة — تقدر تضيف واحد بصيغة JSON.",
+                            size=11, color=MUTED)]
+        rows = []
+        for spec in specs:
+            key = plugin_key(spec)
+            rows.append(library_row(ft.Icons.EXTENSION, spec.get("name") or key,
+                                    "بلجن مخصص (وصفي، مفيش كود)", True, key,
+                                    action=lambda: open_plugins(), action_label="إدارة"))
+        return rows
+
+    def ai_rows():
+        rows = []
+        for key, provider in PROVIDERS.items():
+            kinds = " · ".join({"text": "نص", "image": "صورة", "video": "فيديو"}.get(k, k)
+                               for k in provider.kinds())
+            have = len(keys.get(key) or [])
+            rows.append(library_row(
+                ft.Icons.SMART_TOY, provider.name,
+                f"{kinds} · {len(provider.models)} موديل", key not in off, key,
+                action=lambda: open_providers(), action_label="المفاتيح",
+                extra=ft.Container(ft.Text(f"{have} مفتاح" if have else "بلا مفتاح",
+                                           size=10, color=GREEN if have else "#FFC531"),
+                                   data=f"lib-keys-{key}")))
+        return rows
+
+    head = ft.Row([ft.Icon(ft.Icons.STOREFRONT, color=CYAN),
+                   ft.Column([ft.Text("مكتبة البلجنات", size=20, weight=ft.FontWeight.BOLD),
+                              ft.Text(f"{total} بلجن على الجهاز · {enabled} مفعّل · "
+                                      "الإطفاء بيخفيه من شاشة النشر", size=11, color=MUTED)],
+                             spacing=0, expand=True),
+                   ft.ElevatedButton("إضافة بلجن", icon=ft.Icons.ADD, data="lib-add",
+                                     bgcolor=BLUE, color="#FFFFFF",
+                                     on_click=lambda e: open_plugins())])
+    sections = [
+        box(ft.Column([title(f"بلجنات النشر ({counts['pubs']})", ft.Icons.SEND),
+                       *pubs_rows()], spacing=6)),
+        box(ft.Column([title(f"بلجنات مخصصة ({counts['custom']})", ft.Icons.EXTENSION),
+                       *custom_rows()], spacing=6)),
+        box(ft.Column([title(f"مزوّدو الذكاء ({counts['ai']})", ft.Icons.SMART_TOY),
+                       *ai_rows()], spacing=6)),
+    ]
+    return [head, *sections]
+
+
 def engine_card(problem, webview2, open_outside):
     """شاشة «محرك المتصفح مش متاح»: السبب بالحرف + الحل + بديل مضمون.
 
@@ -1179,6 +1288,7 @@ def build(env):
             "chat_bubble": chat_bubble, "chat_composer": chat_composer,
             "chat_page": chat_page, "session_read": session_read, "session_panel": session_panel, "read_error": read_error,
             "engine_card": engine_card, "install_engine": install_engine,
+            "library_view": library_view,
             "linker_assistant": linker_assistant,
             "quick_bar": quick_bar,
             "platform_strip": platform_strip,

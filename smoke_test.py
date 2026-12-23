@@ -348,7 +348,7 @@ assert nav_count(desk) == 10 and desk.window.width > 900
 assert side_nav_rows(desk) == [
     ("nav-0", "الرئيسية"), ("nav-1", "المساعدين"), ("nav-2", "المحتوى"),
     ("nav-3", "التقارير"), ("nav-4", "الفهرس"), ("nav-5", "الألعاب والبث"),
-    ("nav-6", "الإضافات"), ("nav-7", "الذكاء"), ("nav-8", "المتصفح"),
+    ("nav-6", "بلجنات النشر"), ("nav-7", "الذكاء"), ("nav-8", "المتصفح"),
     ("nav-9", "الإعدادات")]
 # عناوين الأقسام ظاهرة، وزر «منشور جديد» بارز
 _heads = [c for c in walk(desk.add.call_args[0][0])
@@ -1828,6 +1828,19 @@ _out = [c for c in walk(deskL.add.call_args[0][0]) if getattr(c, "data", None) =
 if _out:
     _out[0].on_click(None)
     assert _launched == [app.HOME_PAGE]  # بديل المتصفح يفتح التاب الحالي بره
+# ---------- مكتبة البلجنات في القائمة الجانبية ----------
+_lnav.selected_index = 10
+_lnav.on_change(MagicMock(control=_lnav))
+_lib = [c for root in [deskL.add.call_args[0][0]] for c in walk(root)]
+assert any(getattr(c, "data", None) == "lib-add" for c in _lib)
+_switches = [c for c in _lib if str(getattr(c, "data", "")).startswith("lib-switch-")]
+assert _switches, "لازم مفتاح تشغيل/إطفاء لكل بلجن"
+_switches[0].on_change(MagicMock(control=MagicMock(value=False)))
+assert desk_store.get("plugin_off"), "الإطفاء لازم يتحفظ على الجهاز"
+assert any(getattr(c, "data", None) == "lib-row-youtube" for c in
+           [x for root in [deskL.add.call_args[0][0]] for x in walk(root)])
+print("plugin library ok")
+
 # ---------- قراءة فيسبوك/إنستجرام/رامبل من جلسة المتصفح الداخلي ----------
 import time as _time
 import panels as _panels

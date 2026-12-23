@@ -1973,7 +1973,8 @@ def main(page: ft.Page):
             except (PublishError, KeyError, TypeError):
                 continue
             found[plugin.key] = plugin
-        return found
+        off = set(page.client_storage.get("plugin_off") or [])
+        return {k: v for k, v in found.items() if k not in off}
 
     def setup_plugin(key):
         plugin = publishers()[key]
@@ -3087,7 +3088,10 @@ def main(page: ft.Page):
             "agents_save": agents_save, "agent_dispatch": agent_dispatch, "re": re, "MUTED": MUTED,
             "CARD": CARD, "GREEN": GREEN, "CYAN": CYAN, "BLUE": BLUE,
             "PURPLE": PURPLE, "LINE": LINE, "BG": BG, "CATEGORIES": CATEGORIES, "title": title, "box": box,
-            "active_user": active_user})[name]
+            "active_user": active_user, "publishers": publishers, "pub_creds": pub_creds,
+            "setup_plugin": setup_plugin, "open_plugins": open_plugins, "ai_keys": ai_keys,
+            "PROVIDERS": PROVIDERS, "PUBLISHERS": PUBLISHERS,
+            "plugin_key": plugin_key})[name]
 
     def agents_view():
         data = agents_state()
@@ -4840,7 +4844,8 @@ def main(page: ft.Page):
 
     if desktop:
         views = [home, agents_screen, content_tab, reports, index, games_tab,
-                 lambda: plugins_view(False), ai_tab, browser_view, settings]
+                 lambda: plugins_view(False), ai_tab, browser_view, settings,
+                 lambda: panel("library_view")()]
         TAB.update(agents=1, content=2, reports=3, index=4, games=5, plugins=6, ai=7,
                    browser=8, settings=9)
         BROWSER_TAB = 8
@@ -4909,7 +4914,8 @@ def main(page: ft.Page):
                                    (3, ft.Icons.BAR_CHART, "التقارير")]),
             ("المنصات", [(4, ft.Icons.EXPLORE, "الفهرس"),
                          (5, ft.Icons.SPORTS_ESPORTS, "الألعاب والبث")]),
-            ("الأدوات", [(6, ft.Icons.EXTENSION, "الإضافات"),
+            ("الأدوات", [(10, ft.Icons.STOREFRONT, "مكتبة البلجنات"),
+                         (6, ft.Icons.EXTENSION, "بلجنات النشر"),
                          (7, ft.Icons.SMART_TOY, "الذكاء"),
                          (8, ft.Icons.PUBLIC, "المتصفح")]),
             (None, [(9, ft.Icons.SETTINGS, "الإعدادات")]),
