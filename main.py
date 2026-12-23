@@ -2,10 +2,8 @@ import base64
 import json
 import math
 import os
-import random
 import re
 import subprocess
-import sys
 import time
 import tempfile
 import zipfile
@@ -48,7 +46,6 @@ ARABIC = re.compile(r"[\u0600-\u06FF]")
 TRANSLATE_SYSTEM = ("You turn an Arabic description into one short, concrete English prompt for an "
                     "image model. Keep the subject, style and lighting. Reply with the English "
                     "prompt only: no quotes, no explanation, no extra lines.")
-
 
 def arabic_prompt(text):
     return bool(ARABIC.search(text or ""))
@@ -141,9 +138,7 @@ METRICS = [
     ("posts", "إجمالي المنشورات", ft.Icons.ARTICLE, ["#8A1650", "#D63A7A"]),
 ]
 
-
 def get_json(url, params):
-    # لا نعرض الرابط في رسائل الخطأ لأنه يحتوي على المفاتيح
     try:
         response = httpx.get(url, params=params, timeout=20)
     except httpx.HTTPError:
@@ -152,16 +147,13 @@ def get_json(url, params):
         raise ValueError(f"رفضت المنصة الطلب ({response.status_code}). راجع البيانات")
     return response.json()
 
-
 def last_part(text):
     """يقبل الرابط الكامل أو @الاسم ويعيد الاسم أو المعرّف."""
     return text.strip().split("?")[0].rstrip("/").split("/")[-1]
 
-
 BROWSER = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/128.0 Safari/537.36",
            "Accept-Language": "en-US,en;q=0.9", "Cookie": "SOCS=CAI"}
 BLOCKED = "تعذرت قراءة الصفحة العامة. تأكد من الاسم أو حاول لاحقاً"
-
 
 def get_page(url):
     try:
@@ -172,7 +164,6 @@ def get_page(url):
         raise ValueError(BLOCKED)
     return response.text
 
-
 def number(text):
     """'34,523 views' أو '1.2K subscribers' إلى رقم."""
     found = re.search(r"(\d[\d,.]*)\s*([KMB])?", text)
@@ -181,14 +172,12 @@ def number(text):
     scale = {None: 1, "K": 1_000, "M": 1_000_000, "B": 1_000_000_000}[found[2]]
     return int(round(float(found[1].replace(",", "")) * scale))
 
-
 def page_values(html, patterns):
     found = {name: re.search(pattern, html) for name, pattern in patterns.items()}
     data = {name: number(match[1]) for name, match in found.items() if match}
     if "followers" not in data:
         raise ValueError(BLOCKED)
     return data
-
 
 def youtube_public(channel):
     name = last_part(channel)
@@ -198,19 +187,16 @@ def youtube_public(channel):
         "views": r'"viewCountText":"([^"]+)"',
         "posts": r'"videoCountText":"([^"]+)"'})
 
-
 def fetch_tiktok(c):
     name = last_part(c["user"]).lstrip("@")
     return page_values(get_page(f"https://www.tiktok.com/@{name}"), {
         "followers": r'"followerCount":(\d+)', "likes": r'"heartCount":(\d+)',
         "posts": r'"videoCount":(\d+)'})
 
-
 def fetch_pinterest(c):
     name = last_part(c["user"]).lstrip("@")
     html = get_page(f"https://www.pinterest.com/{name}/")
     return page_values(html, {"followers": r'"follower_count":(\d+)', "posts": r'"pin_count":(\d+)'})
-
 
 def fetch_youtube(c):
     if not c.get("key"):
@@ -239,13 +225,11 @@ def fetch_youtube(c):
         pass
     return data
 
-
 def parse_telegram(html):
     found = re.search(r'tgme_page_extra">\s*([\d\s]+?)\s*(?:subscriber|member)', html)
     if not found:
         raise ValueError("لم أجد عدد المشتركين. تأكد أن القناة عامة")
     return int("".join(found.group(1).split()))
-
 
 def fetch_telegram(c):
     # من صفحة القناة العامة، دون أي مفتاح
@@ -257,7 +241,6 @@ def fetch_telegram(c):
         raise ValueError("تعذر الاتصال بالإنترنت")
     return {"followers": parse_telegram(response.text)}
 
-
 def fetch_facebook(c):
     result = get_json("https://graph.facebook.com/me",
                       {"fields": "followers_count", "access_token": c["token"]})
@@ -265,10 +248,8 @@ def fetch_facebook(c):
         raise ValueError("استخدم رمز وصول صفحة وليس حساباً شخصياً")
     return {"followers": int(result["followers_count"])}
 
-
 def fetch_instagram(c):
     if not c.get("token"):
-        # حساب باسم المستخدم فقط: قراءة عامة بدل ما نفشل
         return fetch_instagram_public(c)
     api = "https://graph.instagram.com/me"
     me = get_json(api, {"fields": "followers_count", "access_token": c["token"]})
@@ -282,17 +263,14 @@ def fetch_instagram(c):
         pass
     return data
 
-
 def fetch_github(c):
     user = last_part(c["user"]).lstrip("@")
     return {"followers": int(get_json(f"https://api.github.com/users/{user}", {})["followers"])}
-
 
 def fetch_bluesky(c):
     profile = get_json("https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile",
                        {"actor": last_part(c["user"]).lstrip("@")})
     return {"followers": int(profile["followersCount"])}
-
 
 def fetch_mastodon(c):
     user, _, server = c["user"].strip().lstrip("@").partition("@")
@@ -301,14 +279,12 @@ def fetch_mastodon(c):
     account = get_json(f"https://{server}/api/v1/accounts/lookup", {"acct": user})
     return {"followers": int(account["followers_count"])}
 
-
 def get_json_ua(url):
     """JSON من موقع يرفض الطلبات دون متصفح."""
     try:
         return json.loads(get_page(url))
     except json.JSONDecodeError:
         raise ValueError(BLOCKED)
-
 
 def pick(data, **paths):
     """يقتطع الأرقام الموجودة فقط، ويشترط وجود المتابعين."""
@@ -323,21 +299,17 @@ def pick(data, **paths):
         raise ValueError(BLOCKED)
     return out
 
-
 def user_name(c):
     return last_part(c["user"]).lstrip("@")
-
 
 def fetch_reddit(c):
     data = get_json_ua(f"https://www.reddit.com/user/{user_name(c)}/about.json")
     return pick(data.get("data", {}), followers="subreddit.subscribers")
 
-
 def fetch_dailymotion(c):
     data = get_json(f"https://api.dailymotion.com/user/{user_name(c)}",
                     {"fields": "followers_total,videos_total,views_total"})
     return pick(data, followers="followers_total", posts="videos_total", views="views_total")
-
 
 def fetch_gitlab(c):
     found = get_json("https://gitlab.com/api/v4/users", {"username": user_name(c)})
@@ -346,28 +318,23 @@ def fetch_gitlab(c):
     return pick(get_json(f"https://gitlab.com/api/v4/users/{found[0]['id']}", {}),
                 followers="followers")
 
-
 def fetch_chess(c):
     return pick(get_json_ua(f"https://api.chess.com/pub/player/{user_name(c).lower()}"),
                 followers="followers")
-
 
 def fetch_lichess(c):
     return pick(get_json(f"https://lichess.org/api/user/{user_name(c)}", {}),
                 followers="nbFollowers", posts="count.all")
 
-
 def fetch_codeforces(c):
     data = get_json("https://codeforces.com/api/user.info", {"handles": user_name(c)})
     return pick(data["result"][0], followers="friendOfCount")
-
 
 GENERIC_PATTERNS = (
     r'"(?:followers?_?[cC]ount|followerCount|subscriberCount|fans?Count|follower_count)"\s*:\s*"?(\d+)',
     r'([\d.,]+\s*[KMB]?)\s*(?:Followers|followers|Subscribers|subscribers|Fans|fans)\b',
     r'([\d.,]+\s*[KMB]?)\s*(?:متابع|مشترك|معجب)',
 )
-
 
 def generic_count(html):
     """يحاول إيجاد عدد المتابعين في صفحة عامة، وإلا يعيد None."""
@@ -378,7 +345,6 @@ def generic_count(html):
             except ValueError:
                 continue
     return None
-
 
 def fetch_generic(c):
     manual = (c.get("manual") or "").replace(",", "").strip()
@@ -392,7 +358,6 @@ def fetch_generic(c):
         raise
     return {"followers": count}
 
-
 def fetch_og(url, label):
     """يقرأ العدد من وصف الصفحة العامة، مثل: 1.2K Followers."""
     html = get_page(url)
@@ -401,14 +366,11 @@ def fetch_og(url, label):
         raise ValueError(BLOCKED)
     return {"followers": number(found[1])}
 
-
 def fetch_threads(c):
     return fetch_og(f"https://www.threads.net/@{last_part(c['user']).lstrip('@')}", "Followers")
 
-
 def fetch_instagram_public(c):
     return fetch_og(f"https://www.instagram.com/{last_part(c['user']).lstrip('@')}/", "Followers")
-
 
 def get_json_h(url, params, headers):
     """GET مع هيدرز (توكن/Client-Id) ورسائل خطأ عربية."""
@@ -424,7 +386,6 @@ def get_json_h(url, params, headers):
         raise ValueError(f"رفضت المنصة الطلب ({response.status_code})")
     return response.json()
 
-
 def post_form(url, data):
     try:
         response = httpx.post(url, data=data, timeout=20)
@@ -435,7 +396,6 @@ def post_form(url, data):
     if response.status_code != 200:
         raise ValueError(f"رفضت المنصة الطلب ({response.status_code})")
     return response.json()
-
 
 def fetch_twitch(c):
     """تويتش (Helix): متابعين + مشاهدين البث الحالي.
@@ -463,7 +423,6 @@ def fetch_twitch(c):
             "views": streams[0].get("viewer_count") if streams else 0,
             "live": 1 if streams else 0}
 
-
 def fetch_steam(c):
     """ستيم: عدد الألعاب + ساعات اللعب (تُعرض في خانة المشاهدات) + حالة الحساب."""
     key = c["key"]
@@ -487,7 +446,6 @@ def fetch_steam(c):
                   for game in (owned.get("games") or []))
     return {"posts": games, "views": minutes // 60}
 
-
 def fetch_discord(c):
     """ديسكورد: أعضاء السيرفر + الموجودين دلوقتي (بوت لازم يكون في السيرفر)."""
     head = {"Authorization": f"Bot {c['bot']}"}
@@ -498,7 +456,6 @@ def fetch_discord(c):
         raise ValueError("ديسكورد مش راجع عدد الأعضاء — تأكد إن البوت جوه السيرفر")
     return {"followers": members,
             "views": guild.get("approximate_presence_count") or 0}
-
 
 def fetch_kick(c):
     """كيك: توكن تطبيق من id.kick.com ثم القناة من api.kick.com (API رسمي).
@@ -522,7 +479,6 @@ def fetch_kick(c):
             "views": live.get("viewer_count") or 0,
             "live": 1 if live.get("is_live") else 0}
 
-
 def fetch_facebook_gaming(c):
     """فيسبوك جيمنج: صفحة ألعاب عبر Graph API بتوكن صفحة."""
     page = last_part(c.get("page") or "")
@@ -531,7 +487,6 @@ def fetch_facebook_gaming(c):
     if data.get("followers_count") is None:
         raise ValueError("الصفحة مش راجعة عدد متابعين — تأكد من صلاحية التوكن")
     return {"followers": data.get("followers_count"), "handle": data.get("name")}
-
 
 FETCHERS = {"reddit": fetch_reddit, "dailymotion": fetch_dailymotion, "gitlab": fetch_gitlab,
             "chess.com": fetch_chess, "lichess": fetch_lichess, "codeforces": fetch_codeforces,
@@ -548,8 +503,6 @@ FETCHERS.update({"twitch": fetch_twitch, "steam": fetch_steam, "discord": fetch_
                  "kick": fetch_kick, "facebook gaming": fetch_facebook_gaming})
 AUTO = set(FIELDS)
 
-
-
 RELEASE_URL = "https://api.github.com/repos/wasla-damietta/social-dashboard/releases/latest"
 LINKS = {
     "youtube": "https://www.youtube.com/{}", "tiktok": "https://www.tiktok.com/{}",
@@ -558,7 +511,6 @@ LINKS = {
     "patreon": "https://www.patreon.com/{}", "github": "https://github.com/{}",
     "bluesky": "https://bsky.app/profile/{}",
 }
-
 
 def account_link(key, creds, data):
     if (creds or {}).get("url"):
@@ -573,7 +525,6 @@ def account_link(key, creds, data):
         handle = "channel/" + handle
     return LINKS[base(key)].format(handle)
 
-
 def find_update(current):
     """يعيد (رقم الإصدار، رابط APK) إن وُجد إصدار أحدث."""
     release = get_json(RELEASE_URL, {})
@@ -583,10 +534,8 @@ def find_update(current):
             return number, asset["browser_download_url"]
     return None
 
-
 DESKTOP_RELEASES = ("https://api.github.com/repos/wasla-damietta/social-dashboard/"
                     "releases?per_page=30")
-
 
 def find_desktop_update(current):
     """أحدث إصدار ويندوز (desktop-N) أكبر من الحالي: (الرقم، رابط zip) أو None."""
@@ -602,14 +551,12 @@ def find_desktop_update(current):
                 best = (number, asset["browser_download_url"])
     return best
 
-
 def app_folder():
     """مجلد تشغيل التطبيق على ويندوز (مجلد ملف exe الجاري)."""
     import ctypes
     buffer = ctypes.create_unicode_buffer(1024)
     ctypes.windll.kernel32.GetModuleFileNameW(None, buffer, 1024)
     return buffer.value
-
 
 def find_payload(root, exe_name):
     """المجلد داخل الأرشيف الذي يحوي ملف التشغيل."""
@@ -618,7 +565,6 @@ def find_payload(root, exe_name):
             return folder
     return None
 
-
 def update_script(source, target, exe_path, pid):
     return ("@echo off\r\n"
             f":wait\r\ntasklist /FI \"PID eq {pid}\" 2>NUL | find \"{pid}\" >NUL\r\n"
@@ -626,7 +572,6 @@ def update_script(source, target, exe_path, pid):
             f"robocopy \"{source}\" \"{target}\" /E /IS /IT /R:3 /W:1 >NUL\r\n"
             f"start \"\" \"{exe_path}\"\r\n"
             f"rmdir /S /Q \"{os.path.dirname(source)}\" 2>NUL\r\n")
-
 
 def install_desktop_update(url, progress=lambda text: None):
     """ينزّل الإصدار ويجهّز نص الاستبدال ويشغّله؛ يعيد True عند البدء."""
@@ -665,7 +610,6 @@ def install_desktop_update(url, progress=lambda text: None):
                      close_fds=True)
     return True
 
-
 def follower_delta(history, key, days, today=None):
     """فرق متابعي حساب خلال آخر days يوماً (أو None إن لم تتوفر قراءتان)."""
     today = today or date.today()
@@ -673,16 +617,13 @@ def follower_delta(history, key, days, today=None):
     points = sorted(d for d in history if d >= since and key in history[d])
     return history[points[-1]][key] - history[points[0]][key] if len(points) > 1 else None
 
-
 GAME_KEYS = "twitch kick steam epic_games playstation xbox nintendo roblox fortnite minecraft " \
             "pubg call_of_duty valorant league_of_legends genshin_impact ea_sports ubisoft " \
             "riot_games mobile_legends free_fire chess.com lichess".split()
 
-
 def daily_change(history, key):
     days = sorted(d for d in history if key in history[d])
     return history[days[-1]][key] - history[days[-2]][key] if len(days) > 1 else None
-
 
 def report_text(accounts, stats, history):
     lines = [f"تقرير المنصات {date.today()}"]
@@ -696,7 +637,6 @@ def report_text(accounts, stats, history):
         lines.append(f"{account_name(key, accounts[key])}: {value:,}{change}")
     lines.append(f"الإجمالي: {total(stats, 'followers') or 0:,}")
     return "\n".join(lines)
-
 
 CATEGORIES = {
     "تواصل": "instagram tiktok facebook x threads telegram snapchat linkedin reddit whatsapp "
@@ -714,11 +654,9 @@ CATEGORIES = {
 CATEGORIES = {title: [k.replace("_", " ") for k in keys.split()]
               for title, keys in CATEGORIES.items()}
 
-
 def base(key):
     """«youtube#2» هو الحساب الثاني على منصة youtube."""
     return key.split("#")[0]
-
 
 def number_of(key):
     """رقم الحساب بعد # — ولو اللاحقة اسم (مثل #adham) بترجع 1."""
@@ -727,15 +665,12 @@ def number_of(key):
     part = key.split("#", 1)[1]
     return int(part) if part.isdigit() else 1
 
-
 def plat(key):
     return ALL[base(key)]
-
 
 def order_keys(accounts):
     names = list(ALL)
     return sorted(accounts, key=lambda k: (names.index(base(k)), number_of(k)))
-
 
 def next_key(accounts, platform):
     if platform not in accounts:
@@ -745,7 +680,6 @@ def next_key(accounts, platform):
         n += 1
     return f"{platform}#{n}"
 
-
 def account_name(key, creds, arabic=False):
     name = plat(key)[1 if arabic else 0]
     label = (creds or {}).get("label")
@@ -753,17 +687,14 @@ def account_name(key, creds, arabic=False):
         return f"{name} · {label}"
     return f"{name} {number_of(key)}" if "#" in key else name
 
-
 def shade(color, key):
     """يفتّح لون المنصة قليلاً لكل حساب إضافي حتى تتميز الخطوط."""
     mix = min(0.25 * (number_of(key) - 1), 0.6)
     channels = [int(color[i:i + 2], 16) for i in (1, 3, 5)]
     return "#" + "".join(f"{int(c + (255 - c) * mix):02X}" for c in channels)
 
-
 def line_color(key):
     return shade(CYAN if base(key) in ("x", "tiktok", "threads") else plat(key)[3], key)
-
 
 def weekly_summary(accounts, stats, history):
     """ملخص أسبوعي بقواعد ثابتة: من نما ومن توقف."""
@@ -789,7 +720,6 @@ def weekly_summary(accounts, stats, history):
     lines.append(f"إجمالي التغير: {sum(c for c, _ in changes):+,}")
     return lines
 
-
 def links_text(accounts, stats):
     lines = []
     for key in order_keys(accounts):
@@ -798,7 +728,6 @@ def links_text(accounts, stats):
             lines.append(f"{account_name(key, accounts[key])}: {link}")
     return "\n".join(lines)
 
-
 def parse_amount(text):
     try:
         value = float((text or "").strip().replace(",", ".").replace("،", "."))
@@ -806,12 +735,10 @@ def parse_amount(text):
         return None
     return value if value > 0 else None
 
-
 AI_URL = "https://api.anthropic.com/v1/messages"
 AI_MODEL = "claude-haiku-5-5"
 AI_SYSTEM = ("أنت مساعد محترف لصناعة المحتوى على وسائل التواصل. اكتب بإيجاز وبأسلوب عملي "
              "جاهز للنشر، ولا تذكر أنك ذكاء اصطناعي، ولا تختلق أرقاماً.")
-
 
 FREE, MIXED, PAID = "مجاني", "مجاني + مدفوع", "مدفوع"
 AI_TOOLS = {
@@ -974,7 +901,6 @@ AI_TOOLS = {
 TOOL_URL = {name: url for tools in AI_TOOLS.values() for name, url, *_ in tools}
 PRICE_COLOR = {FREE: "#22E58A", MIXED: "#FFC531", PAID: "#FF8A65"}
 
-
 def ai_prompt(mode, text, platform, language, numbers, kind="صورة", tool=""):
     where = f" لمنصة {platform}" if platform else ""
     if mode == "ideas":
@@ -991,14 +917,12 @@ def ai_prompt(mode, text, platform, language, numbers, kind="صورة", tool="")
     return (f"هذه أرقام حساباتي:\n{numbers}\n\nحلّلها باختصار: ما الملاحظ، وما أفضل 3 "
             "خطوات عملية للأسبوع القادم؟ لا تضف أرقاماً غير موجودة.")
 
-
 def ai_text(data):
     parts = [b.get("text", "") for b in data.get("content", []) if b.get("type") == "text"]
     text = "".join(parts).strip()
     if not text:
         raise ValueError("رد فارغ من الخدمة")
     return text
-
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent"
 COMPAT = {
@@ -1030,7 +954,6 @@ KEY_NAME = {"claude": "ai_key", "gemini": "ai_key_gemini",
 PROVIDER_NAME = {"claude": "Claude (Anthropic)", "gemini": "Gemini (Google)",
                  **{name: info[0] for name, info in COMPAT.items()}}
 
-
 def gemini_text(data):
     candidates = data.get("candidates") or [{}]
     parts = (candidates[0].get("content") or {}).get("parts") or []
@@ -1038,7 +961,6 @@ def gemini_text(data):
     if not text:
         raise ValueError("رد فارغ أو محجوب من الخدمة. جرّب صياغة أخرى")
     return text
-
 
 def compat_request(key, system, turns, provider, model):
     name, url, default = COMPAT[provider][:3]
@@ -1064,7 +986,6 @@ def compat_request(key, system, turns, provider, model):
     if not text:
         raise ValueError("رد فارغ من الخدمة")
     return text
-
 
 def ai_request(key, system, prompt, provider="claude", history=None, model=None):
     turns = list(history or []) + [("user", prompt)]
@@ -1105,9 +1026,7 @@ def ai_request(key, system, prompt, provider="claude", history=None, model=None)
         raise ValueError(f"رفضت الخدمة الطلب ({response.status_code}). تأكد من رصيد حسابك")
     return ai_text(response.json())
 
-
 POST_STATUS = ("فكرة", "مجدول", "منشور")
-
 
 def valid_date(text):
     """'' إن كان فارغاً، والتاريخ بصيغة YYYY-MM-DD، أو None إن كان خاطئاً."""
@@ -1119,11 +1038,9 @@ def valid_date(text):
     except ValueError:
         return None
 
-
 def sort_posts(posts):
     order = {"مجدول": 0, "فكرة": 1, "منشور": 2}
     return sorted(posts, key=lambda p: (order.get(p["status"], 1), p["date"] or "9999", -p["id"]))
-
 
 def short(n):
     if n is None:
@@ -1133,11 +1050,9 @@ def short(n):
             return f"{n / size:.1f}{suffix}"
     return str(n)
 
-
 def total(stats, metric):
     values = [d[metric] for d in stats.values() if metric in d]
     return sum(values) if values else None
-
 
 def growth(history, today):
     """نسبة نمو المتابعين خلال 30 يوماً للمنصات الموجودة في الفترتين."""
@@ -1149,7 +1064,6 @@ def growth(history, today):
     common = first.keys() & last.keys()
     base = sum(first[k] for k in common)
     return (sum(last[k] for k in common) - base) / base * 100 if base else None
-
 
 def metric_texts(key, info):
     """أسماء الأرقام على مقاس المنصة: ستيم ألعاب وساعات، تويتش مشاهدين، ديسكورد أعضاء."""
@@ -1177,16 +1091,12 @@ def metric_texts(key, info):
                     color=None if index == 0 else MUTED)
             for index, (value, label) in enumerate(pairs)]
 
-
-
 LINK = re.compile(r"https?://[^\s<>\"'\)\]]+")
-
 
 def links_in(text):
     """كل الروابط في نص مساعد — بلا تكرار."""
     found = [link.rstrip(".,،)") for link in LINK.findall(text or "")]
     return list(dict.fromkeys(found))
-
 
 LOGIN_URLS = {
     "tiktok": "https://www.tiktok.com/login",
@@ -1194,7 +1104,6 @@ LOGIN_URLS = {
     "instagram": "https://www.instagram.com/accounts/login/",
 }
 NO_READ = {"tiktok", "instagram"}
-
 
 def main(page: ft.Page):
     page.title = "عداد المنصات"
@@ -1273,6 +1182,8 @@ def main(page: ft.Page):
 
     def persist():
         """نسخة كاملة في AppData — الحسابات والأرقام تفضل بعد التحديث."""
+        if state.get("restored"):
+            return  # بعد الاستعادة: ممنوع نحفظ فوق البيانات اللي رجعت
         try:
             store.save_snapshot({"accounts": secure.seal_all(accounts), "stats": stats,
                                  "history": history, "posts": posts})
@@ -1364,7 +1275,6 @@ def main(page: ft.Page):
             rows.append(ft.Row(cells, spacing=10))
         return rows
 
-    # ---------- الربط والتحديث ----------
     def refresh(e=None):
         if state["busy"]:
             return
@@ -1471,7 +1381,6 @@ def main(page: ft.Page):
         render()
         refresh()
 
-    # ---------- الشاشات ----------
     def welcome():
         def option(mode, icon, head, about):
             return box(ft.Column([
@@ -1896,6 +1805,12 @@ def main(page: ft.Page):
             ft.Row(metric_texts(key, info), alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                    wrap=True),
         ]
+        if creds.get("relink"):
+            rows.append(ft.Text("الحساب ده محتاج إعادة ربط بعد الاستعادة — الباسورد "
+                                "والتوكن مش بيتحفظوا في النسخة الاحتياطية",
+                                size=10, color="#FFB020"))
+            rows.append(ft.TextButton("ربط الحساب من المتصفح", data=f"login-{key}",
+                                      on_click=lambda e, k=key: link_account(k)))
         if base(key) in NO_READ and info.get("followers") is None:
             rows.append(ft.Text("المنصة مش بتسمح بالقراءة من غير تطبيق مطوّر — "
                                 "سجّل دخولك وافتحها من المتصفح", size=10, color="#FFB020"))
@@ -2312,7 +2227,6 @@ def main(page: ft.Page):
             [head, *([ft.ProgressBar(color=PURPLE)] if state["chat_busy"] else [])],
             bubbles, panel("chat_composer")(field, send))]
 
-    # ---------- مزوّدو الذكاء والوكيل الرئيسي ----------
     def ai_keys():
         if "ai_keys" not in state:
             state["ai_keys"] = store.load()
@@ -2499,12 +2413,17 @@ def main(page: ft.Page):
                                           "لترجمة الوصف تلقائياً، أو اكتب الوصف بالإنجليزية.")
                     result = router(IMAGE).image(used, (size[1], size[2]))
                     media = result.value
-                    folder = os.path.join(tempfile.gettempdir(), "wasla-images")
-                    os.makedirs(folder, exist_ok=True)
+                    folder = store.media_folder()
                     path = os.path.join(
                         folder, f"ai-{datetime.now():%Y%m%d-%H%M%S}{media.extension}")
                     with open(path, "wb") as file:
                         file.write(media.data)
+                    try:
+                        store.add_media({"kind": "image", "path": path, "prompt": prompt,
+                                         "width": media.width or size[1],
+                                         "height": media.height or size[2]})
+                    except OSError:
+                        pass
                     made.update(
                         data=base64.b64encode(media.data).decode(), url=media.url,
                         path=path, prompt=prompt,
@@ -2581,8 +2500,6 @@ def main(page: ft.Page):
                  and (ai_keys().get(k) or [])]
         return "الوكيل يختار" + (f" ({len(ready)} جاهز)" if ready else " (لا يوجد مفتاح)")
 
-
-    # ---------- الباك اند: جلسة، بلجنات، تقويم، سجل ----------
     def api_state():
         if state.get("api") is None:
             saved = api_client.load_session()
@@ -2825,7 +2742,6 @@ def main(page: ft.Page):
         ]))]
         return rows
 
-    # ---------- المساعدون المتخصصون ----------
     def agents_state():
         if state.get("agents") is None:
             saved = page.client_storage.get("agents") or []
@@ -3070,7 +2986,8 @@ def main(page: ft.Page):
             "plugin_key": plugin_key, "AI_TOOLS": AI_TOOLS,
             "TOOL_URL": TOOL_URL, "KEY_NAME": KEY_NAME, "ai_request": ai_request,
             "open_ai": open_ai, "assistant_system": assistant_system,
-            "model_of": model_of, "open_assistant": open_assistant})[name]
+            "model_of": model_of, "open_assistant": open_assistant,
+            "open_publish": open_publish})[name]
 
     def agents_view():
         data = agents_state()
@@ -3196,7 +3113,6 @@ def main(page: ft.Page):
             *([ft.Text(data["error"], size=12, color="#FF6B7A")] if data["error"] else []),
         ]
 
-    # ---------- صندوق الوارد ----------
     def inbox_filter():
         api = api_state()
         if "inbox_filter" not in api:
@@ -3344,7 +3260,6 @@ def main(page: ft.Page):
                 *([ft.Text(api["status"], size=12, color=CYAN)] if api["status"] else []),
                 *items]
 
-    # ---------- الإحصائيات ----------
     def open_stats():
         state["view"] = "stats"
         render()
@@ -3458,7 +3373,6 @@ def main(page: ft.Page):
 
         page.run_thread(work)
 
-    # ---------- مكتبة الميديا ----------
     def open_media():
         state["view"] = "media"
         render()
@@ -3553,7 +3467,6 @@ def main(page: ft.Page):
                 *([ft.Text(api["status"], size=12, color=CYAN)] if api["status"] else []),
                 *(rows or [box(ft.Text("مفيش ملفات لسه.", size=12, color=MUTED))])]
 
-    # ---------- المتصفح الداخلي والمساعد ----------
     def browser_data():
         if state.get("browser") is None:
             stored = browser_store.load()
@@ -4422,6 +4335,7 @@ def main(page: ft.Page):
                               on_click=lambda e: open_plugins()),
             ft.ElevatedButton("مزوّدي الذكاء", icon=ft.Icons.KEY, data="open-providers",
                               on_click=lambda e: open_providers()),
+            panel("backup_box")(),
             ft.Text("الباك اند (اختياري)", weight=ft.FontWeight.BOLD),
             ft.TextField(label="عنوان الباك اند", data="api-base", text_size=12,
                          value=page.client_storage.get("api_base") or "",
@@ -4833,7 +4747,8 @@ def main(page: ft.Page):
     if desktop:
         views = [home, agents_screen, content_tab, reports, index, games_tab,
                  lambda: plugins_view(False), ai_tab, browser_view, settings,
-                 lambda: panel("library_view")(), lambda: panel("media_studio")()]
+                 lambda: panel("library_view")(), lambda: panel("media_studio")(),
+                 lambda: panel("studio_view")()]
         TAB.update(agents=1, content=2, reports=3, index=4, games=5, plugins=6, ai=7,
                    browser=8, settings=9)
         BROWSER_TAB = 8
@@ -4841,9 +4756,7 @@ def main(page: ft.Page):
         views = [home, reports, index, content_tab, settings]
         BROWSER_TAB = -1
 
-
     def render():
-        # الشات بياخد طول الصفحة كلها، فمفيش سكرول بره الصفحة وقت الشات
         body.scroll = None if state["view"] == "assistant" else ft.ScrollMode.AUTO
         if state["mode"] is None:
             body.controls = welcome()
@@ -4894,7 +4807,6 @@ def main(page: ft.Page):
         render()
 
     if desktop:
-        # قائمة جانبية بعناوين أقسام + زر طيّ
         GROUPS = [
             (None, [(0, ft.Icons.HOME_OUTLINED, "الرئيسية"),
                     (1, ft.Icons.SUPPORT_AGENT, "المساعدين")]),
@@ -4906,7 +4818,8 @@ def main(page: ft.Page):
                          (10, ft.Icons.STOREFRONT, "مكتبة البلجنات"),
                          (6, ft.Icons.EXTENSION, "بلجنات النشر"),
                          (7, ft.Icons.SMART_TOY, "الذكاء"),
-                         (8, ft.Icons.PUBLIC, "المتصفح")]),
+                         (8, ft.Icons.PUBLIC, "المتصفح"),
+                         (12, ft.Icons.VIDEO_LIBRARY, "الاستوديو")]),
             (None, [(9, ft.Icons.SETTINGS, "الإعدادات")]),
         ]
         nav_rows, compact_hidden = [], []
@@ -5044,7 +4957,6 @@ def main(page: ft.Page):
         refresh()
     browser_window.log("startup")  # تقرير الفحص في %APPDATA%\\SocialCounter\\browser.log
     check_update(False)
-
 
 if __name__ == "__main__":
     ft.app(main, assets_dir="assets")

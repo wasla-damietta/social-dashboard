@@ -4,14 +4,22 @@
 عشان main.py يفضل صغير والملفات تترفع على GitHub من غير حد الحجم.
 """
 import base64
+import io
+import json
+import httpx
 import os
+import shutil
+import subprocess
+import sys
+import zipfile
+from datetime import datetime
 import re
 import time
-from datetime import datetime
 
 import flet as ft
 
 from providers import IMAGE, TEXT, VIDEO, ProviderError, store
+from providers import backup
 from providers import Router  # noqa: F401  (بيستخدمه main عبر env)
 import browser.window as browser_window
 
@@ -1421,6 +1429,870 @@ def home_chat():
 
 
 
+# ======================= الاستوديو: ميديا · مايك · كاميرا · تسجيل =======================
+
+def ffmpeg_path():
+    """مسار ffmpeg: المرفق مع التطبيق، أو المثبّت في AppData، أو اللي في PATH."""
+    local = os.path.join(store.folder(), "ffmpeg", "ffmpeg.exe")
+    if os.path.exists(local):
+        return local
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    beside = os.path.join(os.path.dirname(sys.executable), "ffmpeg.exe")
+    return beside if os.path.exists(beside) else None
+
+
+FFMPEG_URL = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+
+
+def install_ffmpeg(e=None):
+    """ينزّل ffmpeg مرة واحدة في AppData (مش في مجلد التثبيت) عشان التسجيل يشتغل."""
+    def work():
+        try:
+            target = os.path.join(store.folder(), "ffmpeg")
+            os.makedirs(target, exist_ok=True)
+            with httpx.stream("GET", FFMPEG_URL, follow_redirects=True, timeout=120) as got:
+                data = b"".join(got.iter_bytes())
+            archive = zipfile.ZipFile(io.BytesIO(data))
+            for member in archive.namelist():
+                if member.endswith("/bin/ffmpeg.exe"):
+                    with archive.open(member) as src, \
+                            open(os.path.join(target, "ffmpeg.exe"), "wb") as out:
+                        out.write(src.read())
+                    break
+            notify("تم تثبيت ffmpeg" if ffmpeg_path() else "تعذر تثبيت ffmpeg")
+        except Exception as error:
+            notify("تعذر تنزيل ffmpeg: " + (str(error) or type(error).__name__))
+        render()
+
+    notify("بينزّل ffmpeg (~90 ميجا)...")
+    page.run_thread(work)
+
+
+def devices(kind):
+    """أجهزة الصوت/الصورة من ffmpeg dshow: [(الاسم)] — فاضي لو مش متاح."""
+    exe = ffmpeg_path()
+    if not exe:
+        return []
+    try:
+        done = subprocess.run([exe, "-hide_banner", "-list_devices", "true",
+                               "-f", "dshow", "-i", "dummy"],
+                              capture_output=True, text=True, timeout=20)
+        text = (done.stderr or "") + (done.stdout or "")
+    except (OSError, subprocess.SubprocessError):
+        return []
+    names, inside = [], False
+    for line in text.splitlines():
+        if "DirectShow" in line and "devices" in line:
+            inside = True
+            continue
+        if not inside:
+            continue
+        if f"({kind})" in line:
+            part = line.split('"')
+            if len(part) > 1:
+                names.append(part[1])
+    return names
+
+
+def media_delete(item):
+    try:
+        path = item.get("path") or ""
+        if path and os.path.exists(path):
+            os.remove(path)
+    except OSError:
+        pass
+    items = [x for x in store.load_media() if x.get("id") != item.get("id")]
+    store.save_media(items)
+
+
+# ---------- التسجيل: الشاشة، التعليق الصوتي، صوت تطبيق تاني ----------
+REC = {}
+
+
+def _flags():
+    return 0x08000000 if sys.platform.startswith("win") else 0
+
+
+def rec_active(key):
+    proc = REC.get(key)
+    return bool(proc and proc.poll() is None)
+
+
+def rec_stop(key, wait=20):
+    """يقفل تسجيل ffmpeg بلطف (q) عشان الملف يتقفل صح، ويرجّع مساره."""
+    proc = REC.pop(key, None)
+    if not proc:
+        return ""
+    try:
+        if proc.stdin:
+            proc.stdin.write(b"q")
+            proc.stdin.flush()
+        proc.wait(timeout=wait)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        try:
+            proc.kill()
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return getattr(proc, "rec_path", "")
+
+
+def rec_spawn(key, cmd, out):
+    """يشغّل ffmpeg في الخلفية ويكتب الملف على out."""
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    proc = subprocess.Popen(cmd + [out], stdin=subprocess.PIPE,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            creationflags=_flags())
+    proc.rec_path = out
+    REC[key] = proc
+    return proc
+
+
+def ffmpeg_box():
+    """بلوك التثبيت لو ffmpeg مش موجود."""
+    return [box(ft.Column([
+        ft.Text("التسجيل محتاج ffmpeg", size=14, weight=ft.FontWeight.BOLD),
+        ft.Text("التطبيق بينزّله مرة واحدة في مجلد البيانات (مش جوّه التطبيق).",
+                size=11, color=MUTED),
+        ft.ElevatedButton("ثبّت ffmpeg", icon=ft.Icons.DOWNLOAD, data="ffmpeg-install",
+                          bgcolor=GREEN, color="#0B1020", on_click=install_ffmpeg)],
+        spacing=8))]
+
+
+def audio_devices():
+    return devices("audio")
+
+
+def device_picker(label, value, options, data):
+    return ft.Dropdown(label=label, value=value or None, data=data, width=430,
+                       options=[ft.dropdown.Option(key=name, text=name) for name in options])
+
+
+def screen_recorder():
+    """تسجيل الشاشة أو نافذة مع صوت المايك — gdigrab على ويندوز."""
+    if not ffmpeg_path():
+        return ffmpeg_box()
+    cfg = state.setdefault("screen_rec", {"target": "screen", "title": "", "mic": "",
+                                          "fps": 30, "out": "", "note": ""})
+    found = audio_devices()
+    if cfg["mic"] and cfg["mic"] not in found:
+        cfg["mic"] = ""
+    if not cfg["mic"] and found:
+        cfg["mic"] = found[0]
+    running = rec_active("screen")
+
+    def pick_target(value):
+        cfg["target"] = value
+        render()
+
+    def start(e=None):
+        if rec_active("screen"):
+            return
+        if cfg["target"] == "window" and not (cfg["title"] or "").strip():
+            notify("اكتب اسم النافذة الأول (زي: Chrome)")
+            return
+        out = os.path.join(store.media_folder(),
+                           f"screen-{datetime.now():%Y%m%d-%H%M%S}.mp4")
+        cmd = [ffmpeg_path(), "-y", "-hide_banner", "-f", "gdigrab",
+               "-framerate", str(cfg["fps"]),
+               "-i", "desktop" if cfg["target"] == "screen" else f"title={cfg['title'].strip()}"]
+        if cfg["mic"]:
+            cmd += ["-f", "dshow", "-i", f"audio={cfg['mic']}"]
+        cmd += ["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p"]
+        if cfg["mic"]:
+            cmd += ["-c:a", "aac", "-b:a", "160k", "-shortest"]
+        try:
+            rec_spawn("screen", cmd, out)
+            cfg["out"] = out
+            cfg["note"] = "بيسجّل..."
+            notify("بدأ التسجيل — «وقف التسجيل» أو Ctrl+Shift+R")
+        except (OSError, subprocess.SubprocessError) as error:
+            cfg["note"] = ""
+            notify("تعذر بدء التسجيل: " + str(error))
+        render()
+
+    def stop(e=None):
+        path = rec_stop("screen")
+        cfg["note"] = ""
+        if path and os.path.isfile(path) and os.path.getsize(path) > 1024:
+            store.add_media({"kind": "video", "path": path,
+                             "prompt": "تسجيل شاشة" if cfg["target"] == "screen"
+                                       else f"تسجيل نافذة: {cfg['title'].strip()}"})
+            notify("التسجيل اتحفظ في مكتبة الميديا")
+        else:
+            notify("التسجيل وقف من غير ملف — جرّب تاني")
+        render()
+
+    def hotkey(e):
+        if getattr(e, "ctrl", False) and getattr(e, "shift", False) \
+                and (getattr(e, "key", "") or "").lower() == "r":
+            stop() if rec_active("screen") else start()
+
+    try:
+        page.on_keyboard_event = hotkey
+    except Exception:  # noqa: BLE001 - المتصفح الداخلي مش دايمًا بيدعم الاختصارات
+        pass
+
+    rows = [ft.Row([ft.Icon(ft.Icons.DESKTOP_WINDOWS, color=CYAN),
+                    ft.Text("تسجيل الشاشة أو نافذة", size=18, weight=ft.FontWeight.BOLD),
+                    ft.Container(expand=True),
+                    ft.Text("Ctrl+Shift+R للبدء والوقف", size=10, color=MUTED)]),
+            ft.Row([ft.ElevatedButton("الشاشة كلها", icon=ft.Icons.DESKTOP_WINDOWS,
+                                      data="rec-screen", expand=1,
+                                      bgcolor=BLUE if cfg["target"] == "screen" else CARD,
+                                      color="#FFFFFF", on_click=lambda e: pick_target("screen")),
+                    ft.ElevatedButton("نافذة معيّنة", icon=ft.Icons.WINDOW,
+                                      data="rec-window", expand=1,
+                                      bgcolor=BLUE if cfg["target"] == "window" else CARD,
+                                      color="#FFFFFF", on_click=lambda e: pick_target("window"))],
+                   spacing=8)]
+    if cfg["target"] == "window":
+        rows.append(ft.TextField(label="اسم النافذة (زي Chrome)", value=cfg["title"],
+                                 data="rec-title", rtl=True, width=430,
+                                 on_change=lambda e: state["screen_rec"].update(title=e.control.value)))
+    rows.append(device_picker("صوت المايك", cfg["mic"], found, "rec-mic"))
+    rows.append(ft.Row([ft.Dropdown(label="الإطارات", value=str(cfg["fps"]), data="rec-fps",
+                                    width=130,
+                                    options=[ft.dropdown.Option(key=str(x), text=f"{x} fps")
+                                             for x in (15, 30, 60)],
+                                    on_change=lambda e: state["screen_rec"].update(
+                                        fps=int(e.control.value or 30))),
+                        ft.Text(f"{len(found)} جهاز صوت", size=11, color=MUTED)],
+                       spacing=12))
+    rows.append(ft.Row([
+        ft.ElevatedButton("ابدأ التسجيل", icon=ft.Icons.FIBER_MANUAL_RECORD, data="rec-start",
+                          bgcolor="#B3261E" if not running else CARD, color="#FFFFFF",
+                          on_click=start, disabled=running),
+        ft.ElevatedButton("وقف التسجيل", icon=ft.Icons.STOP, data="rec-stop",
+                          bgcolor=GREEN if running else CARD, color="#0B1020",
+                          on_click=stop, disabled=not running)], spacing=8))
+    if not found:
+        rows.append(ft.Text("مفيش مايك ظاهر — التسجيل هيشتغل من غير صوت. "
+                            "وصّل مايك وحدّث.", size=11, color="#FFC531"))
+    if cfg["out"]:
+        rows.append(ft.Text("آخر ملف: " + os.path.basename(cfg["out"]), size=11, color=MUTED))
+    rows.append(ft.Text("الفيديو بيتحفظ في مكتبة الميديا (AppData) وبيفضل بعد التحديث.",
+                        size=11, color=MUTED))
+    return rows
+
+
+def voice_over():
+    """تعليق صوتي: تسجّل صوتك على فيديو من المكتبة والتطبيق يدمجهم بـffmpeg."""
+    if not ffmpeg_path():
+        return ffmpeg_box()
+    videos = [x for x in store.load_media()
+              if (x.get("kind") or "") == "video" and os.path.isfile(x.get("path") or "")]
+    cfg = state.setdefault("voice_rec", {"video": "", "mic": "", "voice": "", "note": ""})
+    found = audio_devices()
+    if cfg["mic"] and cfg["mic"] not in found:
+        cfg["mic"] = ""
+    if not cfg["mic"] and found:
+        cfg["mic"] = found[0]
+    names = [os.path.basename(v.get("path") or "") for v in videos]
+    if cfg["video"] not in names:
+        cfg["video"] = names[0] if names else ""
+    paths = {os.path.basename(v.get("path") or ""): v.get("path") for v in videos}
+    recording = rec_active("voice")
+
+    def record(e=None):
+        if rec_active("voice"):
+            return
+        if not cfg["mic"]:
+            notify("اختار مايك الأول")
+            return
+        out = os.path.join(store.media_folder(),
+                           f"voice-{datetime.now():%Y%m%d-%H%M%S}.wav")
+        try:
+            rec_spawn("voice", [ffmpeg_path(), "-y", "-hide_banner", "-f", "dshow",
+                                "-i", f"audio={cfg['mic']}", "-ac", "1", "-ar", "44100"], out)
+            cfg["voice"] = ""
+            cfg["note"] = "بيسجّل التعليق..."
+            notify("بدأ تسجيل التعليق — «وقف التعليق» لما تخلص")
+        except (OSError, subprocess.SubprocessError) as error:
+            notify("تعذر التسجيل: " + str(error))
+        render()
+
+    def stop(e=None):
+        path = rec_stop("voice")
+        cfg["note"] = ""
+        if path and os.path.isfile(path) and os.path.getsize(path) > 1024:
+            cfg["voice"] = path
+            notify("التعليق اتسجل — دوس «ادمج مع الفيديو»")
+        else:
+            notify("مفيش صوت اتسجل — جرّب تاني")
+        render()
+
+    def merge(e=None):
+        video = paths.get(cfg["video"])
+        if not (video and cfg["voice"] and os.path.isfile(cfg["voice"])):
+            notify("اختار فيديو وسجّل تعليق الأول")
+            return
+        out = os.path.join(store.media_folder(),
+                           f"voiced-{datetime.now():%Y%m%d-%H%M%S}.mp4")
+
+        def work():
+            try:
+                done = subprocess.run(
+                    [ffmpeg_path(), "-y", "-hide_banner", "-i", video,
+                     "-i", cfg["voice"], "-map", "0:v:0", "-map", "1:a:0",
+                     "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-shortest", out],
+                    capture_output=True, timeout=600)
+                if done.returncode == 0 and os.path.isfile(out):
+                    store.add_media({"kind": "video", "path": out,
+                                     "prompt": f"تعليق صوتي على {cfg['video']}"})
+                    notify("الفيديو بالتعليق اتحفظ في مكتبة الميديا")
+                else:
+                    notify("الدمج فشل: " + (done.stderr or b"").decode("utf-8", "ignore")[-160:])
+            except (OSError, subprocess.SubprocessError) as error:
+                notify("الدمج فشل: " + str(error))
+            render()
+
+        notify("بيدمج الصوت مع الفيديو...")
+        page.run_thread(work)
+
+    rows = [ft.Row([ft.Icon(ft.Icons.RECORD_VOICE_OVER, color=CYAN),
+                    ft.Text("تعليق صوتي على فيديو", size=18, weight=ft.FontWeight.BOLD),
+                    ft.Container(expand=True),
+                    ft.Text(f"{len(videos)} فيديو في المكتبة", size=11, color=MUTED)]),
+            ft.Dropdown(label="الفيديو", value=cfg["video"] or None, data="vo-video",
+                        width=430,
+                        options=[ft.dropdown.Option(key=name, text=name) for name in names],
+                        on_change=lambda e: state["voice_rec"].update(video=e.control.value)),
+            device_picker("مايك التعليق", cfg["mic"], found, "vo-mic"),
+            ft.Row([ft.ElevatedButton("سجّل التعليق", icon=ft.Icons.MIC, data="vo-record",
+                                      bgcolor="#B3261E" if not recording else CARD,
+                                      color="#FFFFFF", on_click=record, disabled=recording),
+                    ft.ElevatedButton("وقف التعليق", icon=ft.Icons.STOP, data="vo-stop",
+                                      bgcolor=GREEN if recording else CARD, color="#0B1020",
+                                      on_click=stop, disabled=not recording),
+                    ft.ElevatedButton("ادمج مع الفيديو", icon=ft.Icons.MERGE_TYPE,
+                                      data="vo-merge", bgcolor=BLUE, color="#FFFFFF",
+                                      on_click=merge)], spacing=8)]
+    if cfg["voice"]:
+        rows.append(ft.Text("تعليق جاهز: " + os.path.basename(cfg["voice"]),
+                            size=11, color=GREEN))
+    if not videos:
+        rows.append(ft.Text("مفيش فيديو في المكتبة — سجّل فيديو من الكاميرا أو الشاشة الأول.",
+                            size=11, color="#FFC531"))
+    if not found:
+        rows.append(ft.Text("مفيش مايك ظاهر. وصّل مايك وحدّث.", size=11, color="#FFC531"))
+    rows.append(ft.Text("الصوت بيتحط على الفيديو من غير إعادة ترميز للصورة (سريع ونفس الجودة).",
+                        size=11, color=MUTED))
+    return rows
+
+
+def app_audio():
+    """تسجيل صوت تطبيق تاني: Stereo Mix أو كابل صوتي وهمي على ويندوز."""
+    if not ffmpeg_path():
+        return ffmpeg_box()
+    cfg = state.setdefault("app_rec", {"device": "", "note": ""})
+    every = audio_devices()
+    loops = [name for name in every
+             if any(word in name.lower() for word in
+                    ("stereo", "loopback", "what u hear", "mix", "cable output"))]
+    if cfg["device"] not in loops:
+        cfg["device"] = loops[0] if loops else ""
+    recording = rec_active("app")
+
+    def open_sound(e=None):
+        try:
+            if sys.platform.startswith("win"):
+                os.startfile("ms-settings:sound")  # noqa: S606 - إعدادات ويندوز
+            else:
+                notify("الإعداد ده على ويندوز بس")
+        except OSError:
+            notify("افتح إعدادات الصوت: System > Sound")
+
+    def start(e=None):
+        if rec_active("app"):
+            return
+        if not cfg["device"]:
+            notify("مفيش جهاز تسجيل صوت النظام — فعّل Stereo Mix الأول")
+            return
+        out = os.path.join(store.media_folder(),
+                           f"appaudio-{datetime.now():%Y%m%d-%H%M%S}.m4a")
+        try:
+            rec_spawn("app", [ffmpeg_path(), "-y", "-hide_banner", "-f", "dshow",
+                              "-i", f"audio={cfg['device']}", "-c:a", "aac",
+                              "-b:a", "160k"], out)
+            cfg["note"] = "بيسجّل صوت النظام..."
+            notify("بدأ تسجيل صوت التطبيقات")
+        except (OSError, subprocess.SubprocessError) as error:
+            notify("تعذر التسجيل: " + str(error))
+        render()
+
+    def stop(e=None):
+        path = rec_stop("app")
+        cfg["note"] = ""
+        if path and os.path.isfile(path) and os.path.getsize(path) > 1024:
+            store.add_media({"kind": "audio", "path": path,
+                             "prompt": "صوت تطبيق/النظام"})
+            notify("الصوت اتحفظ في مكتبة الميديا")
+        else:
+            notify("التسجيل وقف من غير ملف — اتأكد إن فيه صوت شغال")
+        render()
+
+    rows = [ft.Row([ft.Icon(ft.Icons.GRAPHIC_EQ, color=CYAN),
+                    ft.Text("تسجيل صوت تطبيق تاني", size=18, weight=ft.FontWeight.BOLD),
+                    ft.Container(expand=True),
+                    ft.Text(f"{len(loops)} جهاز نظام", size=11, color=MUTED)])]
+    if loops:
+        rows.append(device_picker("جهاز صوت النظام", cfg["device"], loops, "app-device"))
+        rows.append(ft.Row([ft.ElevatedButton("ابدأ", icon=ft.Icons.FIBER_MANUAL_RECORD,
+                                              data="app-start", bgcolor="#B3261E",
+                                              color="#FFFFFF", on_click=start,
+                                              disabled=recording),
+                            ft.ElevatedButton("وقف", icon=ft.Icons.STOP, data="app-stop",
+                                              bgcolor=GREEN if recording else CARD,
+                                              color="#0B1020", on_click=stop,
+                                              disabled=not recording)], spacing=8))
+    else:
+        rows.append(box(ft.Column([
+            ft.Text("مفيش جهاز بيسجّل صوت النظام على الجهاز ده.", size=13,
+                    weight=ft.FontWeight.BOLD),
+            ft.Text("ويندوز بيسجّل صوت تطبيق تاني عن طريق Stereo Mix أو كابل صوتي وهمي. "
+                    "فعّل «Stereo Mix» من إعدادات الصوت (Recording) واعمله Enable، "
+                    "وبعدها ارجع للشاشة دي وهتلاقيه في القائمة.", size=11, color=MUTED),
+            ft.ElevatedButton("افتح إعدادات الصوت", icon=ft.Icons.SETTINGS,
+                              data="app-sound", bgcolor=BLUE, color="#FFFFFF",
+                              on_click=open_sound)], spacing=6)))
+        rows.append(ft.Text("ملاحظة: تسجيل صوت تطبيق واحد لوحده (Process Loopback) محتاج "
+                            "ويندوز ١٠/١١ وAPI خاصة؛ التطبيق بيسجّل صوت النظام كله من "
+                            "الجهاز الظاهري ده وبيقولك لو مش موجود.",
+                            size=11, color=MUTED))
+    if cfg["note"]:
+        rows.append(ft.Text(cfg["note"], size=11, color=GREEN))
+    return rows
+
+
+def studio_view():
+    """الاستوديو: مكتبة الميديا اللي بتتحفظ تلقائياً + إعدادات المايك والكاميرا والتسجيل."""
+    seg = state.get("studio_seg") or "library"
+
+    def go(name):
+        state["studio_seg"] = name
+        render()
+
+    def seg_button(key, label, icon):
+        return ft.ElevatedButton(label, icon=icon, data=f"studio-{key}", expand=1,
+                                 bgcolor=BLUE if seg == key else CARD, color="#FFFFFF",
+                                 on_click=lambda e, k=key: go(k))
+
+    tabs = ft.Row([seg_button("library", "مكتبة الميديا", ft.Icons.PERM_MEDIA),
+                   seg_button("mic", "المايك", ft.Icons.MIC),
+                   seg_button("cam", "الكاميرا", ft.Icons.VIDEOCAM)], spacing=6)
+    tabs2 = ft.Row([seg_button("screen", "تسجيل الشاشة", ft.Icons.DESKTOP_WINDOWS),
+                    seg_button("voice", "تعليق صوتي", ft.Icons.RECORD_VOICE_OVER),
+                    seg_button("app", "صوت تطبيق تاني", ft.Icons.GRAPHIC_EQ)], spacing=6)
+
+    def library():
+        kind = state.get("media_kind") or "image"
+        query = (state.get("media_query") or "").strip().lower()
+        items = [x for x in store.load_media()
+                 if (x.get("kind") or "image") == kind]
+        if query:
+            items = [x for x in items
+                     if query in (x.get("prompt") or "").lower()
+                     or query in os.path.basename(x.get("path") or "").lower()]
+        items.sort(key=lambda x: x.get("created_at") or "", reverse=True)
+        rows = []
+        for item in items[:60]:
+            path = item.get("path") or ""
+            exists = os.path.exists(path)
+            thumb = (ft.Image(src=path, width=96, height=64, fit=ft.ImageFit.COVER,
+                              border_radius=8) if kind == "image" and exists
+                     else ft.Container(ft.Icon(ft.Icons.MOVIE, color=CYAN, size=28),
+                                       width=96, height=64, bgcolor="#0A0F35",
+                                       border_radius=8,
+                                       alignment=ft.alignment.center))
+            published = item.get("platform") or ""
+            rows.append(ft.Container(ft.Row([
+                thumb,
+                ft.Column([ft.Text((item.get("prompt") or "بدون وصف")[:70], size=12,
+                                   max_lines=2, overflow=ft.TextOverflow.ELLIPSIS),
+                           ft.Text(f"{item.get('created_at') or ''}"
+                                   + (f" · اتنشر على {published}" if published else ""),
+                                   size=10, color=MUTED)], spacing=2, expand=True),
+                ft.IconButton(ft.Icons.REPLAY, tooltip="إعادة نشر", data=f"media-repost-{item['id']}",
+                              on_click=lambda e, it=item: (open_publish(), notify("اختار المنصة واربط الصورة"))),
+                ft.IconButton(ft.Icons.DELETE_OUTLINE, tooltip="حذف",
+                              data=f"media-del-{item['id']}",
+                              on_click=lambda e, it=item: (media_delete(it), render())),
+            ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                bgcolor=CARD, border_radius=14, padding=10,
+                border=ft.border.all(1, LINE)))
+        search = ft.TextField(hint_text="ابحث بالاسم أو الوصف...", data="media-search",
+                              value=state.get("media_query") or "", text_size=12,
+                              prefix_icon=ft.Icons.SEARCH,
+                              on_change=lambda e: (state.update(media_query=e.control.value), render()))
+        kinds = ft.Row([
+            ft.ElevatedButton(f"صور ({sum(1 for x in store.load_media() if (x.get('kind') or 'image') == 'image')})",
+                              data="media-images", expand=1,
+                              bgcolor=BLUE if kind == "image" else CARD, color="#FFFFFF",
+                              on_click=lambda e: (state.update(media_kind="image"), render())),
+            ft.ElevatedButton(f"فيديو ({sum(1 for x in store.load_media() if x.get('kind') == 'video')})",
+                              data="media-videos", expand=1,
+                              bgcolor=BLUE if kind == "video" else CARD, color="#FFFFFF",
+                              on_click=lambda e: (state.update(media_kind="video"), render()))], spacing=6)
+        head = ft.Row([ft.Icon(ft.Icons.PERM_MEDIA, color=CYAN),
+                       ft.Text("مكتبة الميديا", size=18, weight=ft.FontWeight.BOLD),
+                       ft.Container(expand=True),
+                       ft.Text(f"{len(items)} عنصر · الأحدث أولاً", size=11, color=MUTED)])
+        if not rows:
+            rows = [ft.Text("لسه مفيش حاجة هنا. أي صورة أو فيديو تولّده من التطبيق "
+                            "بيتحفظ هنا تلقائياً.", size=12, color=MUTED)]
+        return [head, kinds, search, *rows]
+
+    def needs_ffmpeg():
+        return ffmpeg_box()
+
+    def mic():
+        if not ffmpeg_path():
+            return needs_ffmpeg()
+        found = devices("audio")
+        chosen = state.get("mic_device") or (found[0] if found else "")
+        level = state.get("mic_level") or 0
+        rows = [ft.Row([ft.Icon(ft.Icons.MIC, color=CYAN),
+                        ft.Text("إعدادات المايك", size=18, weight=ft.FontWeight.BOLD),
+                        ft.Container(expand=True),
+                        ft.Text(f"{len(found)} جهاز إدخال", size=11, color=MUTED)]),
+                ft.Dropdown(label="جهاز الإدخال", value=chosen or None, data="mic-device",
+                            width=430,
+                            options=[ft.dropdown.Option(key=name, text=name) for name in found],
+                            on_change=lambda e: (state.update(mic_device=e.control.value),
+                                                 render())),
+                ft.Text("مستوى الصوت", size=12, color=MUTED),
+                ft.ProgressBar(value=min(1, max(0, level)), color=GREEN, data="mic-meter"),
+                ft.Row([ft.ElevatedButton("اقيس المستوى", icon=ft.Icons.GRAPHIC_EQ,
+                                          data="mic-live", bgcolor=BLUE, color="#FFFFFF",
+                                          on_click=lambda e: mic_measure(chosen)),
+                        ft.ElevatedButton("جرّب ٥ ثواني", icon=ft.Icons.FIBER_MANUAL_RECORD,
+                                          data="mic-try", bgcolor=PURPLE, color="#FFFFFF",
+                                          on_click=lambda e: mic_test(chosen))], spacing=8)]
+        if not found:
+            rows.append(ft.Text("مفيش أجهزة إدخال ظاهرة. وصّل مايك وحدّث.", size=11, color="#FFC531"))
+        return rows
+
+    def mic_measure(device):
+        exe = ffmpeg_path()
+        if not (exe and device):
+            notify("اختار جهاز مايك الأول")
+            return
+
+        def work():
+            try:
+                done = subprocess.run(
+                    [exe, "-hide_banner", "-f", "dshow", "-i", f"audio={device}",
+                     "-t", "1", "-af", "astats=metadata=1:reset=1",
+                     "-f", "null", "-"], capture_output=True, text=True, timeout=25)
+                peak = 0.0
+                for line in (done.stderr or "").splitlines():
+                    if "Peak level dB" in line:
+                        try:
+                            peak = max(peak, float(line.split(":")[-1]))
+                        except ValueError:
+                            pass
+                state["mic_level"] = min(1.0, max(0.0, (peak + 60) / 60))
+                notify("المستوى اتقاس")
+            except (OSError, subprocess.SubprocessError) as error:
+                notify("تعذر القياس: " + str(error))
+            render()
+
+        page.run_thread(work)
+
+    def mic_test(device):
+        exe = ffmpeg_path()
+        if not (exe and device):
+            notify("اختار جهاز مايك الأول")
+            return
+        target = os.path.join(store.media_folder(), f"mic-{datetime.now():%H%M%S}.wav")
+
+        def work():
+            try:
+                subprocess.run([exe, "-y", "-hide_banner", "-f", "dshow",
+                                "-i", f"audio={device}", "-t", "5", target],
+                               capture_output=True, timeout=40)
+                store.add_media({"kind": "audio", "path": target,
+                                 "prompt": "تسجيل تجربة المايك ٥ ثواني"})
+                notify("اتسجل ٥ ثواني — تلاقيه في مكتبة الميديا")
+            except (OSError, subprocess.SubprocessError) as error:
+                notify("تعذر التسجيل: " + str(error))
+            render()
+
+        page.run_thread(work)
+
+    def cam():
+        if not ffmpeg_path():
+            return needs_ffmpeg()
+        found = devices("video")
+        chosen = state.get("cam_device") or (found[0] if found else "")
+        shot = state.get("cam_shot")
+        rows = [ft.Row([ft.Icon(ft.Icons.VIDEOCAM, color=CYAN),
+                        ft.Text("إعدادات الكاميرا", size=18, weight=ft.FontWeight.BOLD),
+                        ft.Container(expand=True),
+                        ft.Text(f"{len(found)} كاميرا", size=11, color=MUTED)]),
+                ft.Dropdown(label="الكاميرا", value=chosen or None, data="cam-device",
+                            width=430,
+                            options=[ft.dropdown.Option(key=name, text=name) for name in found],
+                            on_change=lambda e: (state.update(cam_device=e.control.value),
+                                                 render()))]
+        if shot and os.path.exists(shot):
+            rows.append(ft.Image(src=shot, height=220, fit=ft.BoxFit.CONTAIN, data="cam-preview"))
+        else:
+            rows.append(ft.Container(ft.Text("المعاينة هتظهر هنا", size=12, color=MUTED),
+                                     height=160, bgcolor="#0A0F35", border_radius=12,
+                                     alignment=ft.alignment.center))
+        rows.append(ft.Row([
+            ft.Dropdown(label="الدقة", value=state.get("cam_size") or "1280x720",
+                        data="cam-size", expand=1,
+                        options=[ft.dropdown.Option(key=s, text=s) for s in
+                                 ("640x480", "1280x720", "1920x1080")],
+                        on_change=lambda e: state.update(cam_size=e.control.value)),
+            ft.Dropdown(label="الفريمات", value=state.get("cam_fps") or "30", data="cam-fps",
+                        expand=1,
+                        options=[ft.dropdown.Option(key=s, text=s + " fps")
+                                 for s in ("15", "24", "30")],
+                        on_change=lambda e: state.update(cam_fps=e.control.value))], spacing=8))
+        rows.append(ft.Row([
+            ft.ElevatedButton("معاينة", icon=ft.Icons.PREVIEW, data="cam-preview-btn",
+                              bgcolor=BLUE, color="#FFFFFF",
+                              on_click=lambda e: cam_snap(chosen)),
+            ft.ElevatedButton("سجّل", icon=ft.Icons.FIBER_MANUAL_RECORD, data="cam-record",
+                              bgcolor=PURPLE, color="#FFFFFF",
+                              on_click=lambda e: cam_record(chosen))], spacing=8))
+        if not found:
+            rows.append(ft.Text("مفيش كاميرا ظاهرة.", size=11, color="#FFC531"))
+        return rows
+
+    def cam_snap(device):
+        exe = ffmpeg_path()
+        if not (exe and device):
+            notify("اختار كاميرا الأول")
+            return
+        size = state.get("cam_size") or "1280x720"
+        shot = os.path.join(store.media_folder(), "cam-preview.png")
+
+        def work():
+            try:
+                subprocess.run([exe, "-y", "-hide_banner", "-f", "dshow",
+                                "-i", f"video={device}", "-frames:v", "1",
+                                "-s", size, shot], capture_output=True, timeout=30)
+                state["cam_shot"] = shot
+            except (OSError, subprocess.SubprocessError) as error:
+                notify("تعذر المعاينة: " + str(error))
+            render()
+
+        page.run_thread(work)
+
+    def cam_record(device):
+        exe = ffmpeg_path()
+        if not (exe and device):
+            notify("اختار كاميرا الأول")
+            return
+        size = state.get("cam_size") or "1280x720"
+        fps = state.get("cam_fps") or "30"
+        target = os.path.join(store.media_folder(), f"cam-{datetime.now():%H%M%S}.mp4")
+
+        def work():
+            try:
+                subprocess.run([exe, "-y", "-hide_banner", "-f", "dshow",
+                                "-i", f"video={device}", "-t", "10", "-r", fps,
+                                "-s", size, target], capture_output=True, timeout=60)
+                store.add_media({"kind": "video", "path": target,
+                                 "prompt": f"تسجيل كاميرا {size} {fps}fps"})
+                notify("اتسجل ١٠ ثواني كاميرا — في مكتبة الميديا")
+            except (OSError, subprocess.SubprocessError) as error:
+                notify("تعذر التسجيل: " + str(error))
+            render()
+
+        page.run_thread(work)
+
+    def placeholder(title, note, icon):
+        return [ft.Row([ft.Icon(icon, color=CYAN),
+                        ft.Text(title, size=18, weight=ft.FontWeight.BOLD)]),
+                box(ft.Column([ft.Text(note, size=12, color=MUTED),
+                               ft.Text("الحاجة دي بتتحضّر في ٥٧ — هتشتغل بنفس ffmpeg "
+                                       "اللي بينزّل مرة واحدة.", size=11, color=MUTED)],
+                              spacing=6))]
+
+    body = {
+        "library": library,
+        "mic": mic,
+        "cam": cam,
+        "screen": screen_recorder,
+        "voice": voice_over,
+        "app": app_audio,
+    }[seg]()
+    return [ft.Row([ft.Icon(ft.Icons.VIDEO_LIBRARY, color=CYAN),
+                    ft.Text("الاستوديو", size=20, weight=ft.FontWeight.BOLD)]),
+            tabs, tabs2, *body]
+
+
+def backup_box():
+    """نسخة احتياطية zip واحدة: البيانات + ملفات الميديا نفسها، من غير أي أسرار."""
+    def make(e=None):
+        settings = {"layout": page.client_storage.get("layout") or "classic",
+                    "ai_order": page.client_storage.get("ai_order") or []}
+        try:
+            path, relink, missing = backup.create(settings=settings)
+            with zipfile.ZipFile(path) as bundle:
+                files = len([n for n in bundle.namelist() if n.startswith("media/")])
+        except (OSError, ValueError, zipfile.BadZipFile) as error:
+            notify("تعذر إنشاء النسخة: " + str(error))
+            return
+        line = f"النسخة اتحفظت: {os.path.basename(path)} — {files} ملف ميديا"
+        if relink:
+            line += f" · {len(relink)} حساب محتاج إعادة ربط بعد الاستعادة"
+        if missing:
+            line += f" · {len(missing)} ملف ميديا ناقص من الأصل"
+        notify(line)
+
+    def restore(e=None):
+        path = backup.latest()
+        if not path:
+            notify("مفيش نسخة احتياطية في مجلد البيانات")
+            return
+        try:
+            meta = backup.read_meta(path)
+        except (OSError, ValueError, zipfile.BadZipFile) as error:
+            notify("النسخة تالفة: " + str(error))
+            return
+        files = len([x for x in (meta.get("media") or []) if x.get("file")])
+        names = [x for x in (meta.get("relink") or []) if x]
+
+        def do_restore(e2=None):
+            try:
+                report = backup.restore(path)
+            except (OSError, ValueError, zipfile.BadZipFile) as error:
+                notify("تعذرت الاستعادة: " + str(error))
+                return
+            state["restored"] = True  # نمنع أي حفظ فوق البيانات المستعادة
+            page.client_storage.set("layout", report["settings"].get("layout")
+                                    or page.client_storage.get("layout") or "classic")
+            if report["settings"].get("ai_order"):
+                page.client_storage.set("ai_order", report["settings"]["ai_order"])
+            page.close(dialog)
+            rows = [ft.Text(f"رجعت {report['media']} ملف ميديا و{report['media_index']} عنصر "
+                            "في المكتبة، والبيانات والمنشورات.", size=12, rtl=True)]
+            if report["relink"]:
+                rows.append(ft.Text("الحسابات دي محتاجة إعادة ربط (الباسوردات والتوكنز مش "
+                                    "بتتحفظ في النسخة):", size=12, color="#FFB020", rtl=True))
+                rows.extend(ft.Text("• " + name, size=12, rtl=True)
+                            for name in report["relink"])
+            if report["missing"]:
+                rows.append(ft.Text("ملفات ميديا كانت ناقصة وقت النسخ: "
+                                    + "، ".join(report["missing"][:5]), size=11,
+                                    color=MUTED, rtl=True))
+            rows.append(ft.Text("اقفل التطبيق وافتحه تاني، وبعدها اربط الحسابات اللي فوق.",
+                                size=12, color=GREEN, rtl=True))
+            done = ft.AlertDialog(
+                bgcolor=CARD, title=ft.Text("تمت الاستعادة", rtl=True),
+                content=ft.Column(rows, tight=True, width=340, scroll=ft.ScrollMode.AUTO),
+                actions=[ft.ElevatedButton("تمام", data="restore-done", bgcolor=BLUE,
+                                           color="#FFFFFF",
+                                           on_click=lambda e3: page.close(done))])
+            page.open(done)
+
+        dialog = ft.AlertDialog(
+            bgcolor=CARD, title=ft.Text("استعادة النسخة الاحتياطية", rtl=True),
+            content=ft.Column([
+                ft.Text(f"هيتم استبدال بياناتك الحالية بالنسخة: {os.path.basename(path)}",
+                        size=12, rtl=True),
+                ft.Text(f"اتعملت في {meta.get('created_at') or '—'} · فيها {files} ملف ميديا.",
+                        size=12, color=MUTED, rtl=True),
+                ft.Text("الحسابات والأرقام والمنشورات هترجع زي وقت النسخة، وأي حساب "
+                        "محتاج إعادة ربط هيظهرلك في الآخر.",
+                        size=12, rtl=True)], tight=True, width=340, spacing=6),
+            actions=[ft.TextButton("إلغاء", on_click=lambda e2: page.close(dialog)),
+                     ft.ElevatedButton("استعادة", data="backup-confirm", bgcolor=GREEN,
+                                       color="#0B1020", on_click=do_restore)])
+        page.open(dialog)
+
+    def open_folder(e=None):
+        open_local(store.folder())
+
+    return box(ft.Column([
+        ft.Text("النسخة الاحتياطية", size=13, weight=ft.FontWeight.BOLD),
+        ft.Text("ملف zip واحد فيه البيانات ومكتبة الميديا بملفاتها نفسها — "
+                "من غير باسوردات أو مفاتيح أو توكنز.", size=11, color=MUTED),
+        ft.Row([ft.ElevatedButton("نسخة احتياطية", icon=ft.Icons.SAVE, data="backup-save",
+                                  bgcolor=BLUE, color="#FFFFFF", on_click=make),
+                ft.ElevatedButton("استعادة", icon=ft.Icons.RESTORE, data="backup-restore",
+                                  bgcolor=CARD, color="#FFFFFF", on_click=restore),
+                ft.TextButton("مجلد النسخ", icon=ft.Icons.FOLDER_OPEN, data="backup-folder",
+                              on_click=open_folder)],
+               spacing=8, wrap=True)], spacing=6))
+
+
+TOOL_DOWNLOADS = {
+    "Cutlass": "https://github.com/1mrnewton/cutlass/archive/refs/heads/main.zip",
+    "clipcheck": "https://github.com/klakix-ai/clipcheck/archive/refs/heads/main.zip",
+    "ReaVideo": "https://github.com/JuneYaooo/rea-video/archive/refs/heads/main.zip",
+    "HyperFrames": "https://github.com/heygen-com/hyperframes/archive/refs/heads/main.zip",
+}
+
+
+def tools_folder():
+    path = os.path.join(store.folder(), "tools")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def tools_installed():
+    try:
+        with open(os.path.join(store.folder(), "tools_installed.json"), encoding="utf-8") as h:
+            data = json.load(h)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def tool_install(name):
+    """ينزّل الأداة في AppData\\SocialCounter\\tools — من غير صلاحيات أدمن."""
+    url = TOOL_DOWNLOADS.get(name)
+    if not url:
+        notify("مفيش رابط تنزيل للأداة دي")
+        return
+
+    def work():
+        try:
+            target = os.path.join(tools_folder(), name)
+            os.makedirs(target, exist_ok=True)
+            with httpx.stream("GET", url, follow_redirects=True, timeout=180) as got:
+                data = b"".join(got.iter_bytes())
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                archive.extractall(target)
+            done = tools_installed()
+            done[name] = target
+            with open(os.path.join(store.folder(), "tools_installed.json"), "w",
+                      encoding="utf-8") as handle:
+                json.dump(done, handle, ensure_ascii=False)
+            notify(f"اتنزّلت {name} — تلاقيها في مجلد الأدوات")
+        except Exception as error:
+            notify(f"تعذر تنزيل {name}: " + (str(error) or type(error).__name__))
+        render()
+
+    notify(f"بينزّل {name}...")
+    page.run_thread(work)
+
+
+def tool_open(name):
+    path = tools_installed().get(name)
+    if path and os.path.isdir(path):
+        try:
+            if sys.platform.startswith("win"):
+                os.startfile(path)
+            else:
+                subprocess.Popen(["xdg-open", path])
+            return
+        except OSError:
+            pass
+    url = TOOL_URL.get(name)
+    if url:
+        page.launch_url(url)
+
+
 def install_engine(e=None):
     """تنزيل وتثبيت WebView2 من جوه التطبيق — من غير أي خطوة من المستخدم."""
     def work():
@@ -1619,16 +2491,31 @@ def library_view():
             rows.append(library_row(ft.Icons.BUILD, name, note, name, kind="tool"))
         rows.append(ft.Text(f"أدوات ذكاء خارجية ({len(external)})", size=12, color=CYAN,
                             weight=ft.FontWeight.BOLD, rtl=True))
+        done = tools_installed()
         for group, name, note, _price, badge in external:
-            chip = BADGE.get(badge)
+            installed = name in done
+            chip = BADGE.get("ready" if installed else badge)
+            extra = []
+            if chip:
+                extra.append(ft.Container(ft.Text(chip[0], size=10, color=chip[1]),
+                                          bgcolor=chip[2], border_radius=10,
+                                          padding=ft.padding.symmetric(3, 9),
+                                          data=f"lib-badge-{name}"))
+            if badge == "install" and name in TOOL_DOWNLOADS:
+                if installed:
+                    extra.append(ft.TextButton("افتح", icon=ft.Icons.FOLDER_OPEN,
+                                               data=f"lib-open-{name}",
+                                               on_click=lambda e, n=name: tool_open(n)))
+                else:
+                    extra.append(ft.ElevatedButton("نزّل", icon=ft.Icons.DOWNLOAD,
+                                                   data=f"lib-install-{name}",
+                                                   bgcolor=GREEN, color="#0B1020",
+                                                   on_click=lambda e, n=name: tool_install(n)))
             rows.append(library_row(
                 ft.Icons.OPEN_IN_NEW, name, f"{group} · {note}", name, kind="tool",
                 action=lambda u=TOOL_URL.get(name): page.launch_url(u) if u else None,
                 action_label="فتح",
-                extra=ft.Container(ft.Text(chip[0], size=10, color=chip[1]),
-                                   bgcolor=chip[2], border_radius=10,
-                                   padding=ft.padding.symmetric(3, 9),
-                                   data=f"lib-badge-{name}") if chip else None))
+                extra=ft.Row(extra, spacing=6) if extra else None))
         return rows
 
     def ai_rows():
@@ -1965,7 +2852,7 @@ def build(env):
             "chat_page": chat_page, "session_read": session_read, "session_panel": session_panel, "read_error": read_error,
             "engine_card": engine_card, "install_engine": install_engine,
             "library_view": library_view, "need_badge": need_badge,
-            "media_studio": media_studio, "chat_link": chat_link, "home_chat": home_chat,
+            "media_studio": media_studio, "chat_link": chat_link, "home_chat": home_chat, "studio_view": studio_view, "backup_box": backup_box, "tool_install": tool_install, "tool_open": tool_open, "tools_installed": tools_installed,
             "shared_show": shared_show, "chat_answer": chat_answer,
             "status_line": status_line,
             "link_button": link_button,
