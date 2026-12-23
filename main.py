@@ -2427,6 +2427,20 @@ def main(page: ft.Page):
             ft.Text(("المفاتيح مشفّرة بحساب ويندوز (DPAPI) داخل AppData." if store.encrypted()
                      else "المفاتيح في ملف بصلاحيات المستخدم فقط على هذا النظام."),
                     size=11, color=GREEN if store.encrypted() else "#FFB020"),
+            box(ft.Column([
+                ft.Text("مفتاح Gemini المجاني من aistudio.google.com/apikey", size=12,
+                        weight=ft.FontWeight.BOLD, selectable=True),
+                ft.Text("ده اللي بيخلي الشات والمساعدين يردوا فعلاً: افتح الرابط، اضغط "
+                        "Create API key، انسخ المفتاح، والصقه هنا.", size=11, color=MUTED),
+                ft.Row([ft.ElevatedButton("الصق مفتاح Gemini", icon=ft.Icons.KEY,
+                                          data="paste-gemini", bgcolor=GREEN,
+                                          color="#0B1020",
+                                          on_click=lambda e: key_dialog("gemini")),
+                        ft.TextButton("فتح aistudio.google.com/apikey",
+                                      icon=ft.Icons.OPEN_IN_NEW, data="open-aistudio",
+                                      on_click=lambda e: page.launch_url(
+                                          "https://aistudio.google.com/apikey"))],
+                       wrap=True, spacing=8)], spacing=6)),
             box(ft.Column([title("تثبيت مزوّد لمهمة", ft.Icons.PUSH_PIN),
                            pin_row(IMAGE, "توليد الصور"), pin_row(TEXT, "النصوص والكتابة")])),
             *cards,
@@ -4240,7 +4254,8 @@ def main(page: ft.Page):
                 return
             dialog = ft.AlertDialog(
                 bgcolor=CARD, title=ft.Text(f"إصدار جديد {number}", rtl=True),
-                content=ft.Text("سيُنزَّل الملف، ثم اضغط عليه للتثبيت", rtl=True),
+                content=ft.Text(f"عندك الإصدار {BUILD} — الجديد {number}. "
+                                "سيُنزَّل الملف، ثم اضغط عليه للتثبيت", rtl=True),
                 actions=[
                     ft.TextButton("لاحقاً", on_click=lambda e: page.close(dialog)),
                     ft.ElevatedButton("تنزيل", on_click=lambda e: page.launch_url(url)),
@@ -4255,7 +4270,10 @@ def main(page: ft.Page):
         install_button = ft.ElevatedButton("تحديث الآن", data="update-now", bgcolor=BLUE,
                                            color="#FFFFFF")
         dialog = ft.AlertDialog(
-            bgcolor=CARD, title=ft.Text(f"إصدار جديد {number}", rtl=True), content=status,
+            bgcolor=CARD, title=ft.Text(f"إصدار جديد {number}", rtl=True),
+            content=ft.Column([ft.Text(f"عندك الإصدار {BUILD} — الجديد {number}",
+                                       rtl=True, size=12, color=MUTED), status],
+                              tight=True),
             actions=[ft.TextButton("لاحقاً", on_click=lambda e: page.close(dialog)),
                      install_button])
 
