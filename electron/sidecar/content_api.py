@@ -46,6 +46,7 @@ def _rows():
             "likes": numbers.get("likes"),
             "comments": numbers.get("comments"),
             "income": numbers.get("income"),
+            "incomeManual": bool(numbers.get("incomeManual")),
             "updated": numbers.get("updated") or "",
         })
     rows.sort(key=lambda row: (row["platform"], row["name"]))
@@ -90,6 +91,31 @@ def refresh(_payload=None):
     data = reports()
     data["results"] = results
     return data
+
+
+def set_income(payload):
+    key = (payload.get("key") or "").strip()
+    raw = payload.get("income")
+    snapshot = _snapshot()
+    saved = snapshot.get("stats") or {}
+    if key not in (snapshot.get("accounts") or {}):
+        return {"ok": False, "message": "الحساب مش موجود"}
+    entry = saved.get(key) or {}
+    if raw in (None, ""):
+        entry.pop("income", None)
+        entry.pop("incomeManual", None)
+    else:
+        try:
+            value = float(str(raw).replace(",", "").strip())
+        except ValueError:
+            return {"ok": False, "message": "الدخل لازم يكون رقم"}
+        entry["income"] = int(value) if value == int(value) else value
+        entry["incomeManual"] = True
+    saved[key] = entry
+    snapshot["stats"] = saved
+    store.save_snapshot(snapshot)
+    app_log.log("reports.income", key=key, manual=True)
+    return reports()
 
 
 def content(_payload=None):

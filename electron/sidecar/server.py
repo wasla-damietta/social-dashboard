@@ -207,7 +207,8 @@ class Handler(BaseHTTPRequestHandler):
                   "/assistants/add": chats.add_assistant,
                   "/assistants/delete": chats.drop_assistant,
                   "/reports/refresh": content_api.refresh,
-                  "/content/delete": content_api.delete_item}
+                  "/content/delete": content_api.delete_item,
+                  "/reports/income": content_api.set_income}
         handler = routes.get(path)
         if not handler:
             return self._send({"ok": False, "message": "مش موجود"}, 404)
