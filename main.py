@@ -3839,9 +3839,15 @@ def main(page: ft.Page):
         favorites = data["favorites"]
         starred = browser_store.is_favorite(data, tab["url"])
 
+        def tab_label(item):
+            text = item.get("title") or ""
+            if not text or text.startswith("http"):
+                text = (item.get("url") or "").split("//")[-1].split("/")[0] or "البداية"
+            return text[:40]
+
         tabs_row = ft.Row(
             [*[ft.Container(
-                ft.Row([ft.Text(t.get("title") or t["url"], size=11, max_lines=1,
+                ft.Row([ft.Text(tab_label(t), size=11, max_lines=1,
                                 overflow=ft.TextOverflow.ELLIPSIS, expand=True),
                         ft.IconButton(ft.Icons.CLOSE, icon_size=14, data=f"tab-close-{i}",
                                       on_click=lambda e, i=i: tab_close(i))], spacing=0),
@@ -3853,7 +3859,7 @@ def main(page: ft.Page):
             ft.IconButton(ft.Icons.ADD, icon_size=16, data="tab-add", on_click=tab_add)],
             scroll=ft.ScrollMode.AUTO, spacing=6)
 
-        address = ft.TextField(value=data["address"], expand=True, text_size=12,
+        address = ft.TextField(value=data["address"], width=430, text_size=12,
                                data="browser-address",
                                on_submit=lambda e: navigate(e.control.value))
         bar = ft.Row([
@@ -3931,7 +3937,7 @@ def main(page: ft.Page):
             ], spacing=2, scroll=ft.ScrollMode.AUTO, data="browser-side"),
                 width=200, bgcolor=CARD, padding=10, border_radius=12)]
                    if data.get("side") else []),
-                ft.Container(stage, expand=True)], spacing=8, height=500,
+                ft.Container(stage, expand=True)], spacing=8, height=580,
                 vertical_alignment=ft.CrossAxisAlignment.STRETCH),
         ]
 
