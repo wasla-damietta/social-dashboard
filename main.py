@@ -3058,7 +3058,8 @@ def main(page: ft.Page):
             "browser_window": browser_window, "arabic_prompt": arabic_prompt,
             "TRANSLATE_SYSTEM": TRANSLATE_SYSTEM, "ProviderError": ProviderError,
             "TEXT": TEXT, "IMAGE": IMAGE, "VIDEO": VIDEO, "store": store,
-            "IMAGE_SIZES": IMAGE_SIZES, "navigate": navigate, "MUTED": MUTED,
+            "IMAGE_SIZES": IMAGE_SIZES, "navigate": navigate, "agents_state": agents_state,
+            "agents_save": agents_save, "re": re, "MUTED": MUTED,
             "CARD": CARD, "GREEN": GREEN, "CYAN": CYAN, "BLUE": BLUE,
             "PURPLE": PURPLE, "LINE": LINE, "BG": BG, "title": title, "box": box,
             "active_user": active_user})[name]
@@ -3074,14 +3075,32 @@ def main(page: ft.Page):
                     size=11, color=GREEN if online else "#FFC531", data="agents-context")],
             wrap=True)
 
+        flt = data.get("filter", "all")
+        shown = [entry for entry in data["items"]
+                 if flt == "all"
+                 or (flt == "custom" and entry.get("custom"))
+                 or (flt == "linked" and not entry.get("custom") and online)]
         cards = []
-        for entry in data["items"]:
+        for entry in shown:
             active = entry["key"] == data["active"]
+            label = ("رئيسي" if entry["key"] == "manager"
+                     else "مخصص" if entry.get("custom")
+                     else "مربوط بالسيرفر" if online else "محلي")
+            color = CYAN if entry["key"] == "manager" else (
+                PURPLE if entry.get("custom") else (GREEN if online else MUTED))
             cards.append(ft.Container(
-                ft.Column([ft.Text(entry["name"], size=13, weight=ft.FontWeight.BOLD),
-                           ft.Text(entry["mission"], size=10, color=MUTED)],
-                          spacing=2, horizontal_alignment=ft.CrossAxisAlignment.CENTER),
-                width=170, padding=10, border_radius=12, bgcolor=CARD,
+                ft.Row([ft.Icon(panel("AGENT_ICONS").get(entry.get("icon"), ft.Icons.SMART_TOY),
+                                size=18, color=color),
+                        ft.Column([ft.Text(entry["name"], size=13,
+                                           weight=ft.FontWeight.BOLD),
+                                   ft.Text(entry["mission"], size=10, color=MUTED,
+                                           max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)],
+                                  spacing=0, expand=True),
+                        ft.Container(ft.Text(label, size=9, color=color),
+                                     padding=ft.padding.symmetric(3, 8), border_radius=8,
+                                     bgcolor="#0E2230", data=f"agent-badge-{entry['key']}")],
+                       spacing=8),
+                padding=ft.padding.symmetric(8, 10), border_radius=12, bgcolor=CARD,
                 border=ft.border.all(1, CYAN if active else LINE),
                 data=f"agent-card-{entry['key']}",
                 on_click=lambda e, k=entry["key"]: (data.update(active=k), render())))
@@ -3127,6 +3146,24 @@ def main(page: ft.Page):
                     title("المساعدون", ft.Icons.GROUPS), ft.Container(expand=True),
                     *([ft.ProgressBar(color=PURPLE, width=90)] if data["busy"] else [])]),
             banner,
+            ft.Row([
+                ft.ElevatedButton("مساعد جديد", icon=ft.Icons.ADD, data="agent-new",
+                                  bgcolor=BLUE, color="#FFFFFF",
+                                  on_click=lambda e: panel("new_agent_dialog")()),
+                ft.ElevatedButton("أدوات الذكاء", icon=ft.Icons.SMART_TOY, data="agent-ai-tools",
+                                  bgcolor=CARD, on_click=lambda e: (state.update(view="ai"),
+                                                                    render())),
+                ft.ElevatedButton("محادثة جديدة", icon=ft.Icons.ADD_COMMENT,
+                                  data="agent-new-chat", bgcolor=CARD,
+                                  on_click=lambda e: (data.update(main=[], actions=[],
+                                                                  note="محادثة جديدة"),
+                                                      render())),
+                *[ft.ElevatedButton(name, data=f"agent-filter-{key}",
+                                    bgcolor=BLUE if flt == key else CARD, color="#FFFFFF",
+                                    on_click=lambda e, k=key: (data.update(filter=k), render()))
+                  for key, name in (("all", "الكل"), ("linked", "المربوط"),
+                                    ("custom", "المخصص"))],
+            ], wrap=True),
             box(ft.Column([
                 title("المساعد الرئيسي", ft.Icons.AUTO_AWESOME),
                 ft.Text("اكتب أمرك بالعربي وهو يوزّعه على المساعد المناسب.", size=11,
