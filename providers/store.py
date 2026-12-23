@@ -171,3 +171,47 @@ def mask(value):
     if len(value) <= 8:
         return "•" * max(3, len(value))
     return value[:4] + "…" + value[-4:]
+
+
+MEDIA_DIR = "media"
+MEDIA_INDEX = "media_index.json"
+
+
+def media_folder():
+    """مجلد الميديا في AppData — الصور والفيديوهات المولّدة تعيش بعد التحديث."""
+    path = os.path.join(folder(), MEDIA_DIR)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def media_index_path():
+    return os.path.join(folder(), MEDIA_INDEX)
+
+
+def load_media():
+    try:
+        with open(media_index_path(), encoding="utf-8") as handle:
+            data = json.load(handle)
+        return data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def save_media(items):
+    os.makedirs(folder(), exist_ok=True)
+    temp = media_index_path() + ".tmp"
+    with open(temp, "w", encoding="utf-8") as handle:
+        json.dump(items, handle, ensure_ascii=False)
+    os.replace(temp, media_index_path())
+
+
+def add_media(entry):
+    """يضيف عنصر لمكتبة الميديا ويرجّعه."""
+    from datetime import datetime
+    items = load_media()
+    item = dict(entry)
+    item.setdefault("created_at", datetime.now().strftime("%Y-%m-%d %H:%M"))
+    item["id"] = f"m{int(datetime.now().timestamp() * 1000)}"
+    items.append(item)
+    save_media(items)
+    return item
