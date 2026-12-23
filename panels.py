@@ -1336,6 +1336,69 @@ def chat_page(head, messages, composer, height=None,
     return ft.Column(inner.controls, spacing=8, expand=True, data="chat-page")
 
 
+def home_chat():
+    """محادثة المساعدين كعمود على يسار الرئيسية — نفس محادثة شاشة المساعد."""
+    chat = state.setdefault("chat", [])
+    provider = page.client_storage.get("ai_provider") or (
+        "claude" if page.client_storage.get("ai_key") else "gemini")
+    key = page.client_storage.get(KEY_NAME[provider]) or (
+        "local" if provider == "ollama" else None)
+
+    def ask(text):
+        text = (text or "").strip()
+        if not text or state["chat_busy"]:
+            return
+        if not key:
+            open_ai("ideas")
+            return
+        past = list(chat)
+        chat.append(("user", text))
+        state["chat_busy"] = True
+        render()
+
+        def work():
+            try:
+                chat.append(("assistant", ai_request(key, assistant_system(), text,
+                                                     provider, past[-10:],
+                                                     model_of(provider))))
+            except ValueError as error:
+                chat.append(("assistant", "تعذر الرد: " + str(error)))
+            finally:
+                state["chat_busy"] = False
+                render()
+
+        page.run_thread(work)
+
+    field = ft.TextField(hint_text="اكتب سؤالك...", expand=True, data="home-chat-input",
+                         text_size=12, border_radius=12, filled=True, bgcolor="#0A0F35",
+                         on_submit=lambda e: ask(e.control.value))
+    send = ft.IconButton(ft.Icons.SEND, data="home-chat-send", bgcolor=PURPLE,
+                         icon_color="#FFFFFF", tooltip="ابعت",
+                         on_click=lambda e: ask(field.value))
+    head = [ft.Row([ft.Icon(ft.Icons.SMART_TOY, color=CYAN, size=18),
+                    ft.Text("محادثة المساعدين", size=14, weight=ft.FontWeight.BOLD),
+                    ft.Container(expand=True),
+                    ft.IconButton(ft.Icons.OPEN_IN_FULL, icon_size=16, tooltip="الشات كامل",
+                                  data="home-chat-full",
+                                  on_click=lambda e: open_assistant())])]
+    if state["chat_busy"]:
+        head.append(ft.ProgressBar(color=PURPLE))
+    messages = [chat_bubble(t, mine=(r == "user")) for r, t in chat[-14:]]
+    if not chat:
+        messages = [ft.Text("اسألني عن أرقامك، أو اطلب خطة أو منشورات جاهزة.",
+                            size=11, color=MUTED),
+                    ft.Row([ft.OutlinedButton(q, data="home-chat-chip",
+                                              on_click=lambda e, q=q: ask(q))
+                            for q in ("ما أفضل منصة نمواً؟", "اقترح 3 منشورات")]
+                           , wrap=True, spacing=6)]
+    try:
+        height = max(420, int(page.height or 0) - 210)
+    except (TypeError, ValueError):
+        height = 560
+    return chat_page(head, messages, chat_composer(field, send), height=height)
+
+
+
 def install_engine(e=None):
     """تنزيل وتثبيت WebView2 من جوه التطبيق — من غير أي خطوة من المستخدم."""
     def work():
@@ -1870,7 +1933,7 @@ def build(env):
             "chat_page": chat_page, "session_read": session_read, "session_panel": session_panel, "read_error": read_error,
             "engine_card": engine_card, "install_engine": install_engine,
             "library_view": library_view, "need_badge": need_badge,
-            "media_studio": media_studio, "chat_link": chat_link,
+            "media_studio": media_studio, "chat_link": chat_link, "home_chat": home_chat,
             "shared_show": shared_show,
             "status_line": status_line,
             "link_button": link_button,

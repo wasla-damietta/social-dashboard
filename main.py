@@ -56,7 +56,6 @@ def arabic_prompt(text):
 BG, CARD, LINE, MUTED = "#070B2A", "#111A4A", "#26347A", "#9AA6D8"
 BLUE, CYAN, PURPLE, GREEN = "#0A6CFF", "#19D3FF", "#8B2CF5", "#22E58A"
 
-# key: (الاسم، العربي، الوصف، اللون، الحروف)
 POPULAR = {
     "youtube": ("YouTube", "يوتيوب", "مشاركة الفيديوهات", "#FF0000", "YT"),
     "tiktok": ("TikTok", "تيك توك", "مقاطع الفيديو القصيرة", "#16161F", "TT"),
@@ -551,7 +550,6 @@ AUTO = set(FIELDS)
 
 
 
-# أرقام «عجائب البحر» التي يجمعها مشروع agaeb-elbahr-metrics كل ساعة
 SHARED_URL = ("https://raw.githubusercontent.com/wasla-damietta/"
               "agaeb-elbahr-metrics/main/data/metrics.json")
 
@@ -1018,7 +1016,6 @@ def ai_text(data):
 
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent"
-# مزوّدون بصيغة OpenAI المتوافقة: (الاسم، العنوان، النموذج الافتراضي، وصف المفتاح، رابط المفاتيح)
 COMPAT = {
     "openai": ("ChatGPT (OpenAI)", "https://api.openai.com/v1/chat/completions", "gpt-4o-mini",
                "platform.openai.com", "https://platform.openai.com/api-keys"),
@@ -1211,7 +1208,6 @@ LOGIN_URLS = {
     "youtube": "https://accounts.google.com/ServiceLogin?service=youtube",
     "instagram": "https://www.instagram.com/accounts/login/",
 }
-# منصات مفيهاش قراءة أرقام من غير تطبيق مطوّر — بنقولها صريح بدل رقم وهمي
 NO_READ = {"tiktok", "instagram"}
 
 
@@ -1365,7 +1361,6 @@ def main(page: ft.Page):
     if desktop:
         page.window.width, page.window.height = 480, 860
         page.window.min_width, page.window.min_height = 380, 600
-        # واجهة سطح المكتب واسعة: تبويبات إضافية ومساحة أكبر
         page.window.width, page.window.height = 1180, 820
         page.window.min_width = 700
     TAB = {"home": 0, "reports": 1, "index": 2, "content": 3, "settings": 4}
@@ -1558,17 +1553,17 @@ def main(page: ft.Page):
             note = "غير متاحة"
         return ft.Container(
             ft.Column([
-                ft.Container(ft.Icon(icon, color="#FFFFFF", size=22), bgcolor="#33FFFFFF",
-                             border_radius=10, padding=7),
+                ft.Container(ft.Icon(icon, color="#FFFFFF", size=18), bgcolor="#33FFFFFF",
+                             border_radius=9, padding=6),
                 ft.Text("محتاج مفتاح" if nk else ("—" if value is None else f"{value:,}"),
-                        size=15 if nk else 28, weight=ft.FontWeight.BOLD, max_lines=1),
+                        size=13 if nk else 23, weight=ft.FontWeight.BOLD, max_lines=1),
                 ft.Text(label, size=13),
                 ft.Container(ft.Text(note, size=10, max_lines=1,
                                      overflow=ft.TextOverflow.ELLIPSIS),
                              bgcolor="#33000000", border_radius=10,
                              padding=ft.padding.symmetric(4, 10)),
-            ], spacing=6),
-            height=170, border_radius=20, padding=14, border=ft.border.all(1, "#44FFFFFF"),
+            ], spacing=4),
+            height=128, border_radius=18, padding=12, border=ft.border.all(1, "#44FFFFFF"),
             gradient=ft.LinearGradient(begin=ft.alignment.top_right,
                                        end=ft.alignment.bottom_left, colors=colors[::-1]))
 
@@ -3103,7 +3098,9 @@ def main(page: ft.Page):
             "setup_plugin": setup_plugin, "open_plugins": open_plugins,
             "PROVIDERS": PROVIDERS, "PUBLISHERS": PUBLISHERS,
             "plugin_key": plugin_key, "AI_TOOLS": AI_TOOLS,
-            "TOOL_URL": TOOL_URL, "KEY_NAME": KEY_NAME})[name]
+            "TOOL_URL": TOOL_URL, "KEY_NAME": KEY_NAME, "ai_request": ai_request,
+            "open_ai": open_ai, "assistant_system": assistant_system,
+            "model_of": model_of, "open_assistant": open_assistant})[name]
 
     def agents_view():
         data = agents_state()
@@ -4507,7 +4504,12 @@ def main(page: ft.Page):
         return page.client_storage.get("layout") or "classic"
 
     def home():
-        body = {"hub": home_hub, "panel": home_panel}.get(layout_name(), home_classic)()
+        name = layout_name()
+        body = {"hub": home_hub, "panel": home_panel}.get(name, home_classic)()
+        if desktop and name != "hub":  # الأرقام في عمود، ومحادثة المساعدين على اليسار
+            body = [ft.Row([ft.Container(ft.Column(body, spacing=10), expand=3),
+                            ft.Container(panel("home_chat")(), width=370)], spacing=10,
+                           vertical_alignment=ft.CrossAxisAlignment.START)]
         return [user_bar(), panel("status_line")(), *body]
 
     def post_state(key):
