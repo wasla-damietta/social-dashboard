@@ -1346,6 +1346,7 @@ next(c for c in _c6 if getattr(c, "data", None) == "open-agents").on_click(None)
 _ag = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
 assert sum(1 for c in _ag if str(getattr(c, "data", "")).startswith("agent-card-")) == 19
 assert any(getattr(c, "data", None) == "agent-command" for c in _ag)
+assert sum(1 for c in _ag if str(getattr(c, "data", "")).startswith("lib-need-")) == 19
 assert any(getattr(c, "data", None) == "agent-system" for c in _ag)
 _banner = [c for c in _ag if getattr(c, "data", None) == "agents-context"]
 assert _banner and ("بالباك اند" in _banner[0].value)

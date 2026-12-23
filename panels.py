@@ -954,8 +954,11 @@ def key_ready(provider):
     """هل فيه مفتاح محفوظ للمزوّد ده؟ (مخزن المفاتيح أو المفتاح السريع)."""
     if not provider:
         return True
-    try:
-        if (ai_keys() or {}).get(provider):
+    try:  # قراءة من غير ما نملأ كاش ai_keys (الكاش بيتعبّى في مكانه الصح)
+        keys = state.get("ai_keys")
+        if keys is None:
+            keys = store.load() or {}
+        if keys.get(provider):
             return True
     except Exception:
         pass
@@ -1392,7 +1395,7 @@ def build(env):
             "chat_bubble": chat_bubble, "chat_composer": chat_composer,
             "chat_page": chat_page, "session_read": session_read, "session_panel": session_panel, "read_error": read_error,
             "engine_card": engine_card, "install_engine": install_engine,
-            "library_view": library_view,
+            "library_view": library_view, "need_badge": need_badge,
             "linker_assistant": linker_assistant,
             "quick_bar": quick_bar,
             "platform_strip": platform_strip,

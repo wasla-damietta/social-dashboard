@@ -3126,6 +3126,7 @@ def main(page: ft.Page):
                                    ft.Text(entry["mission"], size=10, color=MUTED,
                                            max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)],
                                   spacing=0, expand=True),
+                        panel("need_badge")(entry),
                         ft.Container(ft.Text(label, size=9, color=color),
                                      padding=ft.padding.symmetric(3, 8), border_radius=8,
                                      bgcolor="#0E2230", data=f"agent-badge-{entry['key']}")],
