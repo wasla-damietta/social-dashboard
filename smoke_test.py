@@ -965,16 +965,19 @@ _nav2.selected_index = 8
 _nav2.on_change(MagicMock(control=_nav2))
 _controls = [c for root in [desk2.add.call_args[0][0]] for c in walk(root)]
 assert any(getattr(c, "data", None) == "browser-address" for c in _controls)
-# شريط المنصات فوق صفحة المتصفح
-assert any(getattr(c, "data", None) == "quick-facebook" for c in _controls)
-assert any(getattr(c, "data", None) == "quick-youtube" for c in _controls)
-next(c for c in _controls if getattr(c, "data", None) == "quick-toggle").on_click(None)
-assert not any(getattr(c, "data", None) == "quick-facebook"
-               for root in [desk2.add.call_args[0][0]] for c in walk(root))  # بيتقفل
-next(c for c in [c for root in [desk2.add.call_args[0][0]] for c in walk(root)]
-     if getattr(c, "data", None) == "quick-toggle").on_click(None)
-assert any(getattr(c, "data", None) == "agent-summary" for c in _controls)
-assert any(getattr(c, "data", None) == "agent-fill" for c in _controls)
+# شريط كل المنصات تحت سطر العنوان، مقسّم على تصنيفاته
+assert any(getattr(c, "data", None) == "plat-strip" for c in _controls)
+for _name in ("youtube", "tiktok", "instagram", "facebook", "telegram", "x"):
+    assert any(getattr(c, "data", None) == f"plat-strip-{_name}" for c in _controls), _name
+# المفضلة/السجل وأدوات المساعد مخفيين افتراضيًا ويفتحوا من أزرارهم
+assert not any(getattr(c, "data", None) == "browser-side" for c in _controls)
+next(c for c in _controls if getattr(c, "data", None) == "browser-side-toggle").on_click(None)
+_c2 = [c for root in [desk2.add.call_args[0][0]] for c in walk(root)]
+assert any(getattr(c, "data", None) == "browser-side" for c in _c2)
+next(c for c in _c2 if getattr(c, "data", None) == "browser-assist-toggle").on_click(None)
+_c3 = [c for root in [desk2.add.call_args[0][0]] for c in walk(root)]
+assert any(getattr(c, "data", None) == "agent-summary" for c in _c3)
+assert any(getattr(c, "data", None) == "agent-fill" for c in _c3)
 assert any(getattr(c, "data", None) in ("browser-open", "browser-outside") for c in _controls)
 assert any(isinstance(c, ft.Text) and "المحرك" in (c.value or "") for c in _controls)
 _nav2.selected_index = 9  # الإعدادات: عنوان الباك اند + سطر الجلسات
