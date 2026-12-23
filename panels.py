@@ -896,16 +896,15 @@ def engine_card(problem, webview2, open_outside):
     rows = [ft.Icon(ft.Icons.WARNING_AMBER, color="#FFC531", size=30),
             ft.Text(head, size=14, weight=ft.FontWeight.BOLD, rtl=True,
                     text_align=ft.TextAlign.CENTER),
-            ft.Text(hint, size=11, color=MUTED, rtl=True, text_align=ft.TextAlign.CENTER),
-            ft.ElevatedButton("افتح في متصفح النظام", icon=ft.Icons.OPEN_IN_NEW,
-                              data="browser-outside", bgcolor=BLUE, color="#FFFFFF",
-                              on_click=lambda e: open_outside())]
-    if not webview2:
+            ft.Text(hint, size=11, color=MUTED, rtl=True, text_align=ft.TextAlign.CENTER)]
+    if not webview2:  # الحل الأول: نسطّبه من جوه التطبيق، مش نفتح بره
         rows.append(ft.ElevatedButton("ثبّت محرك المتصفح تلقائياً", icon=ft.Icons.DOWNLOAD,
                                       data="browser-install", bgcolor=PURPLE,
                                       color="#FFFFFF", on_click=install_engine))
         rows.append(ft.TextButton("أو نزّله بنفسك من مايكروسوفت", data="browser-runtime",
                                   on_click=lambda e: open_outside(browser_window.RUNTIME_URL)))
+    rows.append(ft.TextButton("فتح في متصفح النظام (بديل مؤقت)", icon=ft.Icons.OPEN_IN_NEW,
+                              data="browser-outside", on_click=lambda e: open_outside()))
     return ft.Column(rows, spacing=8, alignment=ft.MainAxisAlignment.CENTER,
                      horizontal_alignment=ft.CrossAxisAlignment.CENTER)
 
