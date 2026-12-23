@@ -93,6 +93,15 @@ def is_open():
 
 def open_window(url, title="المتصفح"):
     """يفتح نافذة WebView2 (أو يعيد استخدام المفتوحة) ويحمّل الرابط."""
+    try:
+        return _open_window(url, title)
+    except Exception as error:  # noqa: BLE001 - بنسجّل السبب بالحرف
+        STATE["error"] = "%s: %s" % (type(error).__name__, error)
+        log("open_window failed")
+        raise
+
+
+def _open_window(url, title="المتصفح"):
     webview, why, _ = load()
     if webview is None:
         raise WindowError("محرك المتصفح مش متاح: " + (why or "webview مش موجود"))
@@ -301,6 +310,43 @@ def log(note=""):
                     found["frozen"], (found["pywebview_error"] or found["last_error"] or "-")[:400],
                     "، ".join(found["tried"]) or "-", found["exe"]))
         return target
+    except OSError:
+        return ""
+
+
+def report_text():
+    """تقرير جاهز للنسخ: إيه الناقص بالحرف + آخر سطور من السجل."""
+    found = diagnose()
+    head, fix = problem()
+    lines = [
+        "تقرير مشكلة المتصفح الداخلي — Social Counter",
+        "المشكلة: " + head,
+        "الحل المقترح: " + fix,
+        "pywebview: " + ("موجود" if found["pywebview"] else "مش موجود")
+        + (" — " + found["pywebview_error"][:300] if found["pywebview_error"] else ""),
+        "pythonnet: " + ("موجود" if found["pythonnet"] else "مش موجود"),
+        "WebView2: " + (found["webview2"] or "مش متسطّب"),
+        "آخر خطأ: " + (found["last_error"] or "مفيش"),
+        "النافذة: " + ("مفتوحة" if found["window"] else "مقفولة"),
+        "منصة: " + found["platform"] + " · frozen=" + str(found["frozen"]),
+        "مسارات جرّبها: " + ("، ".join(found["tried"]) or "مفيش"),
+        "exe: " + found["exe"],
+    ]
+    tail = log_tail(12)
+    if tail:
+        lines += ["", "آخر سطور browser.log:", tail]
+    return "\n".join(lines)
+
+
+def log_path():
+    return os.path.join(_data_folder(), "browser.log")
+
+
+def log_tail(count=12):
+    try:
+        with open(log_path(), encoding="utf-8", errors="replace") as handle:
+            rows = handle.readlines()
+        return "".join(rows[-count:]).strip()
     except OSError:
         return ""
 
