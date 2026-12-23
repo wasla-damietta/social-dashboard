@@ -1,3 +1,18 @@
+@font-face {
+  font-family: "Almarai";
+  src: url("assets/fonts/Almarai-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Almarai";
+  src: url("assets/fonts/Almarai-Bold.ttf") format("truetype");
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* ==========================================================================
    Social Counter — نظام التصميم (نسخة واحدة لكل الشاشات)
    مسافات 4/8/12/16/24/32 · نصف قطر 12 · حدود 1px · حركات 150ms · RTL كامل
@@ -45,7 +60,7 @@ body {
   display: flex;
   background: var(--bg);
   color: var(--text);
-  font-family: "Segoe UI", "Tahoma", system-ui, sans-serif;
+  font-family: "Almarai", "Segoe UI", Tahoma, system-ui, sans-serif;
   font-size: var(--fs-body);
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
