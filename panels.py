@@ -15,6 +15,7 @@ import zipfile
 from datetime import datetime
 import re
 import time
+import webbrowser
 
 import flet as ft
 
@@ -1330,6 +1331,21 @@ BUBBLE_TEXT = 13
 NEED_KEY_TEXT = "محتاج مفتاح Gemini أو OpenAI — من مكتبة البلجنات > مزوّدات AI"
 
 
+def free_text_reply(system, text, past=None):
+    """رد مجاني بدون مفتاح من Pollinations — fallback للشات لما مفيش مفتاح.
+
+    بيرجّع النص، أو "" لو الخدمة رفضت (حد الـ٤٥ ثانية أو الشبكة).
+    """
+    try:
+        from providers import PROVIDERS
+        turns = [(r, t) for r, t in (past or [])] + [("user", text)]
+        reply = PROVIDERS["pollinations"].chat({"key": ""}, system, turns)
+        return (reply or "").strip()
+    except Exception as error:  # noqa: BLE001 - أي فشل معناه: نرجع لتنبيه المفتاح
+        app_log.log("chat.free.error", error=str(error)[:160])
+        return ""
+
+
 def chat_answer(key, provider, system, text, past, model):
     """رد حقيقي من المزوّد بمفتاح المستخدم — مفيش أي رد بديل ولا قالب جاهز.
 
@@ -1337,6 +1353,11 @@ def chat_answer(key, provider, system, text, past, model):
     """
     when = datetime.now().strftime("%H:%M")
     if not key:
+        free = free_text_reply(system, text, past)
+        if free:
+            app_log.log("chat.reply", provider="pollinations-free", chars=len(free))
+            return ("ok", free, "Pollinations (مجاني — بدون مفتاح)",
+                    "المزوّد: Pollinations مجاني · %s" % when)
         return ("need_key", NEED_KEY_TEXT, provider, "")
     try:
         app_log.log("chat.call", provider=provider, model=model or "default",
@@ -1351,6 +1372,35 @@ def chat_answer(key, provider, system, text, past, model):
         return ("error", "مفيش رد من " + provider + ": " + why, provider, "")
     app_log.log("chat.reply", provider=provider, chars=len(reply or ""))
     return ("ok", reply, provider, "المزوّد: %s · %s" % (provider, when))
+
+
+def append_reply(chat, result):
+    """يضيف رد الشات، ويمنع تكرار نفس تنبيه «مفيش مفتاح» في كل رسالة."""
+    kind = (result or ("error",))[0]
+    if kind == "need_key":
+        state["need_key"] = True
+        return False
+    if kind == "error":
+        text = result[1] if len(result) > 1 else ""
+        if chat and chat[-1][0] == "error" and len(chat[-1]) > 1 and chat[-1][1] == text:
+            return False
+    else:
+        state.pop("need_key", None)
+    chat.append(result)
+    return True
+
+
+def need_key_banner():
+    """تنبيه واحد فوق الشات لما مفيش مفتاح، والإرسال متوقف لحد ما يتحط."""
+    if not state.get("need_key"):
+        return None
+    return box(ft.Column([
+        ft.Text(NEED_KEY_TEXT, size=12, color="#FFD166"),
+        ft.Row([ft.ElevatedButton("حط مفتاح", icon=ft.Icons.KEY, data="chat-need-key",
+                                  bgcolor=BLUE, color="#FFFFFF",
+                                  on_click=lambda e: open_providers()),
+                ft.Text("الإرسال متوقف لحد ما يتحط مفتاح.", size=10, color=MUTED)],
+               spacing=8)], spacing=4))
 
 
 def chat_bubble(text, mine=False, who="", note="", kind="", provider=""):
@@ -1414,7 +1464,7 @@ def home_chat():
 
     def ask(text):
         text = (text or "").strip()
-        if not text or state["chat_busy"]:
+        if not text or state["chat_busy"] or state.get("need_key"):
             return
         past = list(chat)
         chat.append(("user", text))
@@ -1423,8 +1473,8 @@ def home_chat():
 
         def work():
             try:
-                chat.append(chat_answer(key, provider, assistant_system(), text,
-                                        past[-10:], model_of(provider)))
+                append_reply(chat, chat_answer(key, provider, assistant_system(), text,
+                                               past[-10:], model_of(provider)))
             finally:
                 state["chat_busy"] = False
                 render()
@@ -1436,6 +1486,7 @@ def home_chat():
                          on_submit=lambda e: ask(e.control.value))
     send = ft.IconButton(ft.Icons.SEND, data="home-chat-send", bgcolor=PURPLE,
                          icon_color="#FFFFFF", tooltip="ابعت",
+                         disabled=bool(state.get("need_key")),
                          on_click=lambda e: ask(field.value))
     head = [ft.Row([ft.Icon(ft.Icons.SMART_TOY, color=CYAN, size=18),
                     ft.Text("محادثة المساعدين", size=14, weight=ft.FontWeight.BOLD),
@@ -1445,6 +1496,8 @@ def home_chat():
                                   on_click=lambda e: open_assistant())])]
     if state["chat_busy"]:
         head.append(ft.ProgressBar(color=PURPLE))
+    if need_key_banner():
+        head.append(need_key_banner())
     messages = [chat_bubble(chat_item[1], mine=(chat_item[0] == "user"),
                             kind=chat_item[0],
                             provider=chat_item[2] if len(chat_item) > 2 else "",
@@ -2935,6 +2988,23 @@ def diagnose_box():
             pass
         notify("ملف السجل: " + target)
 
+    from providers import probe as _probe
+    from providers.base import key_shape as _key_shape
+    try:
+        saved = store.load()
+    except Exception:  # noqa: BLE001 - المخزن ممكن يكون مشفّر لجهاز تاني
+        saved = {}
+    key_lines = []
+    for _provider, _entries in saved.items():
+        for _entry in _entries or []:
+            _last = _probe.LAST.get(_provider)
+            _test = ("آخر اختبار: " + ("نجح — " if _last[0] else "فشل — ") + _last[1]
+                     if _last else "مافيش اختبار لسه")
+            key_lines.append(ft.Text(
+                "%s · %s · %s" % (_provider, _key_shape(_provider, _entry.get("key")), _test),
+                size=10, color=MUTED, selectable=True))
+    if not key_lines:
+        key_lines = [ft.Text("مفيش مفاتيح محفوظة.", size=10, color=MUTED)]
     sample = app_log.tail(6) or "مفيش سطور بعد"
     return box(ft.Column([
         ft.Row([ft.Text("التشخيص", size=13, weight=ft.FontWeight.BOLD),
@@ -2945,6 +3015,8 @@ def diagnose_box():
                               on_click=open_log)]),
         ft.Text("التقرير فيه آخر ٢٠٠ سطر + إصدار ويندوز + WebView2 + مسار ffmpeg، "
                 "ومن غير أي مفاتيح.", size=11, color=MUTED),
+        ft.Text("المفاتيح المحفوظة", size=11, weight=ft.FontWeight.BOLD),
+        *key_lines,
         ft.Text(sample, size=10, color=MUTED, selectable=True, max_lines=6,
                 overflow=ft.TextOverflow.ELLIPSIS)], spacing=4))
 
@@ -3004,7 +3076,54 @@ def build(env):
             "group_chat": group_chat, "tasks_panel": tasks_panel,
             "agents_chat": agents_chat, "new_chat": new_chat, "pick_chat": pick_chat,
             "media_state": media_state,
-            "media_generate": media_generate, "providers_view": providers_view}
+            "media_generate": media_generate, "providers_view": providers_view,
+            "append_reply": append_reply, "need_key_banner": need_key_banner,
+            "open_page_smart": open_page_smart, "ask_external": ask_external}
+
+
+def ask_external(url):
+    """حوار: الصفحة الداخلية فاضية — افتحها في متصفح النظام."""
+    def open_out(e=None):
+        try:
+            webbrowser.open(url)
+        except Exception:  # noqa: BLE001 - مفيش متصفح نظام
+            notify("مش لاقي متصفح عادي على الجهاز — الصفحة: " + url)
+        page.close(dialog)
+
+    dialog = ft.AlertDialog(
+        bgcolor=CARD, title=ft.Text("الصفحة مش بتفتح جوه التطبيق", rtl=True),
+        content=ft.Text("المتصفح الداخلي فتحها لكن مفيش محتوى — غالباً الموقع بيرفض "
+                        "المتصفحات المدمجة. افتحها في متصفح عادي وسجّل بنفسك.",
+                        size=12, rtl=True, width=360),
+        actions=[ft.TextButton("قفل", on_click=lambda e: page.close(dialog)),
+                 ft.ElevatedButton("افتح في المتصفح العادي", data="open-external",
+                                   bgcolor=BLUE, color="#FFFFFF", on_click=open_out)])
+    page.open(dialog)
+
+
+def open_page_smart(url, title="المتصفح"):
+    """يفتح صفحة: متصفح النظام للنطاقات اللي بترفض المدمج، وإلا داخلي + فحص فاضي."""
+    if browser_window.needs_external(url):
+        browser_window.open_smart(url, title)
+        notify("الصفحة دي لازم تتفتح في متصفح عادي — فتحتها لك في متصفح النظام.")
+        return "external"
+    result = browser_window.open_smart(url, title)
+    if result == "failed":
+        notify("مش قادر أفتح المتصفح الداخلي — " + (browser_window.reason() or "السبب في التشخيص"))
+        return "failed"
+
+    def check():
+        time.sleep(9)
+        try:
+            text = browser_window.read_page() or ""
+        except Exception:  # noqa: BLE001 - القراءة نفسها ممكن تفشل
+            text = ""
+        if len(text.strip()) < 20:
+            app_log.log("browser.blank", url=url)
+            ask_external(url)
+
+    page.run_thread(check)
+    return "internal"
 
 
 def providers_view():
@@ -3034,7 +3153,7 @@ def providers_view():
 
     def key_site(link):
         url = link if link.startswith("http") else "https://" + link
-        browser_window.open_window(url, "صفحة المفاتيح")
+        open_page_smart(url, "صفحة المفاتيح")
 
     def card(item):
         provider_key, name, kind, badge, line, site = item

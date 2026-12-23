@@ -22,7 +22,7 @@ import httpx
 from plugins import (PLUGINS as PUBLISHERS, TEMPLATE as PLUGIN_TEMPLATE, JsonPlugin,
                      PublishError, describe as plugin_describe, parse_spec, plugin_key)
 from providers import IMAGE, KIND_NAME, PROVIDERS, TEXT, TEXT_PROVIDERS, VIDEO, ProviderError, Router
-from providers.base import api_key, json_body
+from providers.base import api_key, clean_key, json_body
 from providers import store
 import agents as agents_mod
 import panels
@@ -2213,7 +2213,7 @@ def main(page: ft.Page):
 
         def ask(text):
             text = (text or "").strip()
-            if not text or state["chat_busy"]:
+            if not text or state["chat_busy"] or state.get("need_key"):
                 return
             past = list(chat)
             chat.append(("user", text))
@@ -2222,8 +2222,9 @@ def main(page: ft.Page):
 
             def work():
                 try:
-                    chat.append(panel("chat_answer")(key, provider, assistant_system(), text,
-                                                     past[-10:], model_of(provider)))
+                    panel("append_reply")(chat, panel("chat_answer")(
+                        key, provider, assistant_system(), text,
+                        past[-10:], model_of(provider)))
                 finally:
                     state["chat_busy"] = False
                     persist()
@@ -2236,6 +2237,7 @@ def main(page: ft.Page):
                              on_submit=lambda e: ask(e.control.value))
         send = ft.IconButton(ft.Icons.SEND, data="chat-send", bgcolor=PURPLE,
                              icon_color="#FFFFFF", tooltip="ابعت",
+                             disabled=bool(state.get("need_key")),
                              on_click=lambda e: ask(field.value))
         chips = [ft.OutlinedButton(q, data="chat-chip", on_click=lambda e, q=q: ask(q))
                  for q in ("ما أفضل منصة نمواً؟", "اقترح 3 منشورات لهذا الأسبوع", "لخّص أرقامي")]
@@ -2284,13 +2286,20 @@ def main(page: ft.Page):
         value = ft.TextField(label="المفتاح", password=True, can_reveal_password=True,
                              value=current.get("key", ""), data="key-value")
 
+        problem = ft.Text("", size=11, color="#FF6B6B", rtl=True)
+
         def save(e):
             name = (label.value or "").strip() or "مفتاح"
-            secret = (value.value or "").strip()
+            secret, wrong = clean_key(value.value, provider_key)
+            if not secret:
+                problem.value = "الصق المفتاح أولاً"
+                page.update()
+                return
+            if wrong:
+                problem.value = wrong
+                page.update()
+                return
             if index is None:
-                if not secret:
-                    notify("الصق المفتاح أولاً")
-                    return
                 store.add(state["ai_keys"], provider_key, name, secret)
             else:
                 store.update(state["ai_keys"], provider_key, index, name, secret)
@@ -2309,7 +2318,9 @@ def main(page: ft.Page):
                 f"{provider.name}: " + ("تعديل مفتاح" if index is not None else "مفتاح جديد"),
                 rtl=True),
             content=ft.Column([ft.Text(provider.help, size=12, rtl=True), label, value,
-                               ft.Text("يُحفظ مشفّراً على جهازك، ولا يُكتب في الكود ولا في git.",
+                               problem,
+                               ft.Text("يُحفظ مشفّراً على جهازك، ولا يُكتب في الكود ولا في git. "
+                                       "لو لصقت كلام مع المفتاح بيتشال تلقائياً.",
                                        size=11, color=MUTED, rtl=True)],
                               tight=True, width=380, scroll=ft.ScrollMode.AUTO),
             actions=[ft.TextButton("إلغاء", on_click=lambda e: page.close(dialog)),

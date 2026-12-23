@@ -658,10 +658,10 @@ import providers as _pv
 import providers.pollinations as _pol_mod
 assert set(_pv.IMAGE_PROVIDERS) == {"pollinations", "openai"}
 assert set(_pv.VIDEO_PROVIDERS) == {"pollinations"}
-assert set(_pv.TEXT_PROVIDERS) == {"openai", "gemini", "anthropic"}
+assert set(_pv.TEXT_PROVIDERS) == {"openai", "gemini", "anthropic", "pollinations"}
 assert _pv.PROVIDERS["openai"].models_of(_pv.IMAGE) and _pv.PROVIDERS["anthropic"].models_of(_pv.TEXT)
 _pol = _pv.PROVIDERS["pollinations"]
-assert _pol.ready([]) and _pol.kinds() == ["image", "video"]
+assert _pol.ready([]) and _pol.kinds() == ["text", "image", "video"]
 # الفيديو محتاج مفتاح: رسالة صريحة من غير مفتاح
 try:
     _pol.video({}, "قطة", (1080, 1920), "google/veo-3.1-fast")
@@ -752,7 +752,7 @@ _plan = _router.Router(_pv.PROVIDERS, {
     "pollinations": [{"label": "p1", "key": "k1"}, {"label": "p2", "key": "k2"}],
     "openai": [{"label": "o", "key": "k3"}]})
 assert [e["label"] for _, _, e in _plan.plan(_pv.IMAGE)] == ["p1", "p2", "o"]
-assert [p.key for p, _, _ in _plan.plan(_pv.TEXT)] == ["openai", "anthropic"]
+assert [p.key for p, _, _ in _plan.plan(_pv.TEXT)] == ["pollinations", "pollinations", "openai", "anthropic"]
 _fixed = _router.Router(_pv.PROVIDERS, {
     "pollinations": [{"label": "p1", "key": "k1"}], "openai": [{"label": "o", "key": "k3"}]},
     pinned={"image": "openai"})
@@ -761,11 +761,11 @@ assert [p.key for p, _, _ in _fixed.plan(_pv.IMAGE, "image")] == ["openai", "pol
 _free = _router.Router(_pv.PROVIDERS, {})
 _free_plan = _free.plan(_pv.IMAGE)
 assert [p.key for p, _, _ in _free_plan] == ["pollinations"] and _free_plan[0][2]["key"] == ""
-try:
-    _free.text("s", [("user", "x")])  # النص محتاج مفتاح فعلاً
-    raise AssertionError("should fail")
-except _PE as error:
-    assert "لا يوجد مزوّد" in str(error)
+assert _free.plan(_pv.TEXT) == []  # النص المجاني للشات بس، مش لكل مهمة
+_free_chat = _router.Router(_pv.PROVIDERS, {}, free_text=True)
+assert [p.key for p, _, _ in _free_chat.plan(_pv.TEXT)] == ["pollinations"]
+_pol_text = [m for m in _pv.PROVIDERS["pollinations"].models if m.kind == _pv.TEXT]
+assert _pol_text and "بدون مفتاح" in _pol_text[0].label
 
 _calls = []
 
@@ -831,6 +831,7 @@ def _fake_text(creds, system, turns, model=None):
 
 _pv.PROVIDERS["pollinations"].generate = _capture
 _pv.PROVIDERS["openai"].chat = _fake_text
+_pv.PROVIDERS["pollinations"].chat = _fake_text  # النص المجاني بقى مرشّح أول
 
 nav.selected_index = 2
 nav.on_change(MagicMock(control=nav))
@@ -839,7 +840,7 @@ next(c for c in everything() if c.data == "ai-providers").on_click(None)
 next(c for c in everything() if c.data == "pkey-add-openai").on_click(None)
 _d = desk.open.call_args[0][0]
 _dfind(_d, "key-label").value = "نص"
-_dfind(_d, "key-value").value = "sk-text"
+_dfind(_d, "key-value").value = "sk-proj-abcdefghijklmnopqrstuvwxyz123456"
 _dfind(_d, "key-save").on_click(None)
 nav.selected_index = 2
 nav.on_change(MagicMock(control=nav))
@@ -862,8 +863,8 @@ next(c for c in everything() if c.data == "ai").on_click(None)
 next(c for c in everything() if isinstance(c, ft.ElevatedButton) and c.text == "توليد صورة").on_click(None)
 _seen_prompts.clear()
 next(c for c in everything() if c.data == "ai-image-go").on_click(None)
-assert _seen_prompts == ["مركب شراعي في بحر أزرق"], _seen_prompts
-assert any(isinstance(c, ft.Text) and "لا يفهم العربية" in (c.value or "") for c in everything())
+# المزوّد النصي المتاح بيرجم الوصف للإنجليزي قبل التوليد
+assert _seen_prompts == ["a sailboat on a blue sea at sunset"], _seen_prompts
 
 # ---------- شاشة «مزوّدي الذكاء»: مفتاحان لمزوّدين مختلفين ----------
 next(c for c in everything() if c.data == "ai-providers").on_click(None)
@@ -872,7 +873,7 @@ assert any(c.data == "pin-image" for c in everything())
 next(c for c in everything() if c.data == "pkey-add-openai").on_click(None)
 _dialog = desk.open.call_args[0][0]
 _dfind(_dialog, "key-label").value = "حسابي"
-_dfind(_dialog, "key-value").value = "sk-openai-test"
+_dfind(_dialog, "key-value").value = "sk-proj-abcdefghijklmnopqrstuvwxyz123456"
 _dfind(_dialog, "key-save").on_click(None)
 assert any(isinstance(c, ft.Text) and "1 مفتاح" in (c.value or "") for c in everything())
 next(c for c in everything() if str(c.data).startswith("pkey-edit-openai")).on_click(None)
