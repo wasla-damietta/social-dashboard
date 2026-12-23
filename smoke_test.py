@@ -1277,8 +1277,17 @@ print("inbox/stats/media ok")
 # ---------- المساعدون المتخصصون ----------
 import agents as ag
 
-assert len(ag.defaults()) == 9 and {a["key"] for a in ag.defaults()} == ag.KEYS
+assert len(ag.defaults()) == 19 and {a["key"] for a in ag.defaults()} == ag.KEYS
 assert {"image", "video", "linker"} <= ag.KEYS  # المساعدين الجدد
+assert {"caption", "designer", "reelscript", "reviewer", "hashtags", "replier",
+        "translator", "videoeditor", "rivals", "timing"} <= ag.KEYS
+assert ag.choose("ترجم البوست") == "translator"
+assert ag.choose("هاشتاجات للبوست") == "hashtags"
+assert ag.choose("مين المنافس الأقوى") == "rivals"
+assert ag.choose("أفضل وقت للنشر") == "timing"
+assert ag.choose("راجع المنشور قبل النشر") == "reviewer"
+assert ag.choose("اكتب كابشن") == "caption"
+assert all(a.get("need") is not None for a in ag.defaults())  # كل مساعد بيعلن احتياجه
 assert ag.choose("اعمل صورة للقطة") == "image"
 assert ag.choose("عايز فيديو ريلز") == "video"
 assert ag.choose("اربط حساب تيك توك") == "linker"
@@ -1335,7 +1344,7 @@ _nav6.on_change(MagicMock(control=_nav6))
 _c6 = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
 next(c for c in _c6 if getattr(c, "data", None) == "open-agents").on_click(None)
 _ag = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
-assert sum(1 for c in _ag if str(getattr(c, "data", "")).startswith("agent-card-")) == 9
+assert sum(1 for c in _ag if str(getattr(c, "data", "")).startswith("agent-card-")) == 19
 assert any(getattr(c, "data", None) == "agent-command" for c in _ag)
 assert any(getattr(c, "data", None) == "agent-system" for c in _ag)
 _banner = [c for c in _ag if getattr(c, "data", None) == "agents-context"]
@@ -1837,8 +1846,21 @@ _switches = [c for c in _lib if str(getattr(c, "data", "")).startswith("lib-swit
 assert _switches, "لازم مفتاح تشغيل/إطفاء لكل بلجن"
 _switches[0].on_change(MagicMock(control=MagicMock(value=False)))
 assert desk_store.get("plugin_off"), "الإطفاء لازم يتحفظ على الجهاز"
-assert any(getattr(c, "data", None) == "lib-row-youtube" for c in
-           [x for root in [deskL.add.call_args[0][0]] for x in walk(root)])
+_lib2 = [x for root in [deskL.add.call_args[0][0]] for x in walk(root)]
+assert any(getattr(c, "data", None) == "lib-row-pub:youtube" for c in _lib2)
+# تصنيفات المكتبة: مساعدين وأدوات ومزوّدات
+next(c for c in _lib2 if getattr(c, "data", None) == "lib-cat-agents").on_click(None)
+_lib3 = [x for root in [deskL.add.call_args[0][0]] for x in walk(root)]
+assert any(str(getattr(c, "data", "")).startswith("lib-row-agent:") for c in _lib3)
+assert any(str(getattr(c, "data", "")).startswith("lib-need-") for c in _lib3)
+assert any(isinstance(c, ft.Text) and "محتاج مفتاح" in (c.value or "") for c in _lib3)
+next(c for c in _lib3 if getattr(c, "data", None) == "lib-cat-tools").on_click(None)
+_lib4 = [x for root in [deskL.add.call_args[0][0]] for x in walk(root)]
+assert any(getattr(c, "data", None) == "lib-row-tool:لخّص الصفحة" for c in _lib4)
+assert any(str(getattr(c, "data", "")).startswith("lib-row-tool:") for c in _lib4)
+next(c for c in _lib4 if getattr(c, "data", None) == "lib-cat-ai").on_click(None)
+_lib5 = [x for root in [deskL.add.call_args[0][0]] for x in walk(root)]
+assert any(str(getattr(c, "data", "")).startswith("lib-row-ai:") for c in _lib5)
 print("plugin library ok")
 
 # ---------- قراءة فيسبوك/إنستجرام/رامبل من جلسة المتصفح الداخلي ----------

@@ -3091,7 +3091,8 @@ def main(page: ft.Page):
             "active_user": active_user, "publishers": publishers, "pub_creds": pub_creds,
             "setup_plugin": setup_plugin, "open_plugins": open_plugins, "ai_keys": ai_keys,
             "PROVIDERS": PROVIDERS, "PUBLISHERS": PUBLISHERS,
-            "plugin_key": plugin_key})[name]
+            "plugin_key": plugin_key, "AI_TOOLS": AI_TOOLS,
+            "TOOL_URL": TOOL_URL, "KEY_NAME": KEY_NAME})[name]
 
     def agents_view():
         data = agents_state()
@@ -3910,6 +3911,9 @@ def main(page: ft.Page):
             ft.TextButton("املأ أول حقل", data="agent-fill", on_click=fill_field),
             ft.TextButton("اضغط زراً", data="agent-click", on_click=click_button),
         ], wrap=True, spacing=6)
+        for control in assistant_row.controls:  # إطفاء الأداة من المكتبة بيخفيها هنا
+            if getattr(control, "text", None):
+                control.visible = not panels.library_off("tool", control.text)
         assistant_row = [assistant_row] if data.get("assist") else []
 
         engine_text, engine_color = engine_status()

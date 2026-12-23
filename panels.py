@@ -887,11 +887,34 @@ def install_engine(e=None):
     page.run_thread(work)
 
 
+LIBRARY_CATS = [("platforms", "منصات", ft.Icons.SEND),
+                ("agents", "مساعدين", ft.Icons.SUPPORT_AGENT),
+                ("tools", "أدوات", ft.Icons.APPS),
+                ("ai", "مزوّدات AI", ft.Icons.SMART_TOY)]
+
+# أدوات جوه التطبيق نفسه (مش روابط خارجية) — بتتفعّل وتتطفّي من المكتبة
+IN_APP_TOOLS = [
+    ("لخّص الصفحة", "مساعد المتصفح يقرا الصفحة الحالية ويلخّصها"),
+    ("اقترح رد", "يقترح رد جاهز على محتوى الصفحة"),
+    ("املأ أول حقل", "يكتب نص في أول حانة إدخال في الصفحة"),
+    ("اضغط زراً", "يضغط زر بالاسم في الصفحة المفتوحة"),
+    ("قراءة الصفحة", "يسحب نص الصفحة وروابطها وحقولها"),
+    ("مولّد الصور", "توليد صورة من وصف وحفظها على الجهاز"),
+    ("مولّد الفيديو", "توليد فيديو رأسي من وصف"),
+    ("ربط الحسابات", "مساعد الربط والتحقق من الجلسة"),
+    ("قراءة من المتصفح", "يقرا الأرقام من جلسة المتصفح للمنصات المغلقة"),
+]
+
+
 def library_state():
-    """البلجنات المطفية محفوظة على الجهاز (اسم البلجن في قائمة)."""
+    """البلجنات المطفية محفوظة على الجهاز (النوع:الاسم)."""
     if "plugin_off" not in state:
         state["plugin_off"] = list(page.client_storage.get("plugin_off") or [])
     return state["plugin_off"]
+
+
+def library_off(kind, key):
+    return f"{kind}:{key}" in library_state()
 
 
 def library_toggle(key, on):
@@ -904,34 +927,95 @@ def library_toggle(key, on):
     render()
 
 
-def library_row(icon, name, note, on, key, action=None, action_label="إعداد", extra=None):
-    """صف بلجن واحد: اسمه وحالته ومفتاح تشغيل/إطفاء وزرار إعداد."""
+def library_row(icon, name, note, key, action=None, action_label="إعداد",
+                extra=None, kind="pub"):
+    """صف واحد في المكتبة: اسم وحالة ومفتاح تشغيل وزرار."""
+    on = not library_off(kind, key)
+    full = f"{kind}:{key}"
     cells = [ft.Icon(icon, size=18, color=CYAN if on else MUTED),
              ft.Column([ft.Text(name, size=13, weight=ft.FontWeight.BOLD, rtl=True),
                         ft.Text(note, size=10, color=MUTED, rtl=True)],
                        spacing=0, expand=True)]
     if extra is not None:
         cells.append(extra)
-    cells.append(ft.Switch(value=on, data=f"lib-switch-{key}",
-                           on_change=lambda e, k=key: library_toggle(k, bool(e.control.value))))
+    cells.append(ft.Switch(value=on, data=f"lib-switch-{full}",
+                           on_change=lambda e, k=full: library_toggle(k,
+                                                                     bool(e.control.value))))
     if action:
-        cells.append(ft.TextButton(action_label, data=f"lib-open-{key}",
+        cells.append(ft.TextButton(action_label, data=f"lib-open-{full}",
                                    on_click=lambda e: action()))
     return ft.Container(ft.Row(cells, spacing=8,
                                vertical_alignment=ft.CrossAxisAlignment.CENTER),
                         padding=ft.padding.symmetric(6, 10), border_radius=12,
-                        bgcolor="#0E1440", data=f"lib-row-{key}")
+                        bgcolor="#0E1440", data=f"lib-row-{full}")
+
+
+def key_ready(provider):
+    """هل فيه مفتاح محفوظ للمزوّد ده؟ (مخزن المفاتيح أو المفتاح السريع)."""
+    if not provider:
+        return True
+    try:
+        if (ai_keys() or {}).get(provider):
+            return True
+    except Exception:
+        pass
+    name = (KEY_NAME or {}).get(provider)
+    return bool(name and page.client_storage.get(name))
+
+
+def need_badge(entry):
+    """شارة صريحة: المساعد محتاج مفتاح إيه، وموجود ولا لأ."""
+    prov = entry.get("provider") or entry.get("need") or ""
+    if not prov:
+        return ft.Container(ft.Text("بلا مفتاح", size=10, color=GREEN),
+                            data=f"lib-need-{entry['key']}")
+    provider = PROVIDERS.get(prov)
+    name = provider.name if provider else prov
+    if key_ready(prov):
+        return ft.Container(ft.Text(f"مفتاح {name} موجود", size=10, color=GREEN),
+                            data=f"lib-need-{entry['key']}")
+    if entry.get("free"):
+        text = "بلا مفتاح · 768px"
+    elif entry.get("key") in ("video", "videoeditor"):
+        text = f"محتاج مفتاح {name} (فيديو)"
+    else:
+        text = f"محتاج مفتاح {name}"
+    return ft.Container(ft.Text(text, size=10, color="#FFC531"),
+                        data=f"lib-need-{entry['key']}")
 
 
 def library_view():
-    """مكتبة البلجنات: بلجنات النشر + البلجنات المخصصة + مزوّدو الذكاء."""
-    off = library_state()
+    """مكتبة البلجنات: منصات · مساعدين · أدوات · مزوّدات AI — كلها بتتفعّل وتتطفّي."""
+    cat = state.get("lib_cat") or "platforms"
     pubs = dict(PUBLISHERS)
     specs = list(page.client_storage.get("custom_plugins") or [])
     keys = ai_keys() or {}
-    counts = {"pubs": len(pubs), "custom": len(specs), "ai": len(PROVIDERS)}
-    total = counts["pubs"] + counts["custom"] + counts["ai"]
-    enabled = total - len([k for k in off if k in pubs])
+    data = agents_state()
+    assistants = list(data.get("items") or [])
+    external = [(group, name, note, price) for group, group_tools in AI_TOOLS.items()
+                for name, _url, note, price in group_tools]
+
+    def on_count(kind, names):
+        return sum(1 for n in names if not library_off(kind, n))
+
+    totals = {
+        "platforms": (len(pubs) + len(specs),
+                      on_count("pub", list(pubs)) + len(specs)),
+        "agents": (len(assistants), on_count("agent", [a["key"] for a in assistants])),
+        "tools": (len(IN_APP_TOOLS) + len(external),
+                  on_count("tool", [t[0] for t in IN_APP_TOOLS] + [t[1] for t in external])),
+        "ai": (len(PROVIDERS), on_count("ai", list(PROVIDERS))),
+    }
+
+    def chips():
+        made = []
+        for key, label, icon in LIBRARY_CATS:
+            have, on = totals[key]
+            made.append(ft.ElevatedButton(
+                f"{label} ({on}/{have})", data=f"lib-cat-{key}", height=30,
+                bgcolor=BLUE if key == cat else CARD, color="#FFFFFF", icon=icon,
+                on_click=lambda e, k=key: (state.update(lib_cat=k), render())))
+        return ft.Row(made, spacing=6, wrap=True)
 
     def pubs_rows():
         rows = []
@@ -943,23 +1027,43 @@ def library_view():
             state_text = "متصل" if ready else "مش متصل"
             rows.append(library_row(
                 ft.Icons.SEND if getattr(plugin, "kind", "") == "api" else ft.Icons.OPEN_IN_NEW,
-                plugin.name, f"{kind} · {state_text}", key not in off, key,
-                action=lambda k=key: setup_plugin(k),
+                plugin.name, f"{kind} · {state_text}", key,
+                action=lambda k=key: setup_plugin(k), kind="pub",
                 extra=ft.Container(ft.Text(state_text, size=10,
                                            color=GREEN if ready else "#FFC531"),
                                    data=f"lib-state-{key}")))
-        return rows
-
-    def custom_rows():
-        if not specs:
-            return [ft.Text("مفيش بلجنات مخصصة — تقدر تضيف واحد بصيغة JSON.",
-                            size=11, color=MUTED)]
-        rows = []
         for spec in specs:
             key = plugin_key(spec)
             rows.append(library_row(ft.Icons.EXTENSION, spec.get("name") or key,
-                                    "بلجن مخصص (وصفي، مفيش كود)", True, key,
-                                    action=lambda: open_plugins(), action_label="إدارة"))
+                                    "بلجن مخصص (وصفي، مفيش كود)", key,
+                                    action=lambda: open_plugins(), action_label="إدارة",
+                                    kind="pub"))
+        return rows or [ft.Text("مفيش بلجنات منصات.", size=11, color=MUTED)]
+
+    def agent_rows():
+        rows = []
+        for entry in assistants:
+            rows.append(library_row(
+                AGENT_ICONS.get(entry.get("icon"), ft.Icons.SMART_TOY),
+                entry.get("name", ""),
+                (entry.get("mission") or "مساعد") +
+                (" · مخصص" if entry.get("custom") else ""),
+                entry["key"], kind="agent", extra=need_badge(entry),
+                action=lambda: (state.update(view="agents"), render()), action_label="افتح"))
+        return rows or [ft.Text("مفيش مساعدين.", size=11, color=MUTED)]
+
+    def tool_rows():
+        rows = [ft.Text("أدوات جوه التطبيق", size=12, color=CYAN,
+                        weight=ft.FontWeight.BOLD, rtl=True)]
+        for name, note in IN_APP_TOOLS:
+            rows.append(library_row(ft.Icons.BUILD, name, note, name, kind="tool"))
+        rows.append(ft.Text(f"أدوات ذكاء خارجية ({len(external)})", size=12, color=CYAN,
+                            weight=ft.FontWeight.BOLD, rtl=True))
+        for group, name, note, _price in external:
+            rows.append(library_row(
+                ft.Icons.OPEN_IN_NEW, name, f"{group} · {note}", name, kind="tool",
+                action=lambda u=TOOL_URL.get(name): page.launch_url(u) if u else None,
+                action_label="فتح"))
         return rows
 
     def ai_rows():
@@ -969,31 +1073,26 @@ def library_view():
                                for k in provider.kinds())
             have = len(keys.get(key) or [])
             rows.append(library_row(
-                ft.Icons.SMART_TOY, provider.name,
-                f"{kinds} · {len(provider.models)} موديل", key not in off, key,
-                action=lambda: open_providers(), action_label="المفاتيح",
+                ft.Icons.SMART_TOY, provider.name, f"{kinds} · {len(provider.models)} موديل",
+                key, kind="ai", action=lambda: open_providers(), action_label="المفاتيح",
                 extra=ft.Container(ft.Text(f"{have} مفتاح" if have else "بلا مفتاح",
                                            size=10, color=GREEN if have else "#FFC531"),
                                    data=f"lib-keys-{key}")))
         return rows
 
+    body = {"platforms": pubs_rows, "agents": agent_rows, "tools": tool_rows,
+            "ai": ai_rows}[cat]()
+    have, on = totals[cat]
+    label = dict((k, l) for k, l, _ in LIBRARY_CATS)[cat]
     head = ft.Row([ft.Icon(ft.Icons.STOREFRONT, color=CYAN),
                    ft.Column([ft.Text("مكتبة البلجنات", size=20, weight=ft.FontWeight.BOLD),
-                              ft.Text(f"{total} بلجن على الجهاز · {enabled} مفعّل · "
-                                      "الإطفاء بيخفيه من شاشة النشر", size=11, color=MUTED)],
+                              ft.Text(f"{on} من {have} مفعّل في «{label}» · "
+                                      "الإطفاء بيخفيه من شاشته", size=11, color=MUTED)],
                              spacing=0, expand=True),
                    ft.ElevatedButton("إضافة بلجن", icon=ft.Icons.ADD, data="lib-add",
                                      bgcolor=BLUE, color="#FFFFFF",
                                      on_click=lambda e: open_plugins())])
-    sections = [
-        box(ft.Column([title(f"بلجنات النشر ({counts['pubs']})", ft.Icons.SEND),
-                       *pubs_rows()], spacing=6)),
-        box(ft.Column([title(f"بلجنات مخصصة ({counts['custom']})", ft.Icons.EXTENSION),
-                       *custom_rows()], spacing=6)),
-        box(ft.Column([title(f"مزوّدو الذكاء ({counts['ai']})", ft.Icons.SMART_TOY),
-                       *ai_rows()], spacing=6)),
-    ]
-    return [head, *sections]
+    return [head, chips(), box(ft.Column(body, spacing=6))]
 
 
 def engine_card(problem, webview2, open_outside):
@@ -1104,7 +1203,12 @@ AGENT_ICONS = {"edit": ft.Icons.EDIT_NOTE, "calendar": ft.Icons.CALENDAR_MONTH,
                "forum": ft.Icons.FORUM, "insights": ft.Icons.INSIGHTS,
                "travel_explore": ft.Icons.TRAVEL_EXPLORE, "image": ft.Icons.IMAGE,
                "movie": ft.Icons.MOVIE, "link": ft.Icons.LINK, "hub": ft.Icons.HUB,
-               "smart_toy": ft.Icons.SMART_TOY}
+               "smart_toy": ft.Icons.SMART_TOY, "notes": ft.Icons.EDIT_NOTE,
+               "palette": ft.Icons.PALETTE, "movie_creation": ft.Icons.MOVIE_CREATION,
+               "fact_check": ft.Icons.FACT_CHECK, "tag": ft.Icons.TAG,
+               "quickreply": ft.Icons.QUICKREPLY, "translate": ft.Icons.TRANSLATE,
+               "content_cut": ft.Icons.CONTENT_CUT, "compare_arrows": ft.Icons.COMPARE_ARROWS,
+               "schedule": ft.Icons.SCHEDULE}
 
 def new_agent_dialog():
     data = agents_state()
