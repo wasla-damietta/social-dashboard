@@ -1,0 +1,761 @@
+"""شاشات المساعدين الجديدة: مولّد الصور، مولّد الفيديو، وربط وإدارة المنصات.
+
+الكود هنا module-level وبيسحب احتياجاته من main() وقت النداء عبر build(env)،
+عشان main.py يفضل صغير والملفات تترفع على GitHub من غير حد الحجم.
+"""
+import os
+import time
+from datetime import datetime
+
+import flet as ft
+
+from providers import IMAGE, TEXT, VIDEO, ProviderError, store
+from providers import Router  # noqa: F401  (بيستخدمه main عبر env)
+import browser.window as browser_window
+
+# ---------- مولّد الصور والفيديو ----------
+VIDEO_SIZES = [("رأسي 1080×1920 (ريلز)", 1080, 1920), ("مربع 1080×1080", 1080, 1080),
+               ("أفقي 1920×1080", 1920, 1080)]
+
+def media_folder():
+    folder = os.path.join(store.folder(), "media")
+    os.makedirs(folder, exist_ok=True)
+    return folder
+
+def media_state():
+    if "media" not in state:
+        state["media"] = {kind: {"prompt": "", "size": 0, "duration": 4, "busy": False,
+                                 "error": "", "path": "", "url": "", "note": "",
+                                 "width": 0, "height": 0, "kb": 0}
+                          for kind in ("image", "video")}
+    return state["media"]
+
+def open_local(path):
+    """يفتح ملف على الجهاز بالبرنامج الافتراضي، ولو فشل يقول المسار."""
+    if not path or not os.path.exists(path):
+        notify("الملف مش موجود")
+        return
+    try:
+        page.launch_url("file://" + path.replace("\\", "/"))
+    except Exception:
+        notify("المسار: " + path)
+
+def media_generate(kind):
+    made = media_state()[kind]
+    prompt = (made["prompt"] or "").strip()
+    if not prompt:
+        notify("اكتب وصف " + ("الصورة" if kind == "image" else "الفيديو") + " الأول")
+        return
+    if made["busy"]:
+        return
+    made.update(busy=True, error="", path="", note="")
+    render()
+    sizes = IMAGE_SIZES if kind == "image" else VIDEO_SIZES
+    size = sizes[made["size"] % len(sizes)]
+
+    def work():
+        try:
+            used = prompt
+            if arabic_prompt(prompt):
+                try:  # الموديلات المجانية بتفهم الإنجليزي بس
+                    done = router(TEXT).text(TRANSLATE_SYSTEM, [("user", prompt)])
+                    used = done.value.strip() or prompt
+                except ProviderError:
+                    pass
+            if kind == "image":
+                result = router(IMAGE).image(used, (size[1], size[2]))
+            else:
+                result = router(VIDEO).video(used, (size[1], size[2]), made["duration"])
+            media = result.value
+            name = f"{kind}-{datetime.now():%Y%m%d-%H%M%S}{media.extension}"
+            path = os.path.join(media_folder(), name)
+            with open(path, "wb") as handle:
+                handle.write(media.data)
+            made.update(path=path, url=media.url or "", note=result.note,
+                        width=media.width or size[1], height=media.height or size[2],
+                        kb=max(1, len(media.data) // 1024), prompt=prompt)
+        except (ProviderError, ValueError, OSError) as error:
+            made["error"] = str(error) or "تعذر التوليد"
+        finally:
+            made["busy"] = False
+            render()
+
+    page.run_thread(work)
+
+def media_to_post(kind):
+    made = media_state()[kind]
+    if not made["path"] or not os.path.exists(made["path"]):
+        notify("ولّد الملف الأول")
+        return
+    post = {"id": max((p["id"] for p in posts), default=0) + 1,
+            "profile": active_user(),
+            "title": (made["prompt"] or ("صورة" if kind == "image" else "فيديو"))[:60],
+            "text": made["prompt"], "platform": "", "date": "", "status": "مسودة"}
+    post["image" if kind == "image" else "video"] = made["path"]
+    posts.append(post)
+    page.client_storage.set("posts", posts)
+    notify("اتحفظ في المحتوى كمسودة")
+
+def media_assistant(kind):
+    video = kind == "video"
+    made = media_state()[kind]
+    sizes = VIDEO_SIZES if video else IMAGE_SIZES
+    chosen = sizes[made["size"] % len(sizes)]
+    keyed = bool([e for e in (ai_keys().get("pollinations") or [])
+                  if (e.get("key") or "").strip()])
+
+    def set_size(e):
+        made["size"] = int(e.control.value or 0)
+        render()
+
+    def set_duration(e):
+        made["duration"] = int(e.control.value or 4)
+        render()
+
+    head = [
+        ft.Row([ft.Icon(ft.Icons.MOVIE if video else ft.Icons.IMAGE, color=CYAN),
+                title("مولّد الفيديو" if video else "مولّد الصور",
+                      ft.Icons.MOVIE if video else ft.Icons.IMAGE)]),
+        ft.Text("وصف بالعربي أو الإنجليزي، والملف بيتحفظ على الجهاز وبيدخل المحتوى كمسودة."
+                if not video else
+                "وصف → فيديو رأسي 1080×1920 للريلز. الفيديو محتاج مفتاح Pollinations "
+                "(الصور مش محتاجة).", size=11, color=MUTED),
+    ]
+    form = [
+        ft.Row([ft.Dropdown(label="المقاس", value=str(made["size"]), expand=1,
+                            data=f"media-{kind}-size", on_change=set_size,
+                            options=[ft.dropdown.Option(key=str(i), text=name)
+                                     for i, (name, _, _) in enumerate(sizes)]),
+                *([ft.Dropdown(label="المدة", value=str(made["duration"]), width=120,
+                               data="media-video-duration", on_change=set_duration,
+                               options=[ft.dropdown.Option(key=str(s), text=f"{s} ثواني")
+                                        for s in (4, 6, 8)])] if video else [])]),
+        ft.TextField(label="وصف " + ("الفيديو" if video else "الصورة"),
+                     data=f"media-{kind}-prompt", multiline=True, min_lines=2, max_lines=5,
+                     value=made["prompt"],
+                     on_change=lambda e: made.__setitem__("prompt", e.control.value or "")),
+        ft.Row([ft.ElevatedButton(
+            ("جاري التوليد..." if made["busy"] else
+             ("ولّد فيديو" if video else "ولّد صورة")),
+            icon=ft.Icons.MOVIE if video else ft.Icons.IMAGE, data=f"media-{kind}-go",
+            bgcolor=BLUE, color="#FFFFFF", disabled=made["busy"],
+            on_click=lambda e: media_generate(kind)),
+            ft.TextButton("مزوّدي الذكاء", icon=ft.Icons.KEY, data=f"media-{kind}-keys",
+                          on_click=lambda e: open_providers())]),
+        ft.Text("المقاس المطلوب: " + chosen[0], size=11, color=MUTED),
+    ]
+    if video and not keyed:
+        form.append(ft.Text("مفيش مفتاح Pollinations على الجهاز. الفيديو بيرفض من غير مفتاح "
+                            "(الصور بتشتغل من غيره). المفتاح مجاني من enter.pollinations.ai "
+                            "وتحطه في «مزوّدي الذكاء».", size=11, color="#FFC531"))
+    if made["error"]:
+        form.append(ft.Text(made["error"], size=12, color="#FF6B7A"))
+    items = [box(ft.Column(head + form))]
+    if made["path"] and os.path.exists(made["path"]):
+        preview = ([ft.Image(src=made["path"], width=320, fit=ft.ImageFit.CONTAIN,
+                             border_radius=14)] if not video else
+                   [ft.Row([ft.Icon(ft.Icons.MOVIE, size=42, color=CYAN),
+                            ft.Text("الفيديو اتحفظ على الجهاز", size=12)])])
+        items.append(box(ft.Column([
+            *preview,
+            ft.Text(f"{made['width']}×{made['height']} · {made['kb']} كيلوبايت", size=11,
+                    color=MUTED),
+            *([ft.Text(made["note"], size=11, color=CYAN)] if made.get("note") else []),
+            ft.Text(made["path"], size=10, color=MUTED, selectable=True,
+                    data=f"media-{kind}-path"),
+            ft.Row([
+                ft.ElevatedButton("افتح", icon=ft.Icons.OPEN_IN_NEW, data=f"media-{kind}-open",
+                                  on_click=lambda e: open_local(made["path"])),
+                ft.ElevatedButton("أضف كمنشور", icon=ft.Icons.POST_ADD,
+                                  data=f"media-{kind}-post", bgcolor="#14503F",
+                                  color="#FFFFFF", on_click=lambda e: media_to_post(kind)),
+            ], wrap=True)], horizontal_alignment=ft.CrossAxisAlignment.CENTER)))
+    return items
+
+# ---------- مساعد ربط الحسابات ----------
+LINK_ORDER = ["youtube", "tiktok", "instagram", "facebook", "telegram", "threads",
+              "x", "twitch", "kick", "steam", "discord"]
+LOGIN_EXTRA = {
+    "facebook": "https://www.facebook.com/login",
+    "telegram": "https://web.telegram.org/",
+    "threads": "https://www.threads.net/login",
+    "x": "https://x.com/i/flow/login",
+    "twitch": "https://www.twitch.tv/login",
+    "kick": "https://kick.com/login",
+    "steam": "https://store.steampowered.com/login/",
+    "discord": "https://discord.com/login",
+}
+SUBMIT_WORDS = ("تسجيل الدخول", "دخول", "التالي", "متابعة", "Log in", "Login",
+                "Sign in", "Next", "Continue", "Submit")
+CODE_WORDS = ("كود", "رمز التحقق", "تحقق", "verification", "verify", "2fa",
+              "two-factor", "authentication code", "enter the code", "الكود")
+
+def plat_name(key):
+    return ALL[base(key)][1] if base(key) in ALL else base(key)
+
+def login_url(key):
+    name = base(key)
+    return LOGIN_URLS.get(name) or LOGIN_EXTRA.get(name) or ""
+
+def linker_state():
+    if "linker" not in state:
+        state["linker"] = {"platform": "", "user": "", "password": "", "remember": True,
+                           "code": "", "need_code": False, "busy": False, "error": "",
+                           "log": [], "done": "", "name": "", "keys_only": False,
+                           "page": {}, "summary": "", "draft": None, "result": "",
+                           "tab": ""}
+    return state["linker"]
+
+def link_log(text):
+    linker_state()["log"].append(text)
+
+def linked_key(name):
+    return next((k for k in accounts if base(k) == name), "")
+
+def linker_unlinked():
+    return [name for name in LINK_ORDER if not linked_key(name)]
+
+def pick_field(fields, want):
+    """فهرس الحقل اللي نوعه/اسمه فيه الكلمة المطلوبة."""
+    for index, field in enumerate(fields):
+        if want in str(field).lower():
+            return index
+    return -1
+
+def page_says_code(page_data):
+    text = ((page_data or {}).get("text") or "").lower()
+    title = ((page_data or {}).get("title") or "").lower()
+    return any(word in text or word in title for word in CODE_WORDS)
+
+def page_says_login(page_data):
+    text = ((page_data or {}).get("text") or "").lower()
+    title = ((page_data or {}).get("title") or "").lower()
+    url = ((page_data or {}).get("url") or "").lower()
+    if "/login" in url or "accounts.google.com" in url or "flow/login" in url:
+        return True
+    return any(word in title or word in text for word in
+               ("تسجيل الدخول", "log in", "sign in", "login"))
+
+def fill_login(user, password):
+    """يملأ حقول الدخول في الصفحة الحالية ويضغط الزر. بيرجع الخطوة اللي وصلها."""
+    data = browser_window.read_page()
+    fields = data.get("fields") or []
+    if not fields:
+        raise browser_window.WindowError("الصفحة مفيش فيها حقول إدخال — يمكن الموقع "
+                                         "بيحمّل ببطء أو طالب شيء تاني")
+    password_index = pick_field(fields, "password")
+    user_index = -1
+    for index, field in enumerate(fields):
+        text = str(field).lower()
+        if index == password_index:
+            continue
+        if any(word in text for word in ("email", "user", "phone", "login", "text",
+                                         "tel", "mail")):
+            user_index = index
+            break
+    if user_index < 0:
+        user_index = 0 if password_index != 0 else -1
+    if user_index >= 0 and user:
+        browser_window.fill_field(user_index, user)
+        link_log(f"كتبت اسم المستخدم في الحقل {user_index}")
+    if password_index >= 0 and password:
+        browser_window.fill_field(password_index, password)
+        link_log(f"كتبت الباسورد في الحقل {password_index}")
+    for word in SUBMIT_WORDS:
+        if browser_window.click_text(word):
+            link_log(f"ضغطت «{word}»")
+            return "submitted"
+    raise browser_window.WindowError("مفيش زر دخول معروف في الصفحة")
+
+def finish_login():
+    """بعد الإدخال: يكمل خطوة تانية لو ظهرت، ويقف لو الموقع طلب كود."""
+    st = linker_state()
+    time.sleep(2.5)
+    data = browser_window.read_page()
+    fields = data.get("fields") or []
+    if pick_field(fields, "password") >= 0 and st["password"]:
+        # صفحات بتقسم الدخول على خطوتين: الإيميل الأول وبعده الباسورد
+        browser_window.fill_field(pick_field(fields, "password"), st["password"])
+        for word in SUBMIT_WORDS:
+            if browser_window.click_text(word):
+                link_log("كمّلت خطوة الباسورد التانية")
+                break
+        time.sleep(2.5)
+        data = browser_window.read_page()
+    if page_says_code(data):
+        st["need_code"] = True
+        link_log("الموقع طلب كود تحقق — مستني الكود منك")
+        return "code"
+    return "verify"
+
+def linker_verify():
+    """يتأكد إن الجلسة شغالة: يفتح صفحة الحساب ويقرأ الاسم."""
+    st = linker_state()
+    name = st["platform"]
+    key = linked_key(name) or name
+    creds = accounts.get(key) or {}
+    handle = (st["user"] or creds.get("user") or creds.get("channel")
+              or creds.get("chat") or "").strip()
+    profile = account_link(key, {**creds, "user": handle} if handle else creds, {})
+    if not profile:
+        st["error"] = (f"الدخول تم، بس معنديش رابط حساب {plat_name(name)} عشان أتأكد — "
+                       "افتح الحساب من زر الربط واكتب اسم المستخدم.")
+        return "unknown"
+    browser_window.open_window(profile, "تأكيد " + plat_name(name))
+    time.sleep(3)
+    data = browser_window.read_page()
+    landed = (data.get("url") or "").lower()
+    if any(part in landed for part in ("/login", "accounts.google.com", "flow/login",
+                                       "/signin", "checkpoint")):
+        st["error"] = f"لسه مش مربوط: {plat_name(name)} رجّع صفحة دخول بدل الحساب."
+        return "no"
+    title = (data.get("title") or "").strip()
+    first = next((line.strip() for line in (data.get("text") or "").splitlines()
+                  if line.strip()), "")
+    found = title or first
+    if not found:
+        st["error"] = f"مش قادر أقرا صفحة الحساب على {plat_name(name)}."
+        return "unknown"
+    fields = FIELDS.get(base(name)) or [("user",)]
+    looks_like_mail = "@" in handle and "." in handle.split("@")[-1]
+    accounts[key] = {**creds, "linked": True, "name": found[:60],
+                     **({fields[0][0]: handle} if handle and not looks_like_mail else {})}
+    store_accounts()
+    st["name"] = found[:60]
+    st["done"] = f"مربوط: {plat_name(name)} — {found[:60]}"
+    if st["remember"] and st["password"]:
+        remember_password(name)
+    link_log(f"فتحت صفحة الحساب وقرأت الاسم: {found[:60]}")
+    if base(name) in NO_READ:
+        link_log("ملاحظة: أرقام المتابعين هنا محتاجة تطبيق مطوّر من المنصة نفسها، "
+                 "الدخول شغال لكن الأرقام لأ.")
+    return "yes"
+
+def linker_open_only():
+    st = linker_state()
+    url = login_url(st["platform"])
+    if not url:
+        st["error"] = "معرفش صفحة دخول المنصة دي."
+        render()
+        return
+    try:
+        browser_window.open_window(url, "دخول " + plat_name(st["platform"]))
+        link_log(f"فتحت صفحة دخول {plat_name(st['platform'])} — سجّل بنفسك وبعدها اضغط «تحقق»")
+    except (browser_window.WindowError, OSError) as error:
+        st["error"] = f"المتصفح مش جاهز: {error}"
+    render()
+
+def linker_check():
+    st = linker_state()
+    if not st["platform"]:
+        return
+    st["busy"], st["error"] = True, ""
+    render()
+
+    def work():
+        try:
+            linker_verify()
+        except (browser_window.WindowError, OSError) as error:
+            st["error"] = f"المتصفح وقف: {error}"
+        finally:
+            st["busy"] = False
+            render()
+
+    page.run_thread(work)
+
+def linker_start():
+    st = linker_state()
+    name = st["platform"]
+    st["error"], st["log"], st["need_code"], st["done"], st["name"] = "", [], False, "", ""
+    if not name:
+        st["error"] = "اختار منصة الأول."
+        render()
+        return
+    if not browser_window.available():
+        st["error"] = ("محرك المتصفح (WebView2) مش متاح على الجهاز — الربط التلقائي محتاجه. "
+                       "شغّل نسخة ويندوز.")
+        render()
+        return
+    url = login_url(name)
+    if not url:
+        st["error"] = f"معرفش صفحة دخول {plat_name(name)}."
+        render()
+        return
+    key = linked_key(name)
+    creds = accounts.get(key) or {}
+    user = (st["user"] or creds.get("user") or creds.get("channel")
+            or creds.get("chat") or "").strip()
+    password = st["password"] or creds.get("password") or ""
+    st["busy"] = True
+    render()
+
+    def work():
+        try:
+            browser_window.open_window(url, "ربط " + plat_name(name))
+            link_log(f"فتحت صفحة دخول {plat_name(name)}")
+            time.sleep(3)
+            if not user or not password:
+                st["error"] = (f"محتاج اسم المستخدم والباسورد بتاع {plat_name(name)} مرة "
+                               "واحدة عشان أكمل الدخول بنفسي.")
+                return
+            fill_login(user, password)
+            step = finish_login()
+            if step == "code":
+                return
+            linker_verify()
+        except (browser_window.WindowError, OSError) as error:
+            st["error"] = f"المتصفح وقف: {error}"
+        finally:
+            st["busy"] = False
+            render()
+
+    page.run_thread(work)
+
+def linker_send_code():
+    st = linker_state()
+    code = (st["code"] or "").strip()
+    if not code:
+        notify("اكتب الكود اللي وصلك")
+        return
+    st["busy"], st["error"] = True, ""
+    render()
+
+    def work():
+        try:
+            data = browser_window.read_page()
+            fields = data.get("fields") or []
+            index = pick_field(fields, "code") if pick_field(fields, "code") >= 0 else 0
+            browser_window.fill_field(index, code)
+            link_log("كتبت كود التحقق")
+            for word in SUBMIT_WORDS + ("تحقق", "Verify", "Continue"):
+                if browser_window.click_text(word):
+                    link_log(f"ضغطت «{word}»")
+                    break
+            st["need_code"] = False
+            time.sleep(2.5)
+            if page_says_code(browser_window.read_page()):
+                st["need_code"] = True
+                st["error"] = "الموقع طلب كود تاني — اتأكد إن الكود صح ولسه صالح."
+                return
+            linker_verify()
+        except (browser_window.WindowError, OSError) as error:
+            st["error"] = f"المتصفح وقف: {error}"
+        finally:
+            st["busy"] = False
+            render()
+
+    page.run_thread(work)
+
+def remember_password(name):
+    """يخزّن الباسورد مشفّر على الجهاز (نفس مسار DPAPI) — مايتطبعش في أي مكان."""
+    st = linker_state()
+    key = linked_key(name)
+    if not key or not st["password"]:
+        return
+    accounts[key] = {**accounts[key], "password": st["password"]}
+    store_accounts()
+    link_log("حفظت الباسورد مشفّر على الجهاز")
+
+SITES = {
+    "youtube": "https://studio.youtube.com", "tiktok": "https://www.tiktok.com",
+    "instagram": "https://www.instagram.com", "facebook": "https://www.facebook.com",
+    "telegram": "https://web.telegram.org", "threads": "https://www.threads.net",
+    "x": "https://x.com", "twitch": "https://dashboard.twitch.tv",
+    "kick": "https://kick.com/dashboard", "steam": "https://steamcommunity.com",
+    "discord": "https://discord.com/app",
+}
+POST_WORDS = ("نشر", "انشر", "Post", "Publish", "Tweet", "Share", "إرسال", "Send",
+              "رد", "Reply", "Comment", "تعليق")
+DELETE_WORDS = ("حذف", "Delete", "Remove", "إزالة")
+SUMMARIZE_SYSTEM = ("أنت تلخّص صفحة منصة تواصل بالعربي في ٣ أسطر: اسم الحساب، أهم "
+                    "المحتوى الظاهر، وأي شيء يحتاج تصرف. اعتمد على النص المعطى فقط.")
+
+def manager_url(key):
+    """رابط التاب: صفحة الحساب لو موجودة، وإلا الصفحة الرئيسية للمنصة."""
+    name = base(key)
+    creds = accounts.get(linked_key(name) or name) or {}
+    return account_link(name, creds, {}) or SITES.get(name, "")
+
+def summarize_page(data):
+    """ملخص عربي: بالموديل لو فيه مفتاح نص، وإلا استخراج محلي من الصفحة."""
+    text = data.get("text") or ""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    local = " · ".join(lines[:5])[:400]
+    try:
+        result = router(TEXT).text(SUMMARIZE_SYSTEM, [("user", text[:3000])])
+        return result.value.strip()
+    except ProviderError:
+        return (local or "الصفحة مفيهاش نص مقروء") + \
+               "\n(ملخص محلي — مفيش مفتاح مزوّد نص على الجهاز)"
+
+def manager_open():
+    st = linker_state()
+    key = st["platform"]
+    if not key:
+        st["error"] = "اختار منصة الأول."
+        render()
+        return
+    url = manager_url(key)
+    if not url:
+        st["error"] = f"معرفش رابط {plat_name(key)}."
+        render()
+        return
+    st["tab"] = url
+    link_log(f"فتحت تاب {plat_name(key)} جوه المتصفح: {url}")
+    open_link(url)
+
+def manager_read():
+    st = linker_state()
+    if st["busy"]:
+        return
+    st["busy"], st["error"] = True, ""
+    render()
+
+    def work():
+        try:
+            data = browser_window.read_page()
+            st["page"] = {"title": data.get("title") or "", "url": data.get("url") or "",
+                          "text": (data.get("text") or "")[:4000],
+                          "links": data.get("links") or []}
+            st["summary"] = summarize_page(st["page"])
+            link_log(f"قرأت الصفحة: {(st['page']['title'] or '')[:60]}")
+        except (browser_window.WindowError, OSError) as error:
+            st["error"] = f"مش قادر أقرا الصفحة: {error}"
+        finally:
+            st["busy"] = False
+            render()
+
+    page.run_thread(work)
+
+def manager_draft(kind):
+    st = linker_state()
+    st["draft"] = {"kind": kind, "text": "", "when": "", "done": ""}
+    st["error"] = ""
+    render()
+
+def manager_execute():
+    """تنفيذ الإجراء بعد ما المستخدم ضغط «نفّذ» — مفيش تنفيذ تلقائي."""
+    st = linker_state()
+    draft = st["draft"] or {}
+    text = (draft.get("text") or "").strip()
+    if not text:
+        notify("اكتب نص الإجراء الأول")
+        return
+    if st["busy"]:
+        return
+    st["busy"], st["error"] = True, ""
+    render()
+
+    def work():
+        try:
+            if draft["kind"] == "schedule":
+                posts.append({"id": max((p["id"] for p in posts), default=0) + 1,
+                              "profile": active_user(), "title": text[:60], "text": text,
+                              "platform": base(st["platform"]), "date": draft.get("when", ""),
+                              "status": "مجدول"})
+                page.client_storage.set("posts", posts)
+                draft["done"] = ("اتحفظ كمنشور مجدول في التطبيق. التنفيذ على المنصة نفسها "
+                                 "بيحصل لما تفتحها في الميعاد — التطبيق مش بينشر لوحده.")
+                link_log("حفظت الجدولة في المحتوى")
+            elif draft["kind"] == "delete":
+                if not browser_window.click_text(next(w for w in DELETE_WORDS)):
+                    raise browser_window.WindowError("مفيش زر حذف ظاهر في الصفحة")
+                draft["done"] = "ضغطت زر الحذف في الصفحة — راجع النتيجة بعينك."
+                link_log("ضغطت زر الحذف")
+            else:  # منشور أو رد
+                data = browser_window.read_page()
+                fields = data.get("fields") or []
+                if not fields:
+                    raise browser_window.WindowError(
+                        "مفيش خانة كتابة ظاهرة — افتح محرر المنشور أو صندوق الردود الأول")
+                index = pick_field(fields, "textarea")
+                if index < 0:
+                    index = len(fields) - 1
+                browser_window.fill_field(index, text)
+                link_log(f"كتبت النص في الخانة {index}")
+                hit = next((word for word in POST_WORDS if browser_window.click_text(word)),
+                           "")
+                if not hit:
+                    raise browser_window.WindowError(
+                        "كتبت النص بس مفيش زر نشر/رد معروف — دوس الزر بنفسك")
+                draft["done"] = f"كتبت النص وضغطت «{hit}» — راجع المنشور على المنصة."
+                link_log(f"ضغطت «{hit}»")
+            st["result"] = draft["done"]
+        except (browser_window.WindowError, OSError) as error:
+            st["error"] = f"الإجراء ما اتنفذش: {error}"
+        finally:
+            st["busy"] = False
+            render()
+
+    page.run_thread(work)
+
+def linker_assistant():
+    st = linker_state()
+    if st["platform"] and st["platform"] not in LINK_ORDER:
+        st["platform"] = ""
+    rows = []
+    for name in LINK_ORDER:
+        linked = bool(linked_key(name))
+        reason = ("مربوط" if linked else
+                  ("الأرقام محتاجة تطبيق مطوّر — الدخول بيشتغل" if name in NO_READ
+                   else "مش مربوط"))
+        rows.append(ft.Row([
+            ft.Icon(ft.Icons.CHECK_CIRCLE if linked else ft.Icons.RADIO_BUTTON_UNCHECKED,
+                    size=16, color=GREEN if linked else MUTED),
+            ft.Text(plat_name(name), size=12, expand=True),
+            ft.Text(reason, size=10, color=GREEN if linked else MUTED),
+            ft.ElevatedButton("اربط" if not linked else "تأكد", data=f"linker-row-{name}",
+                              on_click=lambda e, n=name: (
+                                  st.update(platform=n, error="", log=[], done="",
+                                            need_code=False),
+                                  render())),
+        ]))
+    items = [box(ft.Column([
+        title("ربط الحسابات", ft.Icons.LINK),
+        ft.Text("بختار المنصة، بفتح صفحة الدخول الرسمية جوه المتصفح الداخلي، وأكمّل الدخول "
+                "بنفسي. لو ظهر كود تحقق بوقف وأطلب منك الكود.", size=11, color=MUTED),
+        *rows]))]
+    if not st["platform"]:
+        items.append(ft.Text("اختار منصة من القائمة عشان أبدأ.", size=11, color=MUTED))
+        return items
+    name = st["platform"]
+    key = linked_key(name)
+    creds = accounts.get(key) or {}
+    saved_user = creds.get("user") or creds.get("channel") or creds.get("chat") or ""
+    has_password = bool(creds.get("password"))
+    detail = [
+        ft.Text(f"المنصة: {plat_name(name)}", size=13, weight=ft.FontWeight.BOLD),
+        ft.Text("الدخول بيحصل على صفحة المنصة نفسها جوه المتصفح الداخلي. مفيش أي بيانات "
+                "بتتبعت للسيرفر، والباسورد بيتخزن مشفّر على الجهاز بس.",
+                size=10, color=MUTED),
+        ft.TextField(label="اسم المستخدم أو الإيميل", data="linker-user", text_size=12,
+                     value=st["user"] or saved_user,
+                     on_change=lambda e: st.__setitem__("user", e.control.value or "")),
+        ft.TextField(label="الباسورد (بيتخزن مشفّر لو اخترت)", data="linker-password",
+                     password=True, can_reveal_password=False, text_size=12,
+                     value="",
+                     on_change=lambda e: st.__setitem__("password", e.control.value or "")),
+        ft.Checkbox(label="احفظ الباسورد مشفّر على الجهاز (DPAPI)", data="linker-remember",
+                    value=st["remember"],
+                    on_change=lambda e: st.__setitem__("remember", bool(e.control.value))),
+        *([ft.Text("فيه باسورد محفوظ مشفّر لهذا الحساب — سيب الخانة فاضية وأنا هستخدمه.",
+                   size=10, color=CYAN)] if has_password else []),
+        ft.Row([
+            ft.ElevatedButton("جاري الربط..." if st["busy"] else "اربط تلقائي",
+                              icon=ft.Icons.LOGIN, data="linker-start", bgcolor=BLUE,
+                              color="#FFFFFF", disabled=st["busy"],
+                              on_click=lambda e: linker_start()),
+            ft.ElevatedButton("افتح صفحة الدخول بس", icon=ft.Icons.OPEN_IN_BROWSER,
+                              data="linker-open-only", on_click=lambda e: linker_open_only()),
+            ft.ElevatedButton("تحقق من الجلسة", icon=ft.Icons.VERIFIED, data="linker-check",
+                              on_click=lambda e: linker_check()),
+        ], wrap=True),
+    ]
+    if st["need_code"]:
+        detail += [
+            ft.TextField(label="كود التحقق (SMS أو إيميل أو 2FA)", data="linker-code",
+                         text_size=12, value=st["code"],
+                         on_change=lambda e: st.__setitem__("code", e.control.value or "")),
+            ft.ElevatedButton("كمّل بالكود", icon=ft.Icons.PASSWORD, data="linker-code-go",
+                              bgcolor=PURPLE, color="#FFFFFF", disabled=st["busy"],
+                              on_click=lambda e: linker_send_code()),
+        ]
+    detail.append(box(ft.Column([
+        title("أدوات المنصة", ft.Icons.OPEN_IN_BROWSER),
+        ft.Text("بفتح المنصة في تاب جوه المتصفح، بقرأ الصفحة وألخّصها، وبنفّذ إجراء بعد "
+                "ما توافق عليه — مفيش حاجة بتتنفذ لوحدها.", size=10, color=MUTED),
+        ft.Row([
+            ft.ElevatedButton("افتح تاب", icon=ft.Icons.TAB, data="manager-open",
+                              on_click=lambda e: manager_open()),
+            ft.ElevatedButton("اقرأ ولخّص", icon=ft.Icons.ARTICLE, data="manager-read",
+                              disabled=st["busy"], on_click=lambda e: manager_read()),
+        ], wrap=True),
+        ft.Row([
+            ft.ElevatedButton("منشور", icon=ft.Icons.POST_ADD, data="manager-draft-publish",
+                              on_click=lambda e: manager_draft("publish")),
+            ft.ElevatedButton("رد على تعليق", icon=ft.Icons.REPLY, data="manager-draft-reply",
+                              on_click=lambda e: manager_draft("reply")),
+            ft.ElevatedButton("جدولة", icon=ft.Icons.SCHEDULE, data="manager-draft-schedule",
+                              on_click=lambda e: manager_draft("schedule")),
+            ft.ElevatedButton("حذف", icon=ft.Icons.DELETE_OUTLINE, data="manager-draft-delete",
+                              on_click=lambda e: manager_draft("delete")),
+        ], wrap=True),
+        *([ft.Column([ft.Text(st["page"].get("title", ""), size=12,
+                              weight=ft.FontWeight.BOLD, data="manager-title"),
+                      ft.Text(st["page"].get("url", ""), size=10, color=MUTED),
+                      ft.Text(st["summary"], size=11, data="manager-summary")])]
+          if st.get("summary") else []),
+        *([ft.Column([
+            ft.Text("مسودة الإجراء (لسه ما اتنفذتش):", size=11, color="#FFC531"),
+            ft.TextField(label="النص", data="manager-draft-text", multiline=True,
+                         min_lines=2, value=st["draft"]["text"],
+                         on_change=lambda e: st["draft"].__setitem__(
+                             "text", e.control.value or "")),
+            *([ft.TextField(label="الميعاد (YYYY-MM-DD HH:MM)",
+                            data="manager-draft-when", value=st["draft"]["when"],
+                            on_change=lambda e: st["draft"].__setitem__(
+                                "when", e.control.value or ""))]
+              if st["draft"]["kind"] == "schedule" else []),
+            ft.Row([
+                ft.ElevatedButton("نفّذ", icon=ft.Icons.PLAY_ARROW, data="manager-execute",
+                                  bgcolor="#14503F", color="#FFFFFF", disabled=st["busy"],
+                                  on_click=lambda e: manager_execute()),
+                ft.ElevatedButton("إلغاء", icon=ft.Icons.CLOSE, data="manager-cancel",
+                                  on_click=lambda e: (st.update(draft=None), render())),
+            ], wrap=True),
+            *([ft.Text(st["draft"]["done"], size=11, color=GREEN)] if st["draft"]["done"]
+              else []),
+        ])] if st.get("draft") else []),
+        *([ft.Text(st["result"], size=11, color=CYAN, data="manager-result")]
+          if st.get("result") else []),
+    ])))
+    if st["error"]:
+        detail.append(ft.Text(st["error"], size=12, color="#FF6B7A", data="linker-error"))
+    if st["done"]:
+        detail.append(ft.Text(st["done"], size=12, color=GREEN, data="linker-done"))
+    if st["log"]:
+        detail.append(box(ft.Column([ft.Text("الخطوات:", size=11, color=MUTED),
+                                     *[ft.Text(line, size=11, data="linker-log")
+                                       for line in st["log"]]])))
+    items.append(box(ft.Column(detail)))
+    return items
+
+
+
+def quick_bar():
+    """شريط المنصات فوق صفحة المتصفح: المربوط الأول وعليه نقطة خضرا."""
+    linked = [name for name in LINK_ORDER if linked_key(name)]
+    rest = [name for name in LINK_ORDER if not linked_key(name)]
+
+    def chip(name):
+        on = bool(linked_key(name))
+        return ft.ElevatedButton(
+            plat_name(name), data=f"quick-{name}", bgcolor=CARD if not on else "#12343F",
+            color="#FFFFFF",
+            icon=ft.Icons.CIRCLE if on else ft.Icons.PUBLIC,
+            icon_color=GREEN if on else MUTED,
+            on_click=lambda e, n=name: navigate(manager_url(n)))
+
+    if not state.get("quick_open", True):
+        return ft.Row([ft.IconButton(ft.Icons.EXPAND_MORE, icon_size=16,
+                                     data="quick-toggle", tooltip=None,
+                                     on_click=lambda e: (state.update(quick_open=True),
+                                                         render())),
+                       ft.Text("منصاتي", size=11, color=MUTED)])
+    return ft.Column([ft.Row([
+        ft.Text("منصاتي", size=11, color=MUTED),
+        ft.Container(ft.Row([chip(name) for name in linked + rest], spacing=6,
+                            scroll=ft.ScrollMode.AUTO), expand=True),
+        ft.IconButton(ft.Icons.EXPAND_LESS, icon_size=16, data="quick-toggle",
+                      on_click=lambda e: (state.update(quick_open=False), render()))],
+        spacing=6)], spacing=0)
+
+
+def build(env):
+    """يحقن احتياجات main() في مساحة أسماء الموديول ويرجّع الدوال الجاهزة."""
+    globals().update(env)
+    return {"media_assistant": media_assistant,
+            "linker_assistant": linker_assistant,
+            "quick_bar": quick_bar,
+            "media_state": media_state,
+            "media_generate": media_generate}
