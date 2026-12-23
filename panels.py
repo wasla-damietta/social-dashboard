@@ -723,6 +723,106 @@ def linker_assistant():
 
 
 
+def read_error(name, message):
+    """رسالة أوضح للمنصات اللي بترفض القراءة المباشرة (فيسبوك/إنستجرام/رامبل)."""
+    why = SESSION_WHY.get(name)
+    return why + " استخدم «اقرأ الرقم من المتصفح»." if why else message
+
+
+def session_panel(key, stats, errors):
+    """كارت «اقرأ الرقم من المتصفح» للحسابات اللي منصتها بترفض القراءة المباشرة."""
+    name = base(key)
+    if name not in SESSION_READ:
+        return []
+
+    def read(e):
+        def work():
+            try:
+                stats[key] = {**(stats.get(key) or {}),
+                              **session_read(name, accounts.get(key) or {})}
+                errors.pop(key, None)
+                page.client_storage.set("stats", stats)
+                notify("اتقرأ من المتصفح: {:,} متابع".format(stats[key].get("followers", 0)))
+            except (ValueError, OSError) as error:
+                notify(str(error))
+            finally:
+                render()
+
+        page.run_thread(work)
+
+    return [box(ft.Column([
+        ft.Text(SESSION_WHY[name], size=11, color="#FFC531", rtl=True),
+        ft.Text(SESSION_HOW, size=11, color=MUTED, rtl=True),
+        ft.ElevatedButton("اقرأ الرقم من المتصفح", icon=ft.Icons.PUBLIC,
+                          data=f"session-read-{key}", bgcolor=BLUE, color="#FFFFFF",
+                          on_click=read)]))]
+
+
+# ---------- قراءة من جلسة المتصفح الداخلي ----------
+# فيسبوك وإنستجرام ورامبل بيرفضوا أي قراءة من برنامج أو سيرفر (لوجين وول / Cloudflare)،
+# فبنقرا الرقم من الصفحة نفسها في نافذة المتصفح بجلسة محمد — من غير أي دخول بالنيابة عنه.
+SESSION_READ = {
+    "instagram": ("https://www.instagram.com/{}", r"([\d.,]+[KMB]?)\s*(?:متابع|followers)"),
+    "facebook": ("https://www.facebook.com/{}", r"([\d.,]+[KMB]?)\s*(?:متابع|followers)"),
+    "rumble": ("https://rumble.com/c/{}", r"([\d.,]+[KMB]?)\s*[Ff]ollowers"),
+}
+SESSION_WHY = {
+    "instagram": "إنستجرام بيرفض أي قراءة من غير جلسة دخول (لوجين وول، مش rate limit).",
+    "facebook": "فيسبوك بيرفض القراءة العامة، ومحتاج توكن صفحة أو جلسة دخول.",
+    "rumble": "رامبل ورا حماية Cloudflare وبيرفض الطلبات من أي برنامج.",
+}
+SESSION_HOW = ("افتح الحساب في المتصفح الداخلي وسجّل دخولك بنفسك مرة واحدة، وبعدها "
+               "«اقرأ الرقم من المتصفح» بياخد الرقم من الصفحة اللي قدامك.")
+
+
+def session_handle(name, creds):
+    """اسم الحساب أو الرابط من بيانات الربط."""
+    creds = creds or {}
+    if name == "facebook" and creds.get("url"):
+        return creds["url"]
+    for field in ("user", "channel", "chat", "url"):
+        value = (creds.get(field) or "").strip()
+        if value:
+            return value.split("?")[0].rstrip("/").split("/")[-1].lstrip("@")
+    return ""
+
+
+def session_count(text):
+    """'2,234' أو '1.2K' إلى رقم."""
+    found = re.search(r"([\d][\d,.]*)\s*([KMB])?", text or "")
+    if not found:
+        raise ValueError("مش لاقي رقم في الصفحة")
+    scale = {None: 1, "K": 1_000, "M": 1_000_000, "B": 1_000_000_000}[found[2]]
+    return int(round(float(found[1].replace(",", "")) * scale))
+
+
+def session_read(name, creds):
+    """يقرا عدد المتابعين من الصفحة المفتوحة في نافذة المتصفح الداخلي."""
+    if name not in SESSION_READ:
+        raise ValueError("المنصة دي مش محتاجة قراءة من المتصفح")
+    template, pattern = SESSION_READ[name]
+    handle = session_handle(name, creds)
+    if not handle:
+        raise ValueError("محتاج رابط الحساب أو اسم المستخدم في الربط الأول")
+    url = handle if str(handle).startswith("http") else template.format(handle)
+    if not browser_window.available():
+        raise browser_window.WindowError(
+            "محرك المتصفح (WebView2) مش متاح على الجهاز — القراءة من المتصفح محتاجة نسخة ويندوز")
+    browser_window.open_window(url, "قراءة " + plat_name(name))
+    time.sleep(4)
+    data = browser_window.read_page()
+    text = ((data.get("text") or "") + " " + (data.get("title") or ""))
+    lowered = text.lower()
+    if any(word in lowered for word in ("just a moment", "verify you are human",
+                                        "log in", "sign in", "تسجيل الدخول")):
+        raise ValueError(SESSION_WHY.get(name, "") + " " + SESSION_HOW)
+    found = re.search(pattern, text)
+    if not found:
+        raise ValueError("مش لاقي عدد المتابعين في الصفحة — اتأكد إنك مسجّل دخول "
+                         "وإن الصفحة بتاعة الحساب الصح")
+    return {"followers": session_count(found[1])}
+
+
 # ---------- الشات الطولي: رسائل بتتحرك في النص وخانة كتابة ملزوقة تحت ----------
 BUBBLE_TEXT = 13
 
@@ -766,7 +866,7 @@ def chat_page(head, messages, composer, height=None,
     inner = ft.Column([*head, ft.Container(stream, expand=True), composer],
                       spacing=8, expand=True)
     if height:  # كارت شات جوه صفحة فيها حاجات تانية
-        return ft.Container(ft.Container(inner, padding=10), height=height,
+        return ft.Container(ft.Container(inner, padding=ft.padding.all(12)), height=height,
                             bgcolor="#0A0F35", border=ft.border.all(1, LINE),
                             border_radius=16, data="chat-page")
     return ft.Column(inner.controls, spacing=8, expand=True, data="chat-page")
@@ -989,8 +1089,10 @@ def group_chat():
     send = ft.IconButton(ft.Icons.SEND, data="agent-dispatch", bgcolor=BLUE,
                          icon_color="#FFFFFF", tooltip="ابعت",
                          on_click=lambda e: agent_dispatch(data.get("command", "")))
+    head_block = [ft.Container(switch, padding=ft.padding.only(bottom=8)),
+                 ft.Divider(height=1, color=LINE)]
     return chat_page(
-        [switch,
+        [*head_block,
          *([ft.ProgressBar(color="#B06BFF")] if data["busy"] else []),
          *([ft.Text(data["error"], size=11, color="#FF6B7A")] if data["error"] else [])],
         lines,
@@ -1038,7 +1140,7 @@ def build(env):
     globals().update(env)
     return {"media_assistant": media_assistant,
             "chat_bubble": chat_bubble, "chat_composer": chat_composer,
-            "chat_page": chat_page,
+            "chat_page": chat_page, "session_read": session_read, "session_panel": session_panel, "read_error": read_error,
             "linker_assistant": linker_assistant,
             "quick_bar": quick_bar,
             "platform_strip": platform_strip,

@@ -1430,7 +1430,7 @@ def main(page: ft.Page):
                         stats[key] = FETCHERS[base(key)](creds)
                         errors.pop(key, None)
                     except ValueError as error:
-                        errors[key] = str(error)
+                        errors[key] = panels.read_error(base(key), str(error))
                     except (KeyError, TypeError):
                         errors[key] = "رد غير متوقع من المنصة"
                 today = {k: d["followers"] for k, d in stats.items()
@@ -1790,6 +1790,7 @@ def main(page: ft.Page):
         if link:
             items.append(ft.ElevatedButton("فتح الحساب", icon=ft.Icons.OPEN_IN_NEW,
                                            on_click=lambda e: page.launch_url(link)))
+        items.extend(panel("session_panel")(key, stats, errors))
         items.append(ft.TextButton("تعديل الربط", on_click=lambda e: connect(key)))
         return items
 
