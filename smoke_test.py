@@ -967,8 +967,13 @@ _controls = [c for root in [desk2.add.call_args[0][0]] for c in walk(root)]
 assert any(getattr(c, "data", None) == "browser-address" for c in _controls)
 # شريط كل المنصات تحت سطر العنوان، مقسّم على تصنيفاته
 assert any(getattr(c, "data", None) == "plat-strip" for c in _controls)
-for _name in ("youtube", "tiktok", "instagram", "facebook", "telegram", "x"):
+for _name in ("tiktok", "instagram", "facebook", "x", "threads"):
     assert any(getattr(c, "data", None) == f"plat-strip-{_name}" for c in _controls), _name
+assert not any(getattr(c, "data", None) == "plat-strip-youtube" for c in _controls)
+next(c for c in _controls if getattr(c, "data", None) == "plat-cat-فيديو").on_click(None)
+_cat = [c for root in [desk2.add.call_args[0][0]] for c in walk(root)]
+assert any(getattr(c, "data", None) == "plat-strip-youtube" for c in _cat)
+assert any(getattr(c, "data", None) == "plat-more" for c in _cat)
 # المفضلة/السجل وأدوات المساعد مخفيين افتراضيًا ويفتحوا من أزرارهم
 assert not any(getattr(c, "data", None) == "browser-side" for c in _controls)
 next(c for c in _controls if getattr(c, "data", None) == "browser-side-toggle").on_click(None)
