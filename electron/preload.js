@@ -14,4 +14,8 @@ contextBridge.exposeInMainWorld("api", {
   addKey: (payload) => ipcRenderer.invoke("sidecar:keyAdd", payload),
   deleteKey: (payload) => ipcRenderer.invoke("sidecar:keyDelete", payload),
   testProvider: (payload) => ipcRenderer.invoke("sidecar:test", payload),
+  sidecarCall: (pathname, method, payload) => ipcRenderer.invoke("sidecar:call", pathname, method || "GET", payload),
+  pickFolder: () => ipcRenderer.invoke("dialog:pickFolder"),
+  pickFile: () => ipcRenderer.invoke("dialog:pickFile"),
+  openPath: (target) => ipcRenderer.invoke("shell:openPath", target),
 });

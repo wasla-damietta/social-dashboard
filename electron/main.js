@@ -1,5 +1,5 @@
 // Social Counter — واجهة Electron. المتصفح الداخلي كروم حقيقي (WebContentsView).
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, shell } = require("electron");
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, shell, dialog } = require("electron");
 const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const path = require("node:path");
@@ -73,6 +73,30 @@ ipcMain.handle("sidecar:keyDelete", async (_e, payload) =>
   sidecarCall("/keys/delete", { method: "POST", body: JSON.stringify(payload) }));
 ipcMain.handle("sidecar:test", async (_e, payload) =>
   sidecarCall("/test", { method: "POST", body: JSON.stringify(payload) }));
+ipcMain.handle("sidecar:call", async (_e, pathname, method, payload) => {
+  const options = method === "POST"
+    ? { method: "POST", body: JSON.stringify(payload === undefined ? {} : payload) }
+    : {};
+  return sidecarCall(pathname, options);
+});
+
+ipcMain.handle("dialog:pickFolder", async () => {
+  const result = await dialog.showOpenDialog(win, { properties: ["openDirectory", "createDirectory"] });
+  return result.canceled || !result.filePaths.length ? "" : result.filePaths[0];
+});
+
+ipcMain.handle("dialog:pickFile", async () => {
+  const result = await dialog.showOpenDialog(win, {
+    properties: ["openFile"],
+    filters: [{ name: "نسخة احتياطية", extensions: ["zip"] }],
+  });
+  return result.canceled || !result.filePaths.length ? "" : result.filePaths[0];
+});
+
+ipcMain.handle("shell:openPath", async (_e, target) => {
+  if (!target) return "";
+  return shell.openPath(target);
+});
 
 function bookmarksPath() {
   return path.join(app.getPath("userData"), "bookmarks.json");
