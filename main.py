@@ -564,7 +564,7 @@ def merge_shared(data, accounts, stats, history, errors, hidden):
     """يضيف أرقام الملف المشترك دون استبدال ما ربطه المستخدم بنفسه."""
     for key, info in data.get("platforms", {}).items():
         mine = key in accounts and not accounts[key].get("shared")
-        if key not in ALL or key in hidden or mine or info.get("followers") is None:
+        if not panels.shared_show(key, info, key in ALL, key in hidden, mine):
             continue
         accounts[key] = {"shared": True}
         stats[key] = {m: info[m] for m in ("followers", "views", "likes", "comments", "posts", "handle")
@@ -1544,7 +1544,11 @@ def main(page: ft.Page):
         change = growth(history, date.today()) if metric == "followers" else None
         sources = list(dict.fromkeys(plat(k)[1] for k in user_keys()
                                       if metric in stats.get(k, {})))
-        if change is not None:
+        value = total(u_stats(), metric)
+        nk = metric == "comments" and value is None
+        if nk:
+            note = "مفتاح YouTube API"
+        elif change is not None:
             note = f"{change:+.1f}% خلال 30 يوم"
         elif metric == "followers":
             note = "مجموع المتابعين"
@@ -1556,8 +1560,8 @@ def main(page: ft.Page):
             ft.Column([
                 ft.Container(ft.Icon(icon, color="#FFFFFF", size=22), bgcolor="#33FFFFFF",
                              border_radius=10, padding=7),
-                ft.Text("—" if total(u_stats(), metric) is None else f"{total(u_stats(), metric):,}",
-                        size=28, weight=ft.FontWeight.BOLD, max_lines=1),
+                ft.Text("محتاج مفتاح" if nk else ("—" if value is None else f"{value:,}"),
+                        size=15 if nk else 28, weight=ft.FontWeight.BOLD, max_lines=1),
                 ft.Text(label, size=13),
                 ft.Container(ft.Text(note, size=10, max_lines=1,
                                      overflow=ft.TextOverflow.ELLIPSIS),
@@ -4951,19 +4955,19 @@ def main(page: ft.Page):
 
         for head, items in GROUPS:
             if head:
-                hidden = ft.Container(
+                hid = ft.Container(
                     ft.Text(head, size=10, color=MUTED, weight=ft.FontWeight.BOLD),
                     padding=ft.padding.only(left=12, top=12, bottom=4),
                     data=f"nav-head-{head}", visible=not state["nav_collapsed"])
-                compact_hidden.append(hidden)
-                column.controls.append(hidden)
+                compact_hidden.append(hid)
+                column.controls.append(hid)
             elif column.controls:
-                hidden = ft.Container(
+                hid = ft.Container(
                     ft.Divider(height=1, color=LINE),
                     padding=ft.padding.symmetric(vertical=6),
                     visible=not state["nav_collapsed"])
-                compact_hidden.append(hidden)
-                column.controls.append(hidden)
+                compact_hidden.append(hid)
+                column.controls.append(hid)
             column.controls += [nav_row(i, icon, text) for i, icon, text in items]
 
         brand_box = ft.Container(
@@ -5063,8 +5067,8 @@ def main(page: ft.Page):
         page.navigation_bar = nav
         page.add(ft.SafeArea(ft.Container(body, padding=12, expand=True), expand=True))
     nav.visible = state["mode"] is not None
-    seed_adham()
-    drop_shared()
+    if not SHARED_OPTION:
+        seed_adham(); drop_shared()
     render()
     if state["mode"]:
         refresh()

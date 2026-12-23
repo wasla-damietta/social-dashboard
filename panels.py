@@ -1233,6 +1233,12 @@ SESSION_HOW = ("افتح الحساب في المتصفح الداخلي وسج�
                "«اقرأ الرقم من المتصفح» بياخد الرقم من الصفحة اللي قدامك.")
 
 
+def shared_show(key, info, known=False, hidden=False, mine=False):
+    """هل تظهر منصة من الملف المشترك؟ اللي بتتقري من المتصفح تظهر حتى بدون رقم."""
+    return (known and not hidden and not mine
+            and not (info.get("followers") is None and key not in SESSION_READ))
+
+
 def session_handle(name, creds):
     """اسم الحساب أو الرابط من بيانات الربط."""
     creds = creds or {}
@@ -1865,6 +1871,7 @@ def build(env):
             "engine_card": engine_card, "install_engine": install_engine,
             "library_view": library_view, "need_badge": need_badge,
             "media_studio": media_studio, "chat_link": chat_link,
+            "shared_show": shared_show,
             "status_line": status_line,
             "link_button": link_button,
             "linker_assistant": linker_assistant,

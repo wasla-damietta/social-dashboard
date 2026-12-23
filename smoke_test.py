@@ -66,7 +66,8 @@ assert {"reddit", "gitlab", "lichess", "codeforces", "chess.com", "dailymotion"}
 app.FETCHERS["youtube"] = lambda creds: {"followers": 1600}
 app.load_shared = lambda: {
     "platforms": {"tiktok": {"followers": 32, "likes": 114, "views": None},
-                  "facebook": {"followers": None}},
+                  "facebook": {"followers": None},
+                  "telegram": {"followers": None}},
     "history": [{"date": str(today), "followers": {"tiktok": 32, "facebook": None}}],
 }
 app.find_update = lambda current: (99, "https://example.com/a.apk")
@@ -81,7 +82,8 @@ app.find_desktop_update = lambda current: None
 app.find_update = lambda current: None
 app.main(page)
 assert store["accounts"]["tiktok"] == {"shared": True}
-assert "facebook" not in store["accounts"]
+assert store["accounts"]["facebook"] == {"shared": True}  # بتظهر عشان تتقرأ من المتصفح
+assert "telegram" not in store["accounts"]  # منصة بدون رقم ومش من مسار المتصفح
 assert store["history"][str(today)]["tiktok"] == 32
 
 
@@ -251,8 +253,11 @@ options[0].on_click(None)
 assert empty["mode"] == "own"
 # التطبيق يبدأ بلا مفاتيح ولا أسرار — بس حسابات ADHAM العامة (طلب محمد)
 assert all("key" not in v and "token" not in v for v in (empty.get("accounts") or {}).values())
-assert {v.get("profile") for v in empty["accounts"].values()} == {"adham"}
-assert empty["profiles"][-1]["name"] == "ADHAM"
+if not app.SHARED_OPTION:
+    assert {v.get("profile") for v in empty["accounts"].values()} == {"adham"}
+    assert empty["profiles"][-1]["name"] == "ADHAM"
+else:
+    assert not (empty.get("accounts") or {})  # وضع عجائب البحر: مفيش حسابات ADHAM
 nav = friend.navigation_bar
 for tab in range(5):
     nav.selected_index = tab
