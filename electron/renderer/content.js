@@ -1,0 +1,157 @@
+/* قسم المحتوى والتقارير: أرقام المنصات + مكتبة المحتوى المحفوظ. */
+(function () {
+  const api = window.api;
+
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function num(value) {
+    if (value === null || value === undefined || value === "") return "—";
+    return Number(value).toLocaleString("en-US");
+  }
+
+  function bytes(size) {
+    if (!size) return "0";
+    if (size > 1024 * 1024) return (size / (1024 * 1024)).toFixed(1) + " ميجا";
+    if (size > 1024) return Math.round(size / 1024) + " كيلو";
+    return size + " بايت";
+  }
+
+  function toast(host, message, bad) {
+    let node = host.querySelector(".toast");
+    if (!node) { node = el("div", "toast"); host.prepend(node); }
+    node.textContent = message;
+    node.className = "toast" + (bad ? " bad" : "");
+    clearTimeout(node._timer);
+    node._timer = setTimeout(() => node.remove(), 4500);
+  }
+
+  async function renderReports(host) {
+    const box = el("div", "reports");
+    const bar = el("div", "add-row");
+    const refresh = el("button", "primary", "حدّث الأرقام من المنصات");
+    const state = el("span", "hint", "");
+    bar.appendChild(refresh);
+    bar.appendChild(state);
+    box.appendChild(bar);
+    const totalsRow = el("div", "totals");
+    const table = el("div", "table");
+    box.appendChild(totalsRow);
+    box.appendChild(table);
+    host.appendChild(box);
+
+    function paint(data) {
+      totalsRow.innerHTML = "";
+      for (const metric of data.metrics || []) {
+        const cell = el("div", "total-card");
+        cell.appendChild(el("span", "total-label", metric.label));
+        cell.appendChild(el("strong", "", num((data.totals || {})[metric.key])));
+        totalsRow.appendChild(cell);
+      }
+      table.innerHTML = "";
+      if (!(data.rows || []).length) {
+        table.appendChild(el("p", "empty", "مفيش حسابات متضافة. ضيف حساب من قسم المزوّدين/الحسابات الأول."));
+        return;
+      }
+      const head = el("div", "table-row head");
+      for (const label of ["المنصة", "الحساب", "المتابعين", "المنشورات", "المشاهدات", "الدخل", "آخر تحديث"]) {
+        head.appendChild(el("span", "", label));
+      }
+      table.appendChild(head);
+      for (const row of data.rows) {
+        const line = el("div", "table-row");
+        line.appendChild(el("span", "platform", row.platform));
+        line.appendChild(el("span", "", row.name));
+        line.appendChild(el("span", "num", num(row.followers)));
+        line.appendChild(el("span", "num", num(row.posts)));
+        line.appendChild(el("span", "num", num(row.views)));
+        line.appendChild(el("span", "num", num(row.income)));
+        line.appendChild(el("span", "muted", row.updated || "—"));
+        table.appendChild(line);
+      }
+    }
+
+    refresh.addEventListener("click", async () => {
+      refresh.disabled = true;
+      state.textContent = "بقرا من المنصات…";
+      try {
+        const data = await api.sidecarCall("/reports/refresh", "POST", {});
+        paint(data);
+        const failed = (data.results || []).filter((item) => !item.ok);
+        state.textContent = failed.length
+          ? "خلص، وفشل " + failed.length + " حساب: " + failed.map((item) => item.key + " — " + item.message).join(" · ")
+          : "خلص التحديث";
+        if (failed.length) toast(host, "بعض الحسابات ما اتقرأتش — شوف السطر تحت الجدول", true);
+      } catch (error) {
+        state.textContent = "فشل التحديث: " + error.message;
+      }
+      refresh.disabled = false;
+    });
+
+    paint(await api.sidecarCall("/reports", "GET"));
+  }
+
+  async function renderLibrary(host) {
+    const data = await api.sidecarCall("/content", "GET");
+    const box = el("div", "library");
+    box.appendChild(el("p", "hint", "المحتوى المحفوظ على الجهاز (" + (data.count || 0) + " عنصر)."));
+    if (!(data.items || []).length) {
+      box.appendChild(el("p", "empty", "مفيش محتوى محفوظ لسه."));
+    }
+    const grid = el("div", "media-grid");
+    for (const item of data.items || []) {
+      const card = el("div", "media-card");
+      card.appendChild(el("strong", "", item.title));
+      card.appendChild(el("span", "muted", item.kind + " · " + bytes(item.size) + " · " + (item.createdAt || "")));
+      if (!item.exists) card.appendChild(el("span", "warn", "الملف مش موجود على الجهاز"));
+      const actions = el("div", "add-row");
+      const open = el("button", "mini", "افتح");
+      open.addEventListener("click", () => api.openPath(item.path));
+      const del = el("button", "mini danger", "احذف");
+      del.addEventListener("click", async () => {
+        if (!confirm("تحذف العنصر من المكتبة؟ (الملف نفسه مش بيتحذف من الجهاز)")) return;
+        await api.sidecarCall("/content/delete", "POST", { id: item.id });
+        host.innerHTML = "";
+        renderLibrary(host);
+      });
+      actions.appendChild(open);
+      actions.appendChild(del);
+      card.appendChild(actions);
+      grid.appendChild(card);
+    }
+    box.appendChild(grid);
+    host.appendChild(box);
+  }
+
+  window.SCSections = window.SCSections || {};
+  window.SCSections.content = function (host) {
+    host.innerHTML = "";
+    const tabs = el("div", "tabs");
+    const reportsTab = el("button", "tab active", "التقارير");
+    const contentTab = el("button", "tab", "المحتوى");
+    tabs.appendChild(reportsTab);
+    tabs.appendChild(contentTab);
+    host.appendChild(tabs);
+    const body = el("div", "tab-body");
+    host.appendChild(body);
+    const showReports = () => {
+      reportsTab.classList.add("active");
+      contentTab.classList.remove("active");
+      body.innerHTML = "";
+      renderReports(body).catch((error) => { body.innerHTML = ""; body.appendChild(el("p", "empty", error.message)); });
+    };
+    const showContent = () => {
+      contentTab.classList.add("active");
+      reportsTab.classList.remove("active");
+      body.innerHTML = "";
+      renderLibrary(body).catch((error) => { body.innerHTML = ""; body.appendChild(el("p", "empty", error.message)); });
+    };
+    reportsTab.addEventListener("click", showReports);
+    contentTab.addEventListener("click", showContent);
+    showReports();
+  };
+})();
