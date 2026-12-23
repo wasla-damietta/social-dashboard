@@ -1389,6 +1389,26 @@ next(c for c in _ag if getattr(c, "data", None) == "agent-command").on_change(
 next(c for c in _ag if getattr(c, "data", None) == "agent-dispatch").on_click(None)
 _ag = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
 assert any(isinstance(c, ft.Text) and "المجدول" in (c.value or "") for c in _ag)
+# المحادثة الجماعية + المطلوب منهم
+_chats = desk_store.get("agent_chats_adham") or []
+assert _chats and _chats[-1]["messages"], "لازم المحادثة تتحفظ على الجهاز"
+assert any(m.get("by") and m["role"] == "assistant" for m in _chats[-1]["messages"])
+_tasks = desk_store.get("agent_tasks_adham") or []
+assert _tasks and _tasks[-1]["status"] in ("شغال", "خلص", "محتاج موافقة")
+_ag = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
+assert any(getattr(c, "data", None) == "chat-pick" for c in _ag)  # المحادثة الجماعية
+assert any(isinstance(c, ft.Text) and "اقتراح رد" in (c.value or "") for c in _ag)
+assert any(isinstance(c, ft.Text) and c.value == "المطلوب منهم" for c in _ag)
+_before = len(_chats)
+next(c for c in _ag if getattr(c, "data", None) == "chat-new").on_click(None)
+_after = desk_store.get("agent_chats_adham") or []
+assert len(_after) == _before + 1, "محادثة جديدة من غير ما تمسح القديمة"
+assert _after[0]["messages"], "المحادثة القديمة لسه محفوظة"
+next(c for c in [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
+     if getattr(c, "data", None) == "chat-pick").on_change(
+    MagicMock(control=MagicMock(value=_after[0]["id"])))
+assert any(getattr(c, "data", None) == "chat-pick"
+           for root in [desk6.add.call_args[0][0]] for c in walk(root))
 app.Router = _orig_router
 print("agents ok")
 # ---------- مولّد الصور ومولّد الفيديو ----------
