@@ -1,5 +1,5 @@
 """الوكيل الرئيسي: يختار المزوّد والموديل لكل مهمة، ويبدّل عند الفشل أو نفاد الرصيد."""
-from .base import IMAGE, TEXT, ProviderError
+from .base import IMAGE, TEXT, VIDEO, ProviderError
 
 
 class Result:
@@ -33,6 +33,9 @@ class Router:
                 continue
             entries = [e for e in (self.keys.get(key) or []) if (e.get("key") or "").strip()]
             if not entries:
+                # مزوّد مجاني من غير مفتاح (Pollinations للصور) لازم يبقى مرشّح
+                entries = [{"label": "بدون مفتاح", "key": ""}] if provider.ready([]) else []
+            if not entries:
                 continue
             groups.append((key, provider, model, entries))
 
@@ -65,6 +68,10 @@ class Router:
     def image(self, prompt, size, seed=None, task="image"):
         return self.run(IMAGE, lambda provider, model, creds, entry: provider.generate(
             creds, prompt, size, seed=seed, model=model), task)
+
+    def video(self, prompt, size, duration=4, task="video"):
+        return self.run(VIDEO, lambda provider, model, creds, entry: provider.generate(
+            creds, prompt, size, duration=duration, model=model), task)
 
     def text(self, system, turns, task="text"):
         return self.run(TEXT, lambda provider, model, creds, entry: provider.chat(
