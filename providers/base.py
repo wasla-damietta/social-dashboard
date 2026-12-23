@@ -6,6 +6,59 @@ import httpx
 
 KEY_SHAPE = re.compile(r"[A-Za-z0-9_\-\.\:]{16,}")
 
+# شكل المفتاح لكل مزوّد: النمط + الشرح اللي بيقول للمستخدم إيه الغلط بالظبط
+KEY_PATTERNS = {
+    "gemini": (re.compile(r"AIza[0-9A-Za-z_\-]{30,}"),
+               "المفتاح شكله مش مظبوط — مفتاح Gemini لازم يبدأ بـ AIza وطوله ٣٩ حرف"),
+    "openai": (re.compile(r"sk-[A-Za-z0-9_\-]{20,}"),
+               "المفتاح شكله مش مظبوط — مفتاح OpenAI لازم يبدأ بـ sk-"),
+    "anthropic": (re.compile(r"sk-ant-[A-Za-z0-9_\-]{20,}"),
+                  "المفتاح شكله مش مظبوط — مفتاح Anthropic لازم يبدأ بـ sk-ant-"),
+    "groq": (re.compile(r"gsk_[A-Za-z0-9]{20,}"),
+             "المفتاح شكله مش مظبوط — مفتاح Groq لازم يبدأ بـ gsk_"),
+    "openrouter": (re.compile(r"sk-or-[A-Za-z0-9_\-]{20,}"),
+                   "المفتاح شكله مش مظبوط — مفتاح OpenRouter لازم يبدأ بـ sk-or-"),
+    "huggingface": (re.compile(r"hf_[A-Za-z0-9]{20,}"),
+                    "المفتاح شكله مش مظبوط — مفتاح Hugging Face لازم يبدأ بـ hf_"),
+}
+
+NOISE = re.compile(r"(?i)\b(api[ _-]?key|key|token|secret)\b|المفتاح|مفتاح|توكن|السر")
+
+
+def clean_key(value, provider_key=""):
+    """(المفتاح النضيف، رسالة المشكلة أو None).
+
+    اللصق بيدخل معاه عربي أو «المفتاح:» أو علامات تنصيص أو مسافات وأسطر —
+    كل ده بيتشال، وبعدين بناخد أطول سلسلة مطابقة لنمط المزوّد.
+    """
+    text = str(value or "")
+    ascii_only = "".join(ch for ch in text if 32 <= ord(ch) < 127)
+    ascii_only = ascii_only.replace('"', " ").replace("'", " ").replace("`", " ")
+    ascii_only = NOISE.sub(" ", ascii_only)
+    compact = re.sub(r"\s+", "", ascii_only)
+    pattern, message = KEY_PATTERNS.get(provider_key, (None, ""))
+    if pattern is not None:
+        found = pattern.findall(compact)
+        if found:
+            return max(found, key=len), None
+        loose = KEY_SHAPE.findall(compact)
+        best = max(loose, key=len) if loose else compact
+        return best, message
+    loose = KEY_SHAPE.findall(compact)
+    if loose:
+        return max(loose, key=len), None
+    return compact, None
+
+
+def key_shape(provider_key, value):
+    """«محفوظ؟ أول ٤ وآخر ٤، وطوله» — للتشخيص من غير ما المفتاح يظهر."""
+    key, problem = clean_key(value, provider_key)
+    if not key:
+        return "مفيش مفتاح"
+    shown = key if len(key) <= 8 else key[:4] + "*" * (len(key) - 8) + key[-4:]
+    state = "سليم" if not problem else "شكله مش مظبوط"
+    return f"{shown} · {len(key)} حرف · {state}"
+
 
 def api_key(value):
     """مفتاح نقي للهيدر: لو المستخدم لصق نص فيه عربي أو مسافات، نستخرج المفتاح منه.
@@ -16,12 +69,10 @@ def api_key(value):
     value = (value or "").strip()
     if not value:
         return ""
-    if value.isascii() and " " not in value:
-        return value
-    found = KEY_SHAPE.findall(value)
-    if found:
-        return max(found, key=len)
-    raise ProviderError("المفتاح فيه حروف عربية أو رموز غريبة — انسخ المفتاح من موقع "
+    key, _problem = clean_key(value)
+    if key:
+        return key
+    raise ProviderError("المفتاح فاضي أو فيه رموز مش مفهومة — انسخ المفتاح من موقع "
                         "المزوّد لوحده والصقه من غير أي كلام معاه", "auth")
 
 

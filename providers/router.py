@@ -18,7 +18,8 @@ class Result:
 class Router:
     """يرتّب المرشّحين: المثبّت أولاً، ثم الأرخص، ثم تفضيل المستخدم، ثم بقية السجل."""
 
-    def __init__(self, registry, keys, pinned=None, preferred=None):
+    def __init__(self, registry, keys, pinned=None, preferred=None, free_text=False):
+        self.free_text = free_text
         self.registry = registry or {}
         self.keys = keys or {}
         self.pinned = pinned or {}
@@ -34,7 +35,9 @@ class Router:
             entries = [e for e in (self.keys.get(key) or []) if (e.get("key") or "").strip()]
             if not entries:
                 # مزوّد مجاني من غير مفتاح (Pollinations للصور) لازم يبقى مرشّح
-                entries = [{"label": "بدون مفتاح", "key": ""}] if provider.ready([]) else []
+                # النص المجاني بدون مفتاح للشات بس — مش لكل مهمة (تلخيص/ترجمة)
+                free_ok = provider.ready([]) and (kind != TEXT or self.free_text)
+                entries = [{"label": "بدون مفتاح", "key": ""}] if free_ok else []
             if not entries:
                 continue
             groups.append((key, provider, model, entries))

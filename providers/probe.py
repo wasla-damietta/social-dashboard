@@ -59,6 +59,8 @@ def _count(response, word, who):
     return (True, "المفتاح شغال")
 
 
+LAST = {}
+
 TESTS = {"gemini": gemini, "openai": openai, "anthropic": anthropic,
          "pollinations": pollinations}
 
@@ -69,11 +71,13 @@ def run(provider_key, creds):
     if not test:
         return (False, "الاختبار الآلي لسه مش متاح للمزوّد ده")
     try:
-        return test(creds)
+        result = test(creds)
     except ProviderError as error:
-        return (False, str(error))
+        result = (False, str(error))
     except Exception as error:  # noqa: BLE001 - أي عطل بيتقال بالحرف
-        return (False, str(error) or type(error).__name__)
+        result = (False, str(error) or type(error).__name__)
+    LAST[provider_key] = result
+    return result
 
 
 def supported(provider_key):
