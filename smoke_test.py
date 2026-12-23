@@ -1405,8 +1405,7 @@ _after = desk_store.get("agent_chats_adham") or []
 assert len(_after) == _before + 1, "محادثة جديدة من غير ما تمسح القديمة"
 assert _after[0]["messages"], "المحادثة القديمة لسه محفوظة"
 next(c for c in [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
-     if getattr(c, "data", None) == "chat-pick").on_change(
-    MagicMock(control=MagicMock(value=_after[0]["id"])))
+     if getattr(c, "data", None) == f"chat-pick-{_after[0]['id']}").on_click(None)
 assert any(getattr(c, "data", None) == "chat-pick"
            for root in [desk6.add.call_args[0][0]] for c in walk(root))
 app.Router = _orig_router
