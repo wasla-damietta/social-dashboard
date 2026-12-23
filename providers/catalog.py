@@ -95,3 +95,46 @@ def groups():
 def badge_colors(badge):
     """لون البادج: مجاني أخضر، مفتاح سماوي، مدفوع برتقالي."""
     return {FREE: "#22E58A", KEY: "#19D3FF", PAID: "#FFB020"}.get(badge, "#9AA6D8")
+
+# رابط كل مزوّد: صفحة المفاتيح لو معروفة، وإلا الصفحة الرئيسية.
+# الحالة: ✓ = رجّع 200 وقت التحقق، ⚠ = الصفحة موجودة لكن بترفض الفحص الآلي (403)،
+# ? = محتاج تأكيد (play.ht بيرفض الاتصال من عندنا).
+WEBSITES = {
+    "groq": "https://console.groq.com/keys",            # ✓
+    "openrouter": "https://openrouter.ai/keys",         # ✓
+    "mistral": "https://console.mistral.ai",            # ✓
+    "deepseek": "https://platform.deepseek.com",        # ⚠ 403 للفحص الآلي
+    "anthropic": "https://console.anthropic.com/settings/keys",  # ✓
+    "xai": "https://console.x.ai",                      # ⚠ 403
+    "cerebras": "https://cloud.cerebras.ai",            # ✓
+    "cloudflare": "https://dash.cloudflare.com",        # ⚠ 403
+    "huggingface": "https://huggingface.co/settings/tokens",  # ✓
+    "bfl": "https://api.bfl.ai",                        # ✓
+    "ideogram": "https://ideogram.ai/api",              # ⚠ 403
+    "recraft": "https://recraft.ai",                    # ✓
+    "stability": "https://platform.stability.ai",       # ✓
+    "fal": "https://fal.ai/dashboard/keys",             # ✓
+    "replicate": "https://replicate.com/account/api-tokens",  # ✓
+    "leonardo": "https://leonardo.ai",                  # ⚠ 403
+    "pollinations": "https://enter.pollinations.ai",    # ✓
+    "veo": "https://aistudio.google.com/apikey",        # ✓
+    "runway": "https://dev.runwayml.com",               # ✓
+    "luma": "https://lumalabs.ai/api",                  # ✓
+    "kling": "https://klingai.com",                     # ✓
+    "hailuo": "https://hailuoai.video",                 # ✓
+    "pika": "https://pika.art",                         # ✓
+    "seedance": "https://volcengine.com",               # ✓
+    "elevenlabs": "https://elevenlabs.io/app/settings/api-keys",  # ✓
+    "speechgen": "https://speechgen.io",                # ✓
+    "deepgram": "https://console.deepgram.com",         # ✓
+    "assemblyai": "https://assemblyai.com/dashboard",   # ✓
+    "playht": "https://play.ht",                        # ? بيرفض الاتصال من عندنا
+}
+
+
+def website(key):
+    """رابط المزوّد: صفحة المفاتيح لو معروفة، وإلا الصفحة الرئيسية."""
+    if key in WEBSITES:
+        return WEBSITES[key]
+    return "https://" + (BY_KEY.get(key, ("", "", "", "", "", ""))[5] or "")
+
