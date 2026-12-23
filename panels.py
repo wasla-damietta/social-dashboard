@@ -838,8 +838,18 @@ def linker_open_only():
         browser_window.open_window(url, "دخول " + plat_name(st["platform"]))
         link_log(f"فتحت صفحة دخول {plat_name(st['platform'])} — سجّل بنفسك وبعدها اضغط «تحقق»")
     except (browser_window.WindowError, OSError) as error:
-        st["error"] = f"المتصفح مش جاهز: {error}"
+        head, fix = browser_window.problem()
+        browser_window.log("linker open failed")
+        st["error"] = f"{head} — {fix} (الخطأ: {error})"
     render()
+
+def linker_copy_report():
+    """تقرير المتصفح على الحافظة — محمد يبعته بكلمة واحدة لو الربط مش شغال."""
+    try:
+        page.set_clipboard(browser_window.report_text())
+        notify("اتنسخ تقرير المشكلة — ابعته زي ما هو")
+    except Exception:  # noqa: BLE001 - الحافظة مش متاحة
+        notify("ملف السجل: " + browser_window.log_path())
 
 def linker_check():
     st = linker_state()
@@ -852,7 +862,9 @@ def linker_check():
         try:
             linker_verify()
         except (browser_window.WindowError, OSError) as error:
-            st["error"] = f"المتصفح وقف: {error}"
+            head, fix = browser_window.problem()
+            browser_window.log("linker verify failed")
+            st["error"] = f"{head} — {fix} (الخطأ: {error})"
         finally:
             st["busy"] = False
             render()
@@ -1132,6 +1144,8 @@ def linker_assistant():
         ft.Row([
             ft.ElevatedButton("افتح صفحة الدخول", icon=ft.Icons.OPEN_IN_BROWSER,
                               data="linker-open-only", on_click=lambda e: linker_open_only()),
+            ft.TextButton("انسخ تقرير المشكلة", icon=ft.Icons.COPY, data="linker-report",
+                          on_click=lambda e: linker_copy_report()),
             ft.ElevatedButton("تحقق من الجلسة", icon=ft.Icons.VERIFIED, data="linker-check",
                               on_click=lambda e: linker_check()),
         ], wrap=True),
