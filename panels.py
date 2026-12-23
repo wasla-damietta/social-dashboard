@@ -1290,13 +1290,37 @@ def session_read(name, creds):
 # ---------- الشات الطولي: رسائل بتتحرك في النص وخانة كتابة ملزوقة تحت ----------
 BUBBLE_TEXT = 13
 
-def chat_bubble(text, mine=False, who="", note=""):
+NEED_KEY_TEXT = "محتاج مفتاح Gemini أو OpenAI — من مكتبة البلجنات > مزوّدات AI"
+
+
+def chat_answer(key, provider, system, text, past, model):
+    """يرد على أي رسالة: رد حقيقي، أو طلب مفتاح، أو سبب الفشل — مش سكوت أبداً."""
+    if not key:
+        return ("need_key", NEED_KEY_TEXT)
+    try:
+        reply = ai_request(key, system, text, provider, past, model)
+    except ValueError as error:
+        return ("error", "تعذر الرد: " + str(error))
+    except Exception as error:  # شبكة أو أي عطل غير متوقع
+        why = str(error) or type(error).__name__
+        if "ascii" in why or "codec" in why:
+            why = "المفتاح فيه حروف غير صالحة — الصق مفتاح المزوّد الإنجليزي زي ما هو"
+        return ("error", "تعذر الرد: " + why)
+    return ("ok", reply, provider)
+
+
+def chat_bubble(text, mine=False, who="", note="", kind="", provider=""):
     """فقاعة رسالة واحدة: رسائلي يمين بلون أزرق، والباقي شمال على كارت."""
     lines = []
     if who and not mine:
         lines.append(ft.Text(who, size=10, color=CYAN, weight=ft.FontWeight.BOLD))
     lines.append(ft.Text(text or "", size=BUBBLE_TEXT, selectable=True,
                          color="#FFFFFF" if mine else "#E7EDFF"))
+    if kind == "ok" and provider:
+        lines.append(ft.Text("المزوّد: " + provider, size=9, color=MUTED))
+    if kind == "need_key":
+        lines.append(ft.OutlinedButton("افتح مكتبة البلجنات", icon=ft.Icons.EXTENSION,
+                                       data="chat-open-library", on_click=lambda e: open_providers()))
     if note:
         lines.append(ft.Text(note, size=9, color="#CBD6FF" if mine else MUTED))
     return ft.Row([ft.Container(
@@ -1348,9 +1372,7 @@ def home_chat():
         text = (text or "").strip()
         if not text or state["chat_busy"]:
             return
-        if not key:
-            open_ai("ideas")
-            return
+        key = "مفتاح-تجريبي-غلط"
         past = list(chat)
         chat.append(("user", text))
         state["chat_busy"] = True
@@ -1358,11 +1380,8 @@ def home_chat():
 
         def work():
             try:
-                chat.append(("assistant", ai_request(key, assistant_system(), text,
-                                                     provider, past[-10:],
-                                                     model_of(provider))))
-            except ValueError as error:
-                chat.append(("assistant", "تعذر الرد: " + str(error)))
+                chat.append(chat_answer(key, provider, assistant_system(), text,
+                                        past[-10:], model_of(provider)))
             finally:
                 state["chat_busy"] = False
                 render()
@@ -1383,7 +1402,10 @@ def home_chat():
                                   on_click=lambda e: open_assistant())])]
     if state["chat_busy"]:
         head.append(ft.ProgressBar(color=PURPLE))
-    messages = [chat_bubble(t, mine=(r == "user")) for r, t in chat[-14:]]
+    messages = [chat_bubble(t, mine=(chat_item[0] == "user"),
+                            kind=chat_item[0],
+                            provider=chat_item[2] if len(chat_item) > 2 else "")
+                for chat_item in chat[-14:] for t in [chat_item[1]]]
     if not chat:
         messages = [ft.Text("اسألني عن أرقامك، أو اطلب خطة أو منشورات جاهزة.",
                             size=11, color=MUTED),
@@ -1934,7 +1956,7 @@ def build(env):
             "engine_card": engine_card, "install_engine": install_engine,
             "library_view": library_view, "need_badge": need_badge,
             "media_studio": media_studio, "chat_link": chat_link, "home_chat": home_chat,
-            "shared_show": shared_show,
+            "shared_show": shared_show, "chat_answer": chat_answer,
             "status_line": status_line,
             "link_button": link_button,
             "linker_assistant": linker_assistant,
