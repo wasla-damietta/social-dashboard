@@ -4,11 +4,17 @@
 WebView2 حقيقية، والمساعد بيقرا الصفحة ويتصرف فيها عن طريق evaluate_js —
 مسار مباشر بيرجع القيمة نفسها، مش حيلة كونسول.
 """
+import os
 import sys
 import threading
 import time
 
 import browser.page as browser_page
+
+try:  # استيراد ثابت عشان PyInstaller يحلل webview كموديول جوه النسخة المبنية
+    import webview as _webview_static  # noqa: F401
+except Exception:  # pragma: no cover - يعتمد على الجهاز
+    _webview_static = None
 
 LOCK = threading.Lock()
 STATE = {"window": None, "started": False, "error": "", "gui": ""}
@@ -18,12 +24,58 @@ class WindowError(ValueError):
     pass
 
 
+def _paths():
+    """أماكن محتملة لمجلد site-packages المرفق مع النسخة المبنية."""
+    found = []
+    base = getattr(sys, "_MEIPASS", "")
+    if base:
+        found.append(os.path.join(base, "site-packages"))
+    if getattr(sys, "frozen", False):
+        here = os.path.dirname(sys.executable)
+        found += [os.path.join(here, "site-packages"),
+                  os.path.join(here, "_internal", "site-packages")]
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    found += [os.path.join(here, "site-packages"), os.path.join(os.getcwd(), "site-packages")]
+    return found
+
+
+def load():
+    """يستورد webview، ولو مش على المسار يجرّب مجلد site-packages المرفق.
+
+    بيرجّع (الموديول أو None، سبب الفشل بالتفصيل، المسارات اللي جرّبها).
+    """
+    if STATE.get("module") is not None:
+        return STATE["module"], STATE.get("reason", ""), STATE.get("tried", [])
+    import importlib
+    tried, reason = [], ""
+    for path in _paths():
+        if path and path not in sys.path and os.path.isdir(path):
+            sys.path.insert(0, path)
+            tried.append(path)
+        try:
+            module = importlib.import_module("webview")
+            STATE["module"], STATE["reason"], STATE["tried"] = module, "", tried
+            return module, "", tried
+        except Exception as error:  # pragma: no cover - يعتمد على الجهاز
+            reason = f"{error.__class__.__name__}: {error}"
+    STATE["reason"], STATE["tried"] = reason, tried
+    return None, reason, tried
+
+
+def reason():
+    """سبب عدم توفر المحرك، بالحرف — بيتعرض في شاشة المتصفح."""
+    _, why, tried = load()
+    if not why:
+        return ""
+    extra = (" | جرّبت المسارات: " + "، ".join(tried)) if tried else ""
+    return why + extra
+
+
 def available():
     """هل pywebview متاح على الجهاز ده؟"""
-    try:
-        import webview  # noqa: F401
-    except Exception as error:  # pragma: no cover - يعتمد على الجهاز
-        STATE["error"] = str(error)
+    module, why, _ = load()
+    if module is None:
+        STATE["error"] = why
         return False
     return True
 
@@ -40,7 +92,9 @@ def is_open():
 
 def open_window(url, title="المتصفح"):
     """يفتح نافذة WebView2 (أو يعيد استخدام المفتوحة) ويحمّل الرابط."""
-    import webview
+    webview, why, _ = load()
+    if webview is None:
+        raise WindowError("محرك المتصفح مش متاح: " + (why or "webview مش موجود"))
 
     with LOCK:
         window = STATE.get("window")
