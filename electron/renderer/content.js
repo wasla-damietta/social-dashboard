@@ -69,7 +69,21 @@
         line.appendChild(el("span", "num", num(row.followers)));
         line.appendChild(el("span", "num", num(row.posts)));
         line.appendChild(el("span", "num", num(row.views)));
-        line.appendChild(el("span", "num", num(row.income)));
+        const incomeCell = el("span", "num income");
+        const input = el("input");
+        input.type = "number";
+        input.className = "income-input";
+        input.placeholder = "—";
+        input.value = row.income === null || row.income === undefined ? "" : row.income;
+        input.title = "دخل يدوي";
+        input.addEventListener("change", async () => {
+          const data = await api.sidecarCall("/reports/income", "POST", { key: row.key, income: input.value });
+          if (data.ok) paint(data);
+          else toast(host, data.message || "مش عارف أحفظ الدخل", true);
+        });
+        incomeCell.appendChild(input);
+        if (row.incomeManual) incomeCell.appendChild(el("span", "manual-tag", "يدوي"));
+        line.appendChild(incomeCell);
         line.appendChild(el("span", "muted", row.updated || "—"));
         table.appendChild(line);
       }

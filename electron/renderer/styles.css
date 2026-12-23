@@ -239,3 +239,12 @@ pre.log {
 }
 .media-card .muted { color: var(--muted); }
 .media-card .warn { color: #FFB4C4; }
+.income { display: flex; align-items: center; gap: 6px; }
+.income-input {
+  width: 78px; height: 24px; border-radius: 6px; border: 1px solid var(--line);
+  background: #0A1136; color: var(--text); font-family: inherit; font-size: 12px;
+  text-align: center; direction: ltr;
+}
+.manual-tag {
+  font-size: 10px; color: #FFB020; border: 1px solid #7A5A18; border-radius: 6px; padding: 0 4px;
+}
