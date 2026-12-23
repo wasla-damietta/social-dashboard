@@ -1,4 +1,6 @@
 """فحص سريع: يبني كل الشاشات والنوافذ بصفحة وهمية وبيانات اختبار."""
+import json
+import json as jsonlib
 import sys
 from datetime import date, timedelta
 import re
@@ -199,6 +201,12 @@ for bad in ({}, {"candidates": [{}]}, {"candidates": [{"finishReason": "SAFETY"}
         raise AssertionError("should fail")
     except ValueError:
         pass
+def _body_of(kwargs):
+    """جسم الطلب بقى bytes UTF-8 صريح (مش json=) — نفكّه للاختبار."""
+    if "json" in kwargs:
+        return kwargs["json"]
+    raw = kwargs.get("content") or b"{}"
+    return json.loads(raw.decode("utf-8"))
 for code, word in ((403, "المفتاح"), (429, "المجانية"), (500, "500")):
     app.httpx.post = lambda *a, _c=code, **k: _R(_c)
     try:
@@ -211,7 +219,7 @@ assert app.ai_request("k", "s", "p", "gemini") == "g"
 app.httpx.post = lambda *a, **k: _R(200, {"content": [{"type": "text", "text": "ok"}]})
 assert app.ai_request("k", "s", "p") == "ok"
 _seen = {}
-app.httpx.post = lambda url, **k: (_seen.update(url=url, body=k["json"], auth=k["headers"]["authorization"])
+app.httpx.post = lambda url, **k: (_seen.update(url=url, body=_body_of(k), auth=k["headers"]["authorization"])
                                    or _R(200, {"choices": [{"message": {"content": "رد"}}]}))
 for _p in app.COMPAT:
     assert app.ai_request("sk-1", "s", "p", _p, [("user", "a"), ("assistant", "b")], "m1") == "رد"
@@ -1050,7 +1058,9 @@ def _fake_get(url, params=None, headers=None, timeout=None):
     return _Api({})
 
 
-def _fake_request(method, url, json=None, headers=None, timeout=None):
+def _fake_request(method, url, json=None, headers=None, timeout=None, content=None):
+    if content is not None:
+        json = jsonlib.loads(content.decode("utf-8"))
     _calls.append((method, url, json, headers))
     if url.endswith("/cancel"):
         return _Api({"id": "p1", "status": "draft"})

@@ -22,6 +22,7 @@ import httpx
 from plugins import (PLUGINS as PUBLISHERS, TEMPLATE as PLUGIN_TEMPLATE, JsonPlugin,
                      PublishError, describe as plugin_describe, parse_spec, plugin_key)
 from providers import IMAGE, KIND_NAME, PROVIDERS, TEXT, TEXT_PROVIDERS, VIDEO, ProviderError, Router
+from providers.base import api_key, json_body
 from providers import store
 import agents as agents_mod
 import panels
@@ -32,6 +33,20 @@ import browser.store as browser_store
 import browser.window as browser_window
 
 import version
+from update_install import (app_folder, find_payload, install_desktop_update,
+                            update_script)
+
+def _utf8_streams():
+    """كل مخرجات التطبيق UTF-8 — ويندوز الافتراضي عنده cp1252 وبيكسر العربي."""
+    import sys as _sys
+    for stream in (_sys.stdout, _sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
+_utf8_streams()
 
 BUILD = version.BUILD
 SHARED_OPTION = getattr(version, "SHARED_OPTION", True)  # نسخة الكمبيوتر تبدأ فارغة
@@ -80,14 +95,12 @@ ALL = dict(POPULAR)
 for number, other in enumerate(OTHERS):
     ALL[other.lower()] = (other, other, "", COLORS[number % len(COLORS)], other[:2].upper())
 
-# الحقول المطلوبة للربط الفعلي
 FIELDS = {
     "youtube": [("channel", "رابط القناة أو @الاسم"), ("key", "مفتاح API (اختياري)")],
     "telegram": [("chat", "رابط القناة العامة أو @الاسم")],
     "facebook": [("token", "رمز وصول الصفحة (Page Access Token)")],
     "instagram": [("token", "رمز وصول Instagram (حساب أعمال أو صانع محتوى)")],
 }
-# صفحة استخراج المفتاح لكل منصة
 HELP = {
     "youtube": "https://console.cloud.google.com/apis/library/youtube.googleapis.com",
     "facebook": "https://developers.facebook.com/tools/explorer/",
@@ -141,6 +154,11 @@ METRICS = [
 def get_json(url, params):
     try:
         response = httpx.get(url, params=params, timeout=20)
+    except ProviderError:
+        raise
+    except UnicodeError:
+        raise ValueError("المفتاح أو النص فيه حروف غير مدعومة — انسخ المفتاح الإنجليزي "
+                         "من موقع المزوّد لوحده")
     except httpx.HTTPError:
         raise ValueError("تعذر الاتصال بالإنترنت")
     if response.status_code != 200:
@@ -158,6 +176,11 @@ BLOCKED = "تعذرت قراءة الصفحة العامة. تأكد من الا
 def get_page(url):
     try:
         response = httpx.get(url, headers=BROWSER, timeout=25, follow_redirects=True)
+    except ProviderError:
+        raise
+    except UnicodeError:
+        raise ValueError("المفتاح أو النص فيه حروف غير مدعومة — انسخ المفتاح الإنجليزي "
+                         "من موقع المزوّد لوحده")
     except httpx.HTTPError:
         raise ValueError("تعذر الاتصال بالإنترنت")
     if response.status_code != 200:
@@ -212,7 +235,6 @@ def fetch_youtube(c):
     data = {"views": int(s.get("viewCount", 0)), "posts": int(s.get("videoCount", 0))}
     if not s.get("hiddenSubscriberCount"):
         data["followers"] = int(s.get("subscriberCount", 0))
-    # الإعجابات والتعليقات: لآخر 50 فيديو
     try:
         uploads = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
         videos = get_json(api + "playlistItems", {"part": "contentDetails", "maxResults": 50,
@@ -232,11 +254,15 @@ def parse_telegram(html):
     return int("".join(found.group(1).split()))
 
 def fetch_telegram(c):
-    # من صفحة القناة العامة، دون أي مفتاح
     name = last_part(c["chat"]).lstrip("@")
     try:
         response = httpx.get(f"https://t.me/{name}", timeout=20,
                              headers={"Accept-Language": "en"})
+    except ProviderError:
+        raise
+    except UnicodeError:
+        raise ValueError("المفتاح أو النص فيه حروف غير مدعومة — انسخ المفتاح الإنجليزي "
+                         "من موقع المزوّد لوحده")
     except httpx.HTTPError:
         raise ValueError("تعذر الاتصال بالإنترنت")
     return {"followers": parse_telegram(response.text)}
@@ -376,6 +402,11 @@ def get_json_h(url, params, headers):
     """GET مع هيدرز (توكن/Client-Id) ورسائل خطأ عربية."""
     try:
         response = httpx.get(url, params=params, headers=headers, timeout=20)
+    except ProviderError:
+        raise
+    except UnicodeError:
+        raise ValueError("المفتاح أو النص فيه حروف غير مدعومة — انسخ المفتاح الإنجليزي "
+                         "من موقع المزوّد لوحده")
     except httpx.HTTPError:
         raise ValueError("تعذر الاتصال بالإنترنت")
     if response.status_code in (401, 403):
@@ -389,6 +420,11 @@ def get_json_h(url, params, headers):
 def post_form(url, data):
     try:
         response = httpx.post(url, data=data, timeout=20)
+    except ProviderError:
+        raise
+    except UnicodeError:
+        raise ValueError("المفتاح أو النص فيه حروف غير مدعومة — انسخ المفتاح الإنجليزي "
+                         "من موقع المزوّد لوحده")
     except httpx.HTTPError:
         raise ValueError("تعذر الاتصال بالإنترنت")
     if response.status_code in (400, 401, 403):
@@ -550,65 +586,6 @@ def find_desktop_update(current):
                     and (best is None or number > best[0]):
                 best = (number, asset["browser_download_url"])
     return best
-
-def app_folder():
-    """مجلد تشغيل التطبيق على ويندوز (مجلد ملف exe الجاري)."""
-    import ctypes
-    buffer = ctypes.create_unicode_buffer(1024)
-    ctypes.windll.kernel32.GetModuleFileNameW(None, buffer, 1024)
-    return buffer.value
-
-def find_payload(root, exe_name):
-    """المجلد داخل الأرشيف الذي يحوي ملف التشغيل."""
-    for folder, _, files in os.walk(root):
-        if any(f.lower() == exe_name.lower() for f in files):
-            return folder
-    return None
-
-def update_script(source, target, exe_path, pid):
-    return ("@echo off\r\n"
-            f":wait\r\ntasklist /FI \"PID eq {pid}\" 2>NUL | find \"{pid}\" >NUL\r\n"
-            "if not errorlevel 1 (timeout /t 1 /nobreak >NUL & goto wait)\r\n"
-            f"robocopy \"{source}\" \"{target}\" /E /IS /IT /R:3 /W:1 >NUL\r\n"
-            f"start \"\" \"{exe_path}\"\r\n"
-            f"rmdir /S /Q \"{os.path.dirname(source)}\" 2>NUL\r\n")
-
-def install_desktop_update(url, progress=lambda text: None):
-    """ينزّل الإصدار ويجهّز نص الاستبدال ويشغّله؛ يعيد True عند البدء."""
-    exe_path = app_folder()
-    target = os.path.dirname(exe_path)
-    probe = os.path.join(target, ".write-test")
-    try:
-        with open(probe, "w") as handle:
-            handle.write("x")
-        os.remove(probe)
-    except OSError:
-        raise ValueError("لا توجد صلاحية للكتابة في مجلد التطبيق، انقله إلى مجلد عادي")
-    work = tempfile.mkdtemp(prefix="socialcounter-")
-    archive = os.path.join(work, "update.zip")
-    progress("جاري التنزيل...")
-    try:
-        with httpx.stream("GET", url, timeout=120, follow_redirects=True) as response:
-            if response.status_code != 200:
-                raise ValueError("تعذر تنزيل التحديث")
-            with open(archive, "wb") as out:
-                for chunk in response.iter_bytes():
-                    out.write(chunk)
-    except httpx.HTTPError:
-        raise ValueError("تعذر تنزيل التحديث")
-    progress("جاري التجهيز...")
-    extracted = os.path.join(work, "files")
-    with zipfile.ZipFile(archive) as bundle:
-        bundle.extractall(extracted)
-    source = find_payload(extracted, os.path.basename(exe_path))
-    if not source:
-        raise ValueError("ملف التحديث غير مناسب")
-    script = os.path.join(work, "update.bat")
-    with open(script, "w", encoding="utf-8") as handle:
-        handle.write(update_script(source, target, exe_path, os.getpid()))
-    subprocess.Popen(["cmd", "/c", script], creationflags=0x00000008 | 0x00000200,
-                     close_fds=True)
-    return True
 
 def follower_delta(history, key, days, today=None):
     """فرق متابعي حساب خلال آخر days يوماً (أو None إن لم تتوفر قراءتان)."""
@@ -968,8 +945,15 @@ def compat_request(key, system, turns, provider, model):
         {"role": r, "content": t} for r, t in turns]
     try:
         response = httpx.post(url, timeout=90, headers={
-            "authorization": f"Bearer {key}", "content-type": "application/json"},
-            json={"model": model or default, "messages": messages, "max_tokens": 1200})
+            "authorization": f"Bearer {api_key(key)}",
+            "content-type": "application/json; charset=utf-8"},
+            content=json_body({"model": model or default, "messages": messages,
+                               "max_tokens": 1200}))
+    except ProviderError:
+        raise
+    except UnicodeError:
+        raise ValueError("المفتاح أو النص فيه حروف غير مدعومة — انسخ المفتاح الإنجليزي "
+                         "من موقع المزوّد لوحده")
     except httpx.HTTPError:
         raise ValueError("تعذر الاتصال بالإنترنت")
     if response.status_code in (401, 403):
@@ -995,11 +979,13 @@ def ai_request(key, system, prompt, provider="claude", history=None, model=None)
         try:
             response = httpx.post(
                 GEMINI_URL.replace("gemini-flash-latest", model or "gemini-flash-latest"), timeout=60,
-                headers={"x-goog-api-key": key, "content-type": "application/json"},
-                json={"systemInstruction": {"parts": [{"text": system}]},
-                      "contents": [{"role": "model" if r == "assistant" else "user",
-                                    "parts": [{"text": t}]} for r, t in turns],
-                      "generationConfig": {"maxOutputTokens": 1200}})
+                headers={"x-goog-api-key": api_key(key),
+                         "content-type": "application/json; charset=utf-8"},
+                content=json_body({
+                    "systemInstruction": {"parts": [{"text": system}]},
+                    "contents": [{"role": "model" if r == "assistant" else "user",
+                                  "parts": [{"text": t}]} for r, t in turns],
+                    "generationConfig": {"maxOutputTokens": 1200}}))
         except httpx.HTTPError:
             raise ValueError("تعذر الاتصال بالإنترنت")
         if response.status_code in (400, 401, 403):
@@ -1012,10 +998,16 @@ def ai_request(key, system, prompt, provider="claude", history=None, model=None)
     try:
         response = httpx.post(
             AI_URL, timeout=60,
-            headers={"x-api-key": key, "anthropic-version": "2023-06-01",
-                     "content-type": "application/json"},
-            json={"model": model or AI_MODEL, "max_tokens": 1200, "system": system,
-                  "messages": [{"role": r, "content": t} for r, t in turns]})
+            headers={"x-api-key": api_key(key), "anthropic-version": "2023-06-01",
+                     "content-type": "application/json; charset=utf-8"},
+            content=json_body({"model": model or AI_MODEL, "max_tokens": 1200,
+                               "system": system,
+                               "messages": [{"role": r, "content": t} for r, t in turns]}))
+    except ProviderError:
+        raise
+    except UnicodeError:
+        raise ValueError("المفتاح أو النص فيه حروف غير مدعومة — انسخ المفتاح الإنجليزي "
+                         "من موقع المزوّد لوحده")
     except httpx.HTTPError:
         raise ValueError("تعذر الاتصال بالإنترنت")
     if response.status_code == 401:
@@ -3809,6 +3801,7 @@ def main(page: ft.Page):
         assistant_row = [assistant_row] if data.get("assist") else []
 
         engine_text, engine_color = engine_status()
+        head_line, fix_line = browser_window.problem()
         return [
             ft.Row([title("المتصفح", ft.Icons.PUBLIC), ft.Container(expand=True),
                     ft.Text("●", size=11, color=engine_color),
@@ -3816,6 +3809,8 @@ def main(page: ft.Page):
                     *([ft.ProgressBar(color=PURPLE, width=90)] if data["busy"] else [])]),
             tabs_row,
             bar,
+            panel("browser_report_box")(head_line, fix_line, engine_color,
+                                         open_engine),
             panel("platform_strip")(),
             *assistant_row,
             *([ft.Text(data["note"], size=11, color=CYAN)] if data["note"] else []),

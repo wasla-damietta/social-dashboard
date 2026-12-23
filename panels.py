@@ -2248,19 +2248,40 @@ def tools_installed():
         return {}
 
 
+def tool_downloads():
+    """حالة التنزيل الجاري: {اسم الأداة: نسبة 0..1}."""
+    return state.setdefault("tool_dl", {})
+
+
 def tool_install(name):
-    """ينزّل الأداة في AppData\\SocialCounter\\tools — من غير صلاحيات أدمن."""
+    """ينزّل الأداة جوه التطبيق في AppData\\SocialCounter\\tools — من غير أدمن."""
     url = TOOL_DOWNLOADS.get(name)
     if not url:
         notify("مفيش رابط تنزيل للأداة دي")
         return
+    running = tool_downloads()
+    if running.get(name) is not None:
+        notify(f"{name} بتتنزّل بالفعل")
+        return
+    running[name] = 0.0
+    render()
 
     def work():
+        target = os.path.join(tools_folder(), name)
         try:
-            target = os.path.join(tools_folder(), name)
             os.makedirs(target, exist_ok=True)
+            chunks, got_total = [], 0
             with httpx.stream("GET", url, follow_redirects=True, timeout=180) as got:
-                data = b"".join(got.iter_bytes())
+                total = int(got.headers.get("content-length") or 0)
+                for chunk in got.iter_bytes():
+                    chunks.append(chunk)
+                    got_total += len(chunk)
+                    if total:
+                        running[name] = min(0.99, got_total / total)
+                        render()
+            data = b"".join(chunks)
+            running[name] = 0.99
+            render()
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 archive.extractall(target)
             done = tools_installed()
@@ -2268,12 +2289,13 @@ def tool_install(name):
             with open(os.path.join(store.folder(), "tools_installed.json"), "w",
                       encoding="utf-8") as handle:
                 json.dump(done, handle, ensure_ascii=False)
-            notify(f"اتنزّلت {name} — تلاقيها في مجلد الأدوات")
-        except Exception as error:
+            notify(f"اتنزّلت {name} جوه التطبيق ({got_total // 1024} ك.ب) — البادج بقت جاهزة")
+        except Exception as error:  # noqa: BLE001 - شبكة أو أرشيف تالف
             notify(f"تعذر تنزيل {name}: " + (str(error) or type(error).__name__))
-        render()
+        finally:
+            running.pop(name, None)
+            render()
 
-    notify(f"بينزّل {name}...")
     page.run_thread(work)
 
 
@@ -2501,9 +2523,16 @@ def library_view():
                                           bgcolor=chip[2], border_radius=10,
                                           padding=ft.padding.symmetric(3, 9),
                                           data=f"lib-badge-{name}"))
+            downloading = tool_downloads().get(name)
             if badge == "install" and name in TOOL_DOWNLOADS:
-                if installed:
-                    extra.append(ft.TextButton("افتح", icon=ft.Icons.FOLDER_OPEN,
+                if downloading is not None:
+                    extra.append(ft.Column([
+                        ft.Text("بينزّل...", size=10, color=CYAN),
+                        ft.ProgressBar(value=None if not downloading else downloading,
+                                       color=CYAN, width=110, data=f"lib-progress-{name}")],
+                        spacing=2, width=110))
+                elif installed:
+                    extra.append(ft.TextButton("افتح المجلد", icon=ft.Icons.FOLDER_OPEN,
                                                data=f"lib-open-{name}",
                                                on_click=lambda e, n=name: tool_open(n)))
                 else:
@@ -2511,10 +2540,15 @@ def library_view():
                                                    data=f"lib-install-{name}",
                                                    bgcolor=GREEN, color="#0B1020",
                                                    on_click=lambda e, n=name: tool_install(n)))
+                # أدوات التنزيل مالهاش أي فتح لمتصفح خارجي — كل حاجة جوه التطبيق
+                rows.append(library_row(
+                    ft.Icons.DOWNLOAD, name, f"{group} · {note}", name, kind="tool",
+                    extra=ft.Row(extra, spacing=6) if extra else None))
+                continue
             rows.append(library_row(
                 ft.Icons.OPEN_IN_NEW, name, f"{group} · {note}", name, kind="tool",
                 action=lambda u=TOOL_URL.get(name): page.launch_url(u) if u else None,
-                action_label="فتح",
+                action_label="الموقع",
                 extra=ft.Row(extra, spacing=6) if extra else None))
         return rows
 
@@ -2844,6 +2878,41 @@ def agent_execute(message):
 
 
 
+def browser_report_box(head, fix, color, open_engine):
+    """بلوك تشخيص المتصفح الداخلي: السبب بالحرف + انسخ التقرير + ملف السجل."""
+    def copy_report(e=None):
+        try:
+            page.set_clipboard(browser_window.report_text())
+            notify("اتنسخ تقرير المشكلة — ابعته زي ما هو")
+        except Exception:  # noqa: BLE001 - الحافظة مش متاحة
+            notify("مش قادر أنسخ — التقرير في: " + browser_window.log_path())
+
+    def open_log(e=None):
+        path = browser_window.log("manual-report") or browser_window.log_path()
+        try:
+            if hasattr(os, "startfile"):
+                os.startfile(path)  # noqa: S606 - فتح ملف السجل في Notepad
+                return
+        except OSError:
+            pass
+        notify("ملف السجل: " + path)
+
+    return box(ft.Column([
+        ft.Row([ft.Text(head, size=12, weight=ft.FontWeight.BOLD, color=color),
+                ft.Container(expand=True),
+                ft.ElevatedButton("افتح نافذة المتصفح", icon=ft.Icons.OPEN_IN_BROWSER,
+                                  data="browser-engine-open", bgcolor=BLUE, color="#FFFFFF",
+                                  on_click=lambda e: open_engine())], wrap=True),
+        ft.Text(fix, size=11, color=MUTED, rtl=True),
+        ft.Row([ft.ElevatedButton("انسخ تقرير المشكلة", icon=ft.Icons.COPY,
+                                  data="browser-report", bgcolor=CARD, color="#FFFFFF",
+                                  on_click=copy_report),
+                ft.TextButton("ملف السجل", icon=ft.Icons.DESCRIPTION, data="browser-log",
+                              on_click=open_log),
+                ft.Text("الملف: %APPDATA%\\SocialCounter\\browser.log", size=10,
+                        color=MUTED)], wrap=True, spacing=8)], spacing=4))
+
+
 def build(env):
     """يحقن احتياجات main() في مساحة أسماء الموديول ويرجّع الدوال الجاهزة."""
     globals().update(env)
@@ -2852,7 +2921,7 @@ def build(env):
             "chat_page": chat_page, "session_read": session_read, "session_panel": session_panel, "read_error": read_error,
             "engine_card": engine_card, "install_engine": install_engine,
             "library_view": library_view, "need_badge": need_badge,
-            "media_studio": media_studio, "chat_link": chat_link, "home_chat": home_chat, "studio_view": studio_view, "backup_box": backup_box, "tool_install": tool_install, "tool_open": tool_open, "tools_installed": tools_installed,
+            "media_studio": media_studio, "chat_link": chat_link, "home_chat": home_chat, "browser_report_box": browser_report_box, "studio_view": studio_view, "backup_box": backup_box, "tool_install": tool_install, "tool_open": tool_open, "tools_installed": tools_installed,
             "shared_show": shared_show, "chat_answer": chat_answer,
             "status_line": status_line,
             "link_button": link_button,
