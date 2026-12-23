@@ -129,7 +129,7 @@ jobs:
               if ($engineProc) { break }
             }
             if ($engineProc) { break }
-            Write-Host "المحاولة $attempt: المحرك مشتغلش، بنعيد"
+            Write-Host "المحاولة ${attempt}: المحرك مشتغلش، بنعيد"
             Stop-Process -Id $appProc.Id -Force -ErrorAction SilentlyContinue
             Start-Sleep -Seconds 3
           }
@@ -141,14 +141,23 @@ jobs:
             Write-Error "التطبيق فتح بس المحرك مشتغلش — المسار غلط"
             exit 1
           }
-          $conn = Get-NetTCPConnection -OwningProcess $engineProc.Id -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+          $conn = $null
+          for ($i = 0; $i -lt 15; $i++) {
+            $conn = Get-NetTCPConnection -OwningProcess $engineProc.Id -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($conn) { break }
+            Start-Sleep -Seconds 1
+          }
           if (-not $conn) { Write-Error "المحرك مش فاتح بورت"; exit 1 }
           $code = $null
-          try {
-            $probe = Invoke-WebRequest -Uri "http://127.0.0.1:$($conn.LocalPort)/health" -UseBasicParsing -TimeoutSec 15
-            $code = $probe.StatusCode
-          } catch {
-            if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
+          for ($i = 0; $i -lt 10; $i++) {
+            try {
+              $probe = Invoke-WebRequest -Uri "http://127.0.0.1:$($conn.LocalPort)/health" -UseBasicParsing -TimeoutSec 10
+              $code = $probe.StatusCode
+              break
+            } catch {
+              if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode; break }
+              Start-Sleep -Seconds 1
+            }
           }
           Write-Host "التطبيق شغّل المحرك على بورت $($conn.LocalPort) والرد: $code"
           if (-not $code -or ($code -ne 200 -and $code -ne 401)) { Write-Error "المحرك مش بيرد"; exit 1 }
