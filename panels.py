@@ -844,69 +844,60 @@ TASK_COLORS = {"جديد": "#9AA6B5", "شغال": "#FFC531", "خلص": "#2ED573"
 
 
 def group_chat():
-    """محادثة جماعية واحدة: رسالة من المستخدم وردود معلّمة باسم كل مساعد."""
+    """محادثة جماعية بسيطة: نصوص عادية جوه Column — بلا ويدجتات متقدمة."""
     data = agents_state()
     chat = agents_chat()
-    rows = []
-    for index, message in enumerate(chat["messages"][-40:]):
-        mine = message["role"] == "user"
-        head = ("محمد" if mine else message.get("by") or "مساعد")
-        rows.append(ft.Container(
-            ft.Column([
-                ft.Row([ft.Text(head, size=10, color=CYAN if not mine else "#9AA6B5"),
-                        ft.Text(message.get("when", ""), size=9, color=MUTED)],
-                       spacing=6, alignment=ft.MainAxisAlignment.START),
-                ft.Text(message["text"], size=12, selectable=True),
-                *([ft.Text(message.get("note", ""), size=9, color=MUTED)]
-                  if message.get("note") else []),
-                *([ft.Row([
-                    *([ft.ElevatedButton("نفّذ", icon=ft.Icons.PLAY_ARROW,
-                                         data=f"chat-run-{index}", bgcolor="#14503F",
-                                         color="#FFFFFF",
-                                         on_click=lambda e, m=message: agent_execute(m))]
-                      if message.get("action") else []),
-                    ft.ElevatedButton("عدّل", icon=ft.Icons.EDIT, data=f"chat-edit-{index}",
-                                      on_click=lambda e, m=message: data.__setitem__(
-                                          "command", m["text"]) or render()),
-                    ft.ElevatedButton("اعمل غيره", icon=ft.Icons.REFRESH,
-                                      data=f"chat-again-{index}",
-                                      on_click=lambda e, m=message: agent_dispatch(
-                                          "اعمل نسخة تانية من: " + m["text"])),
-                ], wrap=True)] if not mine else []),
-            ], spacing=4),
-            padding=10, border_radius=12, bgcolor=CARD if not mine else "#0E2230",
-            border=ft.border.all(1, LINE), data=f"chat-msg-{index}"))
-
+    lines = []
+    for message in chat["messages"][-40:]:
+        who = "محمد" if message["role"] == "user" else message.get("by") or "مساعد"
+        lines.append(ft.Text(f"{who}: {message['text']}", size=12, selectable=True,
+                             color="#FFFFFF" if message["role"] == "user" else "#CFE9F5",
+                             data=f"chat-msg-{message.get('when', '')}"))
+        if message["role"] != "user":
+            index = chat["messages"].index(message)
+            lines.append(ft.Row([
+                *([ft.ElevatedButton("نفّذ", data=f"chat-run-{index}", bgcolor="#14503F",
+                                     color="#FFFFFF",
+                                     on_click=lambda e, m=message: agent_execute(m))]
+                  if message.get("action") else []),
+                ft.ElevatedButton("عدّل", data=f"chat-edit-{index}", bgcolor="#1B2740",
+                                  color="#FFFFFF",
+                                  on_click=lambda e, m=message: data.__setitem__(
+                                      "command", m["text"]) or render()),
+                ft.ElevatedButton("اعمل غيره", data=f"chat-again-{index}",
+                                  bgcolor="#1B2740", color="#FFFFFF",
+                                  on_click=lambda e, m=message: agent_dispatch(
+                                      "اعمل نسخة تانية من: " + m["text"])),
+            ], spacing=6))
+    if not lines:
+        lines.append(ft.Text("لسه مفيش رسائل — اكتب أول طلب تحت.", size=11, color="#9AA6B5"))
     chats = data.get("chats") or []
-    picker = ft.Dropdown(
-        label="المحادثات", data="chat-pick", width=200, text_size=11,
-        value=chat["id"],
-        options=[ft.dropdown.Option(c["id"], f"{c['title']} · {len(c['messages'])} رسالة")
-                 for c in chats],
-        on_change=lambda e: pick_chat(e.control.value))
-
-    def send(e):
-        agent_dispatch(e.control.value)
-        e.control.value = ""
-
+    switch = ft.Row([ft.Text("محادثة المساعدين", size=14, weight=ft.FontWeight.BOLD),
+                     *[ft.ElevatedButton(
+                         f"{c['title']} ({len(c['messages'])})",
+                         data=f"chat-pick-{c['id']}",
+                         bgcolor="#1E6BFF" if c["id"] == chat["id"] else "#1B2740",
+                         color="#FFFFFF",
+                         on_click=lambda e, i=c["id"]: pick_chat(i)) for c in chats[-3:]],
+                     ft.ElevatedButton("محادثة جديدة", data="chat-new", bgcolor="#1B2740",
+                                       color="#FFFFFF",
+                                       on_click=lambda e: new_chat())],
+                    spacing=6, wrap=True, data="chat-pick")
     return box(ft.Column([
-        ft.Row([title("محادثة المساعدين", ft.Icons.FORUM), ft.Container(expand=True),
-                picker,
-                ft.ElevatedButton("محادثة جديدة", icon=ft.Icons.ADD_COMMENT,
-                                  data="chat-new", on_click=lambda e: new_chat())], wrap=True),
-        ft.Text("اكتب مرة واحدة — المدير يوزّع على المساعد المناسب والردود بتيجي هنا باسم كل واحد.",
-                size=10, color=MUTED),
-        *rows,
-        *([ft.ProgressBar(color=PURPLE)] if data["busy"] else []),
+        switch,
+        ft.Text("اكتب مرة واحدة — المدير يوزّع والردود بتيجي هنا باسم كل مساعد.",
+                size=10, color="#9AA6B5"),
+        *lines,
+        *([ft.ProgressBar(color="#B06BFF")] if data["busy"] else []),
         *([ft.Text(data["error"], size=11, color="#FF6B7A")] if data["error"] else []),
-        ft.TextField(hint_text="اكتب طلبك للمساعدين...", data="agent-command", text_size=12,
-                     value=data.get("command", ""),
-                     on_change=lambda e: data.__setitem__("command", e.control.value or ""),
-                     on_submit=send),
-        ft.ElevatedButton("ابعت", icon=ft.Icons.SEND, data="agent-dispatch", bgcolor=BLUE,
+        ft.TextField(hint_text="اكتب طلبك للمساعدين...", data="agent-command",
+                     text_size=12, value=data.get("command", ""),
+                     on_change=lambda e: data.__setitem__("command",
+                                                          e.control.value or "")),
+        ft.ElevatedButton("ابعت", data="agent-dispatch", bgcolor="#1E6BFF",
                           color="#FFFFFF",
                           on_click=lambda e: agent_dispatch(data.get("command", ""))),
-    ]))
+    ], spacing=6))
 
 
 def tasks_panel():
