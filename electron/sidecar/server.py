@@ -1,0 +1,155 @@
+"""المحرك المحلي (sidecar): HTTP على 127.0.0.1 ببورت عشوائي + توكن.
+
+كل منطق بايثون هنا: المزوّدون، المفاتيح، الاختبار، والشات. واجهة الإلكترون
+بتكلّمه عبر البورت والتوكن بس — مفيش منطق مكرر في الواجهة.
+"""
+import json
+import os
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
+
+if getattr(sys, "frozen", False):  # نسخة PyInstaller: الموديولات متضمنة جواها
+    ROOT = os.path.dirname(sys.executable)
+else:
+    ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, ROOT)
+
+from providers import PROVIDERS, TEXT  # noqa: E402
+from providers import catalog, probe, store  # noqa: E402
+from providers.base import clean_key, key_shape  # noqa: E402
+import app_log  # noqa: E402
+
+TOKEN = os.environ.get("SIDECAR_TOKEN") or ""
+PORT = int(os.environ.get("SIDECAR_PORT") or 0)
+NEED_KEY = "محتاج مفتاح — من «المزوّدين» اختار مزوّد وحط مفتاحه، أو اسألني عادي والشات هيجاوب مجاناً من Pollinations."
+
+
+def keys():
+    return store.load()
+
+
+def save(keys_map):
+    store.save(keys_map)
+
+
+def provider_payload():
+    saved = keys()
+    out = []
+    for key, name, kind, badge, line, site in catalog.CATALOG:
+        entries = saved.get(key) or []
+        last = probe.LAST.get(key)
+        out.append({"key": key, "name": name, "kind": kind, "badge": badge, "line": line,
+                    "site": site, "ready": key in PROVIDERS, "testable": probe.supported(key),
+                    "keys": [{"label": e.get("label") or "مفتاح",
+                              "shape": key_shape(key, e.get("key"))} for e in entries],
+                    "lastTest": ({"ok": last[0], "message": last[1]} if last else None)})
+    return out
+
+
+def chat(payload):
+    from providers.router import Router
+    messages = payload.get("messages") or []
+    system = payload.get("system") or "أنت مساعد مصري موجز وواضح."
+    turns = [(m.get("role", "user"), m.get("content", "")) for m in messages]
+    if not turns:
+        return {"ok": False, "message": "اكتب رسالة الأول"}
+    try:
+        result = Router(PROVIDERS, keys(), free_text=True).text(system, turns)
+        app_log.log("chat.reply", provider=result.provider.name, chars=len(result.value or ""))
+        return {"ok": True, "reply": result.value, "provider": result.provider.name,
+                "model": result.model, "note": result.note}
+    except Exception as error:  # noqa: BLE001 - السبب بيرجع للواجهة بالحرف
+        message = str(error) or type(error).__name__
+        app_log.log("chat.error", error=message[:160])
+        return {"ok": False, "needKey": True, "message": message}
+
+
+def add_key(payload):
+    provider = payload.get("provider") or ""
+    value, problem = clean_key(payload.get("value") or "", provider)
+    if problem:
+        return {"ok": False, "message": problem}
+    if not value:
+        return {"ok": False, "message": "الصق المفتاح أولاً"}
+    saved = keys()
+    store.add(saved, provider, (payload.get("label") or "مفتاح").strip() or "مفتاح", value)
+    save(saved)
+    app_log.log("key.add", provider=provider, length=len(value))
+    return {"ok": True, "shape": key_shape(provider, value)}
+
+
+def drop_key(payload):
+    saved = keys()
+    store.remove(saved, payload.get("provider") or "", int(payload.get("index") or 0))
+    save(saved)
+    return {"ok": True}
+
+
+def test_key(payload):
+    provider = payload.get("provider") or ""
+    entries = keys().get(provider) or []
+    if not entries:
+        return {"ok": False, "message": "مفيش مفتاح محفوظ للمزوّد ده"}
+    creds = {"key": entries[-1].get("key") or ""}
+    ok, message = probe.run(provider, creds)
+    app_log.log("provider.test", provider=provider, ok=ok)
+    return {"ok": ok, "message": message}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "SocialCounterSidecar/1.0"
+
+    def log_message(self, *_args):  # noqa: A003 - نخفي لوج HTTP الافتراضي
+        return
+
+    def _send(self, data, code=200):
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("content-type", "application/json; charset=utf-8")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _allowed(self):
+        return bool(TOKEN) and self.headers.get("x-sidecar-token") == TOKEN
+
+    def do_GET(self):  # noqa: N802 - اسم لازم من http.server
+        if not self._allowed():
+            return self._send({"ok": False, "message": "توكن غلط"}, 401)
+        path = urlparse(self.path).path
+        if path == "/health":
+            return self._send({"ok": True, "providers": len(PROVIDERS),
+                               "keys": sum(len(v or []) for v in keys().values())})
+        if path == "/providers":
+            return self._send({"ok": True, "items": provider_payload()})
+        return self._send({"ok": False, "message": "مش موجود"}, 404)
+
+    def do_POST(self):  # noqa: N802
+        if not self._allowed():
+            return self._send({"ok": False, "message": "توكن غلط"}, 401)
+        length = int(self.headers.get("content-length") or 0)
+        try:
+            payload = json.loads(self.rfile.read(length) or b"{}")
+        except ValueError:
+            return self._send({"ok": False, "message": "JSON غلط"}, 400)
+        path = urlparse(self.path).path
+        routes = {"/chat": chat, "/keys": add_key, "/keys/delete": drop_key,
+                  "/test": test_key}
+        handler = routes.get(path)
+        if not handler:
+            return self._send({"ok": False, "message": "مش موجود"}, 404)
+        return self._send(handler(payload))
+
+
+def main():
+    global PORT
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    PORT = server.server_address[1]
+    print(json.dumps({"port": PORT}), flush=True)  # الإلكترون بيقرا البورت من هنا
+    app_log.log("sidecar.start", port=PORT)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
