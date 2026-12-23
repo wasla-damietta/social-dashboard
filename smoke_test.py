@@ -1813,7 +1813,9 @@ _ag = [c for root in [deskL.add.call_args[0][0]] for c in walk(root)]
 _links = [c for c in _ag if str(getattr(c, "data", "")).startswith("agent-link-")]
 assert _links, "لازم يظهر زر لفتح الرابط"
 _links[0].on_click(None)
-assert _opened and _opened[-1] == "https://example.com/source"  # اتفتح جوه المتصفح
+assert deskL.launch_url.call_args[0][0] == "https://example.com/source"  # بره المتصفح
+_lnav.selected_index = 8  # تبويب المتصفح الداخلي بقى اختيار صريح
+_lnav.on_change(MagicMock(control=_lnav))
 _browser = [c for root in [deskL.add.call_args[0][0]] for c in walk(root)]
 assert any(getattr(c, "data", None) == "browser-address" for c in _browser)  # شاشة المتصفح
 assert any(getattr(c, "data", None) == "browser-engine" for c in _browser)
@@ -1824,7 +1826,7 @@ deskL.launch_url = lambda url: _launched.append(url)
 _out = [c for c in walk(deskL.add.call_args[0][0]) if getattr(c, "data", None) == "browser-outside"]
 if _out:
     _out[0].on_click(None)
-    assert _launched == ["https://example.com/source"]
+    assert _launched == [app.HOME_PAGE]  # بديل المتصفح يفتح التاب الحالي بره
 # ---------- قراءة فيسبوك/إنستجرام/رامبل من جلسة المتصفح الداخلي ----------
 import time as _time
 import panels as _panels

@@ -872,6 +872,27 @@ def chat_page(head, messages, composer, height=None,
     return ft.Column(inner.controls, spacing=8, expand=True, data="chat-page")
 
 
+def engine_card(problem, webview2, open_outside):
+    """شاشة «محرك المتصفح مش متاح»: السبب بالحرف + الحل + بديل مضمون.
+
+    problem: (العنوان، الحل) من browser.window.problem، webview2: النسخة أو "".
+    """
+    head, hint = problem
+    rows = [ft.Icon(ft.Icons.WARNING_AMBER, color="#FFC531", size=30),
+            ft.Text(head, size=14, weight=ft.FontWeight.BOLD, rtl=True,
+                    text_align=ft.TextAlign.CENTER),
+            ft.Text(hint, size=11, color=MUTED, rtl=True, text_align=ft.TextAlign.CENTER),
+            ft.ElevatedButton("افتح في متصفح النظام", icon=ft.Icons.OPEN_IN_NEW,
+                              data="browser-outside", bgcolor=BLUE, color="#FFFFFF",
+                              on_click=lambda e: open_outside())]
+    if not webview2:
+        rows.append(ft.TextButton("نزّل WebView2 Runtime", icon=ft.Icons.DOWNLOAD,
+                                  data="browser-runtime",
+                                  on_click=lambda e: open_outside(browser_window.RUNTIME_URL)))
+    return ft.Column(rows, spacing=8, alignment=ft.MainAxisAlignment.CENTER,
+                     horizontal_alignment=ft.CrossAxisAlignment.CENTER)
+
+
 def quick_bar():
     """شريط المنصات فوق صفحة المتصفح: المربوط الأول وعليه نقطة خضرا."""
     linked = [name for name in LINK_ORDER if linked_key(name)]
@@ -884,7 +905,7 @@ def quick_bar():
             color="#FFFFFF",
             icon=ft.Icons.CIRCLE if on else ft.Icons.PUBLIC,
             icon_color=GREEN if on else MUTED,
-            on_click=lambda e, n=name: navigate(manager_url(n)))
+            on_click=lambda e, n=name: page.launch_url(manager_url(n)))
 
     if not state.get("quick_open", True):
         return ft.Row([ft.IconButton(ft.Icons.EXPAND_MORE, icon_size=16,
@@ -919,7 +940,7 @@ def platform_strip():
             bgcolor="#12343F" if on else CARD, color="#FFFFFF",
             icon=ft.Icons.CIRCLE if on else ft.Icons.PUBLIC,
             icon_color=GREEN if on else MUTED,
-            on_click=lambda e, n=name: navigate(manager_url(n)))
+            on_click=lambda e, n=name: page.launch_url(manager_url(n)))
 
     names = [n for n in CATEGORIES.get(active, []) if n in ALL]
     shown, rest = names[:5], names[5:]
@@ -928,7 +949,7 @@ def platform_strip():
         def open_more(e):
             def pick(name):
                 page.close(dialog)
-                navigate(manager_url(name))
+                page.launch_url(manager_url(name))
             chips = [ft.ElevatedButton(
                 ALL[name][1], data=f"plat-more-{name}", height=26,
                 bgcolor="#12343F" if linked_key(name) else CARD, color="#FFFFFF",
@@ -1141,6 +1162,7 @@ def build(env):
     return {"media_assistant": media_assistant,
             "chat_bubble": chat_bubble, "chat_composer": chat_composer,
             "chat_page": chat_page, "session_read": session_read, "session_panel": session_panel, "read_error": read_error,
+            "engine_card": engine_card,
             "linker_assistant": linker_assistant,
             "quick_bar": quick_bar,
             "platform_strip": platform_strip,

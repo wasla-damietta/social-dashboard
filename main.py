@@ -3647,7 +3647,8 @@ def main(page: ft.Page):
         return [ft.Row([*[ft.TextButton(
             "افتح: " + (link.split("//")[-1].split("/")[0] + "/…"),
             data=f"{prefix}-{index}", icon=ft.Icons.OPEN_IN_BROWSER,
-            on_click=lambda e, u=link: open_link(u)) for index, link in enumerate(found[:4])]],
+            on_click=lambda e, u=link: page.launch_url(u))
+            for index, link in enumerate(found[:4])]],
             wrap=True)]
 
     def engine_status():
@@ -3695,20 +3696,9 @@ def main(page: ft.Page):
         opened = browser_window.is_open()
         text, color = engine_status()
         if not browser_window.available():
-            _title, _hint = browser_window.problem()
-            body = ft.Column([
-                ft.Text(_title, size=14, weight=ft.FontWeight.BOLD),
-                ft.Text(_hint, size=11, color=MUTED, text_align=ft.TextAlign.CENTER),
-                ft.ElevatedButton("افتح في متصفح النظام", icon=ft.Icons.OPEN_IN_NEW,
-                                  data="browser-outside", bgcolor=BLUE, color="#FFFFFF",
-                                  on_click=lambda e: open_outside()),
-                *([ft.TextButton("نزّل WebView2 Runtime",
-                                 data="browser-runtime",
-                                 on_click=lambda e: open_outside(
-                                     browser_window.RUNTIME_URL))]
-                  if not browser_window.webview2_version() else [])],
-                alignment=ft.MainAxisAlignment.CENTER,
-                horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=8)
+            body = panel("engine_card")(browser_window.problem(),
+                                        browser_window.webview2_version(),
+                                        open_outside)
         elif opened:
             body = ft.Column([
                 ft.Icon(ft.Icons.CHECK_CIRCLE, color=GREEN, size=28),
