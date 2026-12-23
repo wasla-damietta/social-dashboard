@@ -1825,4 +1825,45 @@ _out = [c for c in walk(deskL.add.call_args[0][0]) if getattr(c, "data", None) =
 if _out:
     _out[0].on_click(None)
     assert _launched == ["https://example.com/source"]
+# ---------- قراءة فيسبوك/إنستجرام/رامبل من جلسة المتصفح الداخلي ----------
+import time as _time
+import panels as _panels
+
+assert _panels.session_handle("instagram", {"user": "@adgaeb"}) == "adgaeb"
+assert _panels.session_handle("rumble", {"url": "https://rumble.com/c/x"}) == "x"
+assert _panels.session_handle("facebook", {"url": "https://facebook.com/p?id=1"}) == \
+    "https://facebook.com/p?id=1"
+assert _panels.session_count("1.2K") == 1200 and _panels.session_count("2,234") == 2234
+assert _panels.read_error("instagram", "x").startswith("إنستجرام")
+assert _panels.read_error("youtube", "الرسالة الأصلية") == "الرسالة الأصلية"
+
+_page = {"text": "Agaeb Elbahr 223 followers 42 posts", "title": "Instagram"}
+_seen = []
+_fake_bw = MagicMock()
+_fake_bw.available.return_value = True
+_fake_bw.open_window.side_effect = lambda url, title="": _seen.append(url)
+_fake_bw.read_page.side_effect = lambda: dict(_page)
+_panels.build({"browser_window": _fake_bw, "plat_name": lambda name: name, "time": _time,
+               "re": re, "accounts": {}, "MUTED": "#000", "CARD": "#000", "LINE": "#000",
+               "BLUE": "#000", "box": lambda c: c, "base": app.base, "page": MagicMock(),
+               "render": lambda: None, "notify": lambda m: None, "state": {}, "posts": []})
+assert _panels.session_read("instagram", {"user": "agaeb.elbahr"}) == {"followers": 223}
+assert _seen and _seen[0] == "https://www.instagram.com/agaeb.elbahr"
+_page = {"text": "Log in to Instagram", "title": "Login"}
+try:
+    _panels.session_read("instagram", {"user": "agaeb.elbahr"})
+    raise AssertionError("should fail")
+except ValueError as _error:
+    assert "إنستجرام" in str(_error) and "المتصفح" in str(_error)
+_page = {"text": "Just a moment...", "title": ""}
+try:
+    _panels.session_read("rumble", {"user": "agaebalbahr"})
+    raise AssertionError("should fail")
+except ValueError as _error:
+    assert "Cloudflare" in str(_error)
+assert _panels.session_panel("youtube", {}, {}) == []
+_cards = _panels.session_panel("instagram", {}, {})
+assert any(getattr(c, "data", None) == "session-read-instagram" for c in walk(_cards[0]))
+print("session read ok")
+
 print("smoke test ok")
