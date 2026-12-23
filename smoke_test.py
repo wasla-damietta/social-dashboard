@@ -1571,30 +1571,71 @@ assert any(isinstance(c, ft.Text) and "محتاجة تطبيق مطوّر" in (c
            for c in [c for root in [desk8.add.call_args[0][0]] for c in walk(root)])
 _one(desk8, "linker-row-tiktok").on_click(None)
 _one(desk8, "linker-user").on_change(MagicMock(control=MagicMock(value="@a7d7hh")))
-_one(desk8, "linker-password").on_change(
-    MagicMock(control=MagicMock(value="S3cret-Pass-123")))
-_one(desk8, "linker-start").on_click(None)
-# اتوقف عند كود التحقق وطلب الكود
-assert _one(desk8, "linker-code")
-_logs = [c.value for root in [desk8.add.call_args[0][0]] for c in walk(root)
-         if getattr(c, "data", None) == "linker-log"]
-assert any("كتبت الباسورد" in line for line in _logs)
-assert any("طلب كود تحقق" in line for line in _logs)
+# ممنوع إدخال بيانات دخول بالنيابة عنه: مفيش خانة باسورد ولا كود ولا زر ربط تلقائي
+assert not [c for root in [desk8.add.call_args[0][0]] for c in walk(root)
+            if getattr(c, "data", None) in ("linker-password", "linker-start",
+                                            "linker-code", "linker-code-go")]
+_one(desk8, "linker-open-only").on_click(None)
 assert _browser.opened[0] == "https://www.tiktok.com/login"
-assert (0, "@a7d7hh") in _browser.filled and (1, "S3cret-Pass-123") in _browser.filled
-# الباسورد مش ظاهر في أي نص على الشاشة
-assert not any(isinstance(c, ft.Text) and "S3cret-Pass-123" in (c.value or "")
-               for root in [desk8.add.call_args[0][0]] for c in walk(root))
-# الكود بيكمّل لوحده لحد ما يتأكد من الجلسة
-_one(desk8, "linker-code").on_change(MagicMock(control=MagicMock(value="123456")))
-_one(desk8, "linker-code-go").on_click(None)
+assert _browser.filled == []  # مفيش أي ملء حقول
+_browser.pages = [PROFILE_PAGE]
+_one(desk8, "linker-check").on_click(None)
 assert _one(desk8, "linker-done").value.startswith("مربوط: تيك توك")
 _linked = _store8["accounts"]["tiktok"]
 assert _linked["linked"] is True and _linked["name"].startswith("ADHAM")
-assert _linked["password"] != "S3cret-Pass-123"  # متخزن مشفّر
-assert _linked["password"].startswith(("dpapi1:", "plain:"))
-assert any("تطبيق مطوّر" in line for root in [desk8.add.call_args[0][0]] for c in walk(root)
-           for line in ([c.value] if getattr(c, "data", None) == "linker-log" else []))
+
+# ---------- الشات: «اربط فيسبوك» يفتح صفحة الدخول ويكمّل لحد شاشة الدخول ----------
+_browser.pages = [LOGIN_PAGE]
+_browser.opened.clear()
+_browser.filled.clear()
+_one(desk8, "agent-command").on_change(MagicMock(control=MagicMock(value="اربط فيسبوك")))
+_one(desk8, "agent-dispatch").on_click(None)
+_link_msgs = [c.value for root in [desk8.add.call_args[0][0]] for c in walk(root)
+              if isinstance(c, ft.Text) and "شاشة دخول" in (c.value or "")]
+assert _link_msgs and "مش هكتب اسم مستخدم ولا باسورد" in _link_msgs[0]
+assert _browser.opened[-1].startswith("https://www.facebook.com")
+assert _browser.filled == []
+# قبل الدخول: التحقق يقول لسه على شاشة الدخول
+_one(desk8, "agent-link-check-facebook").on_click(None)
+_late = [c.value for root in [desk8.add.call_args[0][0]] for c in walk(root)
+         if isinstance(c, ft.Text) and "لسه على شاشة دخول" in (c.value or "")]
+assert _late
+# بعد ما يسجّل بنفسه: التحقق يقول الحساب ظهر متصل
+_browser.pages = [{"title": "ADHAM", "url": "https://www.facebook.com/profile.php?id=1",
+                   "text": "ADHAM\nالصفحة الشخصية", "fields": []}]
+_one(desk8, "agent-link-check-facebook").on_click(None)
+_ok = [c.value for root in [desk8.add.call_args[0][0]] for c in walk(root)
+       if isinstance(c, ft.Text) and "ظهر متصل" in (c.value or "")]
+assert _ok and "فيسبوك" in _ok[0]
+
+# ---------- استوديو الصور والفيديو: سطر واحد → مزوّد تلقائي ----------
+import panels as _ps
+assert _ps.studio_prompt("قهوة على طاولة", "image", ("ستوري 1080x1920", 1080, 1920)) \
+    .startswith("قهوة على طاولة، تصوير فوتوغرافي")
+_nav8.selected_index = 11
+_nav8.on_change(MagicMock(control=_nav8))
+_st = [c for root in [desk8.add.call_args[0][0]] for c in walk(root)]
+assert any(getattr(c, "data", None) == "studio-line" for c in _st)
+assert any(getattr(c, "data", None) == "studio-go" for c in _st)
+assert any(str(getattr(c, "data", "")).startswith("studio-size-") for c in _st)
+assert not any(getattr(c, "data", None) == "studio-provider" for c in _st)
+_one(desk8, "studio-line").on_change(MagicMock(control=MagicMock(value="قهوة سادة")))
+app.Router = _FakeMediaRouter  # نفس مولّد الصور الموجود، من غير شبكة
+_one(desk8, "studio-go").on_click(None)
+assert _made["image"] == 2
+assert any(str(getattr(c, "data", "")).startswith("studio-download-")
+           for c in [x for root in [desk8.add.call_args[0][0]] for x in walk(root)])
+_one(desk8, "studio-kind-video").on_click(None)
+_one(desk8, "studio-line").on_change(MagicMock(control=MagicMock(value="موجة على البحر")))
+_one(desk8, "studio-go").on_click(None)
+assert "مفتاح Pollinations" in _one(desk8, "studio-error").value
+_one(desk8, "studio-advanced").on_click(None)
+assert any(getattr(c, "data", None) == "studio-provider"
+           for c in [x for root in [desk8.add.call_args[0][0]] for x in walk(root)])
+app.Router = _orig_router2
+_nav8.selected_index = 1
+_nav8.on_change(MagicMock(control=_nav8))
+
 # ---------- إدارة المنصات: تاب + قراءة + إجراء بعد «نفّذ» ----------
 COMPOSER = {"title": "Facebook", "url": "https://www.facebook.com/@a7d7hh",
             "text": "أهلاً بيكم في الصفحة\nآخر منشور النهاردة",

@@ -3003,6 +3003,11 @@ def main(page: ft.Page):
             return
         key = agents_mod.choose(command)
         item = agents_mod.find(data["items"], key)
+        if key == "linker" and panel("chat_link")(command, data):
+            data["active"], data["note"] = key, "فتحت صفحة الربط — سجّل دخولك انت"
+            agents_save()
+            render()
+            return
         data["main"].append({"role": "user", "text": command})
         chat = panel("agents_chat")()
         chat["messages"].append({"role": "user", "text": command,
@@ -3069,7 +3074,9 @@ def main(page: ft.Page):
             ft.Column([ft.Text(who, size=10, color=MUTED),
                        ft.Text(text, size=12, selectable=True,
                                text_align=ft.TextAlign.RIGHT),
-                       *link_buttons(text, "agent-link")], spacing=2),
+                       *link_buttons(text, "agent-link"),
+                       *([panel("link_button")(message["link"])]
+                         if message.get("link") else [])], spacing=2),
             bgcolor=BLUE if mine else CARD, border_radius=10, padding=10)
 
     def panel(name):
@@ -3088,8 +3095,8 @@ def main(page: ft.Page):
             "agents_save": agents_save, "agent_dispatch": agent_dispatch, "re": re, "MUTED": MUTED,
             "CARD": CARD, "GREEN": GREEN, "CYAN": CYAN, "BLUE": BLUE,
             "PURPLE": PURPLE, "LINE": LINE, "BG": BG, "CATEGORIES": CATEGORIES, "title": title, "box": box,
-            "active_user": active_user, "publishers": publishers, "pub_creds": pub_creds,
-            "setup_plugin": setup_plugin, "open_plugins": open_plugins, "ai_keys": ai_keys,
+            "publishers": publishers, "pub_creds": pub_creds,
+            "setup_plugin": setup_plugin, "open_plugins": open_plugins,
             "PROVIDERS": PROVIDERS, "PUBLISHERS": PUBLISHERS,
             "plugin_key": plugin_key, "AI_TOOLS": AI_TOOLS,
             "TOOL_URL": TOOL_URL, "KEY_NAME": KEY_NAME})[name]
@@ -4497,7 +4504,7 @@ def main(page: ft.Page):
 
     def home():
         body = {"hub": home_hub, "panel": home_panel}.get(layout_name(), home_classic)()
-        return [user_bar(), *body]
+        return [user_bar(), panel("status_line")(), *body]
 
     def post_state(key):
         """حالة آخر منشور للمنصة: (النص، اللون)."""
@@ -4850,7 +4857,7 @@ def main(page: ft.Page):
     if desktop:
         views = [home, agents_screen, content_tab, reports, index, games_tab,
                  lambda: plugins_view(False), ai_tab, browser_view, settings,
-                 lambda: panel("library_view")()]
+                 lambda: panel("library_view")(), lambda: panel("media_studio")()]
         TAB.update(agents=1, content=2, reports=3, index=4, games=5, plugins=6, ai=7,
                    browser=8, settings=9)
         BROWSER_TAB = 8
@@ -4919,7 +4926,8 @@ def main(page: ft.Page):
                                    (3, ft.Icons.BAR_CHART, "التقارير")]),
             ("المنصات", [(4, ft.Icons.EXPLORE, "الفهرس"),
                          (5, ft.Icons.SPORTS_ESPORTS, "الألعاب والبث")]),
-            ("الأدوات", [(10, ft.Icons.STOREFRONT, "مكتبة البلجنات"),
+            ("الأدوات", [(11, ft.Icons.AUTO_AWESOME, "استوديو التوليد"),
+                         (10, ft.Icons.STOREFRONT, "مكتبة البلجنات"),
                          (6, ft.Icons.EXTENSION, "بلجنات النشر"),
                          (7, ft.Icons.SMART_TOY, "الذكاء"),
                          (8, ft.Icons.PUBLIC, "المتصفح")]),

@@ -3,6 +3,7 @@
 الكود هنا module-level وبيسحب احتياجاته من main() وقت النداء عبر build(env)،
 عشان main.py يفضل صغير والملفات تترفع على GitHub من غير حد الحجم.
 """
+import base64
 import os
 import re
 import time
@@ -172,6 +173,483 @@ def media_assistant(kind):
                                   color="#FFFFFF", on_click=lambda e: media_to_post(kind)),
             ], wrap=True)], horizontal_alignment=ft.CrossAxisAlignment.CENTER)))
     return items
+
+# ---------- اختبار مزوّد حقيقي: شغال ولا لأ، وزمن الاستجابة، والسبب الحقيقي ----------
+TEST_CAUSE = {"auth": "مفتاح غلط أو مرفوض", "quota": "خلص الحد أو الرصيد",
+              "net": "مشكلة شبكة", "none": "مفيش مزوّد جاهز", "error": "مش متاح"}
+
+
+def provider_tests():
+    if "provider_tests" not in state:
+        state["provider_tests"] = {}
+    return state["provider_tests"]
+
+
+def provider_test(provider_key):
+    """طلب حقيقي صغير على المزوّد: بيرجع شغال + الزمن، أو الخطأ الحقيقي مصنّف."""
+    provider = PROVIDERS.get(provider_key)
+    if not provider:
+        return {"ok": False, "text": "مزوّد غير معروف", "ms": 0}
+    entries = [e for e in (ai_keys().get(provider_key) or [])
+               if (e.get("key") or "").strip()]
+    if not entries and not provider.ready([]):
+        return {"ok": False, "text": "محتاج مفتاح", "ms": 0, "need": True}
+    creds = {"key": entries[0]["key"]} if entries else {"key": ""}
+    started = time.monotonic()
+
+    def elapsed():
+        return int((time.monotonic() - started) * 1000)
+
+    try:
+        if provider.models_of(TEXT):
+            provider.chat(creds, "اختبار سريع", [("user", "اكتب كلمة: تمام")])
+        elif provider.models_of(IMAGE):
+            provider.generate(creds, "test", (256, 256))
+        else:
+            return {"ok": True, "text": "الفيديو مش بيتختبر (مكلف)", "ms": 0}
+    except ProviderError as error:
+        return {"ok": False, "text": TEST_CAUSE.get(getattr(error, "cause", "error"),
+                                                    str(error)[:50]), "ms": elapsed()}
+    except (ValueError, OSError) as error:
+        return {"ok": False, "text": TEST_CAUSE["net"] + ": " + str(error)[:40],
+                "ms": elapsed()}
+    return {"ok": True, "text": "شغال", "ms": elapsed()}
+
+
+def provider_test_run(provider_key):
+    """يشغّل الاختبار في خيط منفصل ويحدّث الشاشة."""
+    def work():
+        provider_tests()[provider_key] = provider_test(provider_key)
+        render()
+
+    page.run_thread(work)
+
+
+def provider_test_all(e=None):
+    def work():
+        keys = ai_keys() or {}
+        for key, provider in PROVIDERS.items():
+            if (keys.get(key) or []) or provider.ready([]):
+                provider_tests()[key] = provider_test(key)
+        render()
+
+    page.run_thread(work)
+
+
+def provider_test_badge(provider_key):
+    """شارة نتيجة الاختبار: شغال + الزمن، أو السبب الحقيقي."""
+    done = provider_tests().get(provider_key)
+    if not done:
+        return ft.Container(ft.Text("لسه ما اتختبرش", size=10, color=MUTED),
+                            data=f"lib-test-state-{provider_key}")
+    color = GREEN if done.get("ok") else "#FF6B7A"
+    text = done.get("text") or ""
+    if done.get("ok") and done.get("ms"):
+        text = f"{text} · {done['ms']}ms"
+    return ft.Container(ft.Text(text, size=10, color=color),
+                        data=f"lib-test-state-{provider_key}")
+
+
+def status_line():
+    """سطر حالة في الرئيسية: كام مزوّد جاهز وكام محتاج مفتاح."""
+    keys = ai_keys_now()
+    tests = provider_tests()
+    ready = need = bad = 0
+    for key, provider in PROVIDERS.items():
+        done = tests.get(key) or {}
+        if done and not done.get("ok"):
+            bad += 1
+        elif (keys.get(key) or []) or provider.ready([]):
+            ready += 1
+        else:
+            need += 1
+    text = f"{ready} مزوّد جاهز · {need} محتاج مفتاح"
+    if bad:
+        text += f" · {bad} فيه مشكلة"
+    return ft.Row([ft.Icon(ft.Icons.SMART_TOY, size=14, color=CYAN),
+                   ft.Text(text, size=11, color=GREEN if not bad else "#FFC531",
+                           data="providers-status"),
+                   ft.TextButton("اختبر الكل", data="providers-test-all",
+                                 style=ft.ButtonStyle(color=MUTED),
+                                 on_click=provider_test_all)], spacing=6)
+
+
+# ---------- استوديو الصور والفيديو: سطر واحد → برومبت كامل → مزوّد تلقائي ----------
+STUDIO_STYLE = {
+    "image": "تصوير فوتوغرافي واقعي، إضاءة طبيعية، تفاصيل عالية، تكوين نظيف، مساحة للنص",
+    "video": "مشهد سينمائي قصير، حركة كاميرا بطيئة، إضاءة طبيعية، مناسب للريلز",
+}
+
+
+def studio_state():
+    if "studio" not in state:
+        state["studio"] = {"kind": "image", "size": 0, "line": "", "busy": False,
+                           "error": "", "advanced": False, "provider": "", "made": "",
+                           "note": ""}
+    return state["studio"]
+
+
+def studio_sizes(kind):
+    return VIDEO_SIZES if kind == "video" else IMAGE_SIZES
+
+
+def studio_prompt(line, kind, size):
+    """الوصف الكامل اللي التطبيق بيبعته، مبني من السطر الواحد."""
+    line = (line or "").strip().rstrip(".،")
+    return f"{line}، {STUDIO_STYLE[kind]}، {size[0]}"
+
+
+def studio_keyed():
+    return bool([e for e in (ai_keys().get("pollinations") or [])
+                 if (e.get("key") or "").strip()])
+
+
+def studio_files(limit=12):
+    """سجل النتائج من مجلد الوسائط الفعلي، الأحدث الأول."""
+    found = []
+    try:
+        names = os.listdir(media_folder())
+    except OSError:
+        return []
+    for name in names:
+        low = name.lower()
+        kind = "video" if low.startswith("video") else ("image" if low.startswith("image")
+                                                        else "")
+        if not kind:
+            continue
+        path = os.path.join(media_folder(), name)
+        if os.path.isfile(path):
+            found.append((os.path.getmtime(path), kind, path))
+    found.sort(reverse=True)
+    return found[:limit]
+
+
+def studio_download(path):
+    """ينسخ الملف لمجلد التنزيلات ويقول المسار."""
+    if not path or not os.path.exists(path):
+        notify("الملف مش موجود")
+        return
+    target = os.path.join(os.path.expanduser("~"), "Downloads")
+    try:
+        os.makedirs(target, exist_ok=True)
+        done = os.path.join(target, os.path.basename(path))
+        with open(path, "rb") as source, open(done, "wb") as sink:
+            sink.write(source.read())
+        notify("اتنزّل في: " + done)
+    except OSError as error:
+        notify(f"مش قادر أنزّل: {error} — الملف في {path}")
+
+
+def studio_to_post(path, kind, text):
+    """يضيف الملف كمسودة في المحتوى ويفتح شاشة النشر."""
+    if not path or not os.path.exists(path):
+        notify("الملف مش موجود")
+        return
+    post = {"id": max((p["id"] for p in posts), default=0) + 1, "profile": active_user(),
+            "title": (text or ("صورة" if kind == "image" else "فيديو"))[:60], "text": text,
+            "platform": "", "date": "", "status": "مسودة"}
+    post["image" if kind == "image" else "video"] = path
+    posts.append(post)
+    page.client_storage.set("posts", posts)
+    state["view"] = "publish"
+    notify("اتحفظ في المحتوى كمسودة — كمّل النشر من هنا")
+    render()
+
+
+def studio_generate():
+    st = studio_state()
+    line = (st["line"] or "").strip()
+    if not line:
+        notify("اكتب سطر واحد الأول")
+        return
+    if st["busy"]:
+        return
+    kind = st["kind"]
+    sizes = studio_sizes(kind)
+    size = sizes[st["size"] % len(sizes)]
+    prompt = studio_prompt(line, kind, size)
+    if kind == "video" and not st["provider"] and not studio_keyed():
+        st["error"] = ("توليد الفيديو محتاج مفتاح Pollinations sk_ — الصور بتشتغل بلا مفتاح. "
+                       "المفتاح من enter.pollinations.ai وبتحطه في «مزوّدي الذكاء».")
+        render()
+        return
+    st.update(busy=True, error="", made="", note="")
+    render()
+
+    def work():
+        try:
+            used = prompt
+            if arabic_prompt(prompt):
+                try:  # الموديلات المجانية بتفهم الإنجليزي بس
+                    done = router(TEXT).text(TRANSLATE_SYSTEM, [("user", prompt)])
+                    used = done.value.strip() or prompt
+                except ProviderError:
+                    pass
+            pin = st["provider"] or None
+            result = (router(IMAGE, pin=pin).image(used, (size[1], size[2])) if kind == "image"
+                      else router(VIDEO, pin=pin).video(used, (size[1], size[2]), 4))
+            media = result.value
+            path = os.path.join(media_folder(),
+                                f"{kind}-{datetime.now():%Y%m%d-%H%M%S}{media.extension}")
+            with open(path, "wb") as handle:
+                handle.write(media.data)
+            st.update(made=path, note=result.note or "")
+        except (ProviderError, ValueError, OSError) as error:
+            st["error"] = str(error) or "تعذر التوليد"
+        finally:
+            st["busy"] = False
+            render()
+
+    page.run_thread(work)
+
+
+def studio_thumb(path, width=210, height=170):
+    """صورة مصغّرة من بايتات الملف نفسه (تشتغل على الويندوز وفي المتصفح)."""
+    try:
+        if os.path.getsize(path) <= 4 * 1024 * 1024:
+            with open(path, "rb") as handle:
+                return ft.Image(src_base64=base64.b64encode(handle.read()).decode(),
+                                width=width, height=height, fit=ft.ImageFit.COVER,
+                                border_radius=12)
+    except OSError:
+        pass
+    return ft.Container(ft.Icon(ft.Icons.BROKEN_IMAGE, size=34, color=MUTED), width=width,
+                        height=height, bgcolor="#0A0F35", border_radius=12,
+                        alignment=ft.alignment.center)
+
+
+def media_studio():
+    """تبويب التوليد: سطر واحد، والمزود بيتختار لوحده (المجاني الأول)."""
+    st = studio_state()
+    kind = st["kind"]
+    sizes = studio_sizes(kind)
+    chosen = sizes[st["size"] % len(sizes)]
+    full = studio_prompt(st["line"], kind, chosen)
+
+    def pick_kind(value):
+        st.update(kind=value, size=0, error="")
+        render()
+
+    def pick_size(index):
+        st.update(size=index)
+        render()
+
+    def toggle_advanced(e=None):
+        st["advanced"] = not st["advanced"]
+        render()
+
+    def seg(label, value, icon):
+        on = kind == value
+        return ft.ElevatedButton(label, icon=icon, data=f"studio-kind-{value}",
+                                 bgcolor=PURPLE if on else CARD, color="#FFFFFF",
+                                 on_click=lambda e, v=value: pick_kind(v))
+
+    chips = [ft.ElevatedButton(size[0], data=f"studio-size-{index}", height=30,
+                               bgcolor=PURPLE if index == st["size"] % len(sizes) else CARD,
+                               color="#FFFFFF", on_click=lambda e, i=index: pick_size(i))
+             for index, size in enumerate(sizes)]
+    form = [
+        ft.Row([seg("صورة", "image", ft.Icons.IMAGE), seg("فيديو", "video", ft.Icons.MOVIE),
+                ft.Container(expand=True),
+                ft.Container(ft.Text("المزوّد تلقائي · المجاني الأول", size=10, color=CYAN),
+                             bgcolor="#0E1440", border_radius=8,
+                             padding=ft.padding.symmetric(3, 8))], spacing=8),
+        ft.Row([ft.TextField(value=st["line"], expand=True, text_size=13,
+                             data="studio-line", border_radius=12, filled=True,
+                             bgcolor="#0A0F35",
+                             label="اكتب سطر واحد بس — التطبيق يبني الوصف الكامل ويولّد",
+                             on_change=lambda e: st.__setitem__("line",
+                                                                e.control.value or "")),
+                ft.ElevatedButton("ولّد", icon=ft.Icons.AUTO_AWESOME, height=48,
+                                  data="studio-go", bgcolor=PURPLE, color="#FFFFFF",
+                                  disabled=st["busy"],
+                                  on_click=lambda e: studio_generate())], spacing=10),
+        ft.Row([ft.Text("المقاس:", size=11, color=MUTED), *chips, ft.Container(expand=True),
+                ft.TextButton("إعدادات متقدمة (اختيار المزوّد يدوي)", icon=ft.Icons.TUNE,
+                              data="studio-advanced", style=ft.ButtonStyle(color=MUTED),
+                              on_click=toggle_advanced)], spacing=8),
+    ]
+    if st["advanced"]:
+        options = [k for k, p in PROVIDERS.items() if p.models_of(IMAGE if kind == "image"
+                                                                  else VIDEO)]
+        form.append(ft.Row([
+            ft.Dropdown(label="المزوّد", value=st["provider"], width=220, text_size=12,
+                        data="studio-provider",
+                        options=[ft.dropdown.Option("", "تلقائي (المجاني الأول)"),
+                                 *[ft.dropdown.Option(k, PROVIDERS[k].name) for k in options]],
+                        on_change=lambda e: (st.__setitem__("provider",
+                                                            e.control.value or ""),
+                                             render())),
+            ft.Text("سايبه على «تلقائي» = بيختار المجاني اللي بيشتغل من غير مفتاح.",
+                    size=10, color=MUTED)], spacing=8, wrap=True))
+    form.append(ft.Row([ft.Icon(ft.Icons.AUTO_FIX_HIGH, size=14, color=CYAN),
+                        ft.Text("الوصف الكامل اللي بيتبعت: " + full, size=10, color=MUTED,
+                                data="studio-prompt")], spacing=6, wrap=True))
+    if kind == "video":
+        keyed = studio_keyed() or bool(st["provider"])
+        form.append(ft.Row([ft.Icon(ft.Icons.CHECK_CIRCLE if keyed else ft.Icons.ERROR_OUTLINE,
+                                    size=14, color=GREEN if keyed else "#FFC531"),
+                            ft.Text("الفيديو جاهز بالمفتاح المحفوظ" if keyed else
+                                    "فيديو: محتاج مفتاح Pollinations sk_ — الشارة بتظهر قبل "
+                                    "التوليد مش بعده", size=10,
+                                    color=GREEN if keyed else "#FFC531")], spacing=6))
+    else:
+        form.append(ft.Row([ft.Icon(ft.Icons.CHECK_CIRCLE, size=14, color=GREEN),
+                            ft.Text("صور: بلا مفتاح · 768px + شعار — بيولّد فورًا"
+                                    if not studio_keyed() else
+                                    "صور: مفتاحك موجود — المقاس الكامل بلا شعار",
+                                    size=10, color=GREEN)], spacing=6))
+    if st["busy"]:
+        form.append(ft.ProgressBar(color=PURPLE))
+    if st["error"]:
+        form.append(ft.Text(st["error"], size=11, color="#FF6B7A", data="studio-error"))
+
+    cards = []
+    for _mtime, kind_of, path in studio_files():
+        art = (studio_thumb(path)
+               if kind_of == "image" else
+               ft.Container(ft.Icon(ft.Icons.MOVIE, size=42, color=CYAN), height=170,
+                            bgcolor="#0A0F35", border_radius=12,
+                            alignment=ft.alignment.center))
+        cards.append(ft.Container(ft.Column([
+            art,
+            ft.Text(os.path.basename(path), size=10, color=MUTED, max_lines=1),
+            ft.Row([ft.ElevatedButton("تنزيل", icon=ft.Icons.DOWNLOAD, height=30,
+                                      data=f"studio-download-{os.path.basename(path)}",
+                                      bgcolor="#0E1440", color=CYAN,
+                                      on_click=lambda e, p=path: studio_download(p)),
+                    ft.ElevatedButton("نشر مباشر", icon=ft.Icons.SEND, height=30,
+                                      data=f"studio-publish-{os.path.basename(path)}",
+                                      bgcolor=BLUE, color="#FFFFFF",
+                                      on_click=lambda e, p=path, k=kind_of:
+                                      studio_to_post(p, k, ""))], spacing=6)], spacing=4),
+            bgcolor="#0E1440", border=ft.border.all(1, LINE), border_radius=14, width=210))
+
+    head = [ft.Row([
+        ft.Icon(ft.Icons.AUTO_AWESOME, color=CYAN),
+        ft.Column([ft.Text("استوديو الصور والفيديو", size=20, weight=ft.FontWeight.BOLD),
+                   ft.Text("سطر واحد، والتطبيق يبني الوصف ويختار المزوّد — بعدها نزّل أو انشر",
+                           size=11, color=MUTED)], spacing=0, expand=True),
+        ft.TextButton("مفاتيح المزوّدين", icon=ft.Icons.KEY, data="studio-keys",
+                      style=ft.ButtonStyle(color=CYAN),
+                      on_click=lambda e: open_providers())])]
+    results = [ft.Row([ft.Text(f"النتائج ({len(cards)})", size=15,
+                               weight=ft.FontWeight.BOLD),
+                       ft.Container(expand=True),
+                       ft.TextButton("فتح مجلد الوسائط", icon=ft.Icons.FOLDER_OPEN,
+                                     data="studio-folder",
+                                     on_click=lambda e: open_local(media_folder()),
+                                     style=ft.ButtonStyle(color=MUTED))], spacing=8)]
+    results.append(ft.Row(cards, wrap=True, spacing=10) if cards else
+                   ft.Text("لسه مفيش نتائج — اكتب سطر واضغط «ولّد».", size=11, color=MUTED))
+    return [*head, box(ft.Column(form)), *results]
+
+
+# ---------- الشات: طلب ربط منصة → يفتح صفحة الدخول ويكمّل لحد الشاشة، والباقي على المستخدم ----------
+LINK_ALIASES = {
+    "facebook": ("فيس", "فيسبوك", "facebook", "fb"),
+    "instagram": ("انستجرام", "إنستجرام", "انستا", "instagram", "ig"),
+    "tiktok": ("تيك توك", "تيكتوك", "تيك", "tiktok"),
+    "youtube": ("يوتيوب", "youtube", "yt"),
+    "telegram": ("تليجرام", "تلجرام", "telegram", "tg"),
+    "threads": ("ثريدز", "threads"),
+    "x": ("تويتر", "twitter", "x.com"),
+    "twitch": ("تويتش", "twitch"),
+    "kick": ("كيك", "kick"),
+    "steam": ("ستيم", "steam"),
+    "discord": ("ديسكورد", "discord"),
+}
+LINK_VERBS = ("اربط", "أربط", "ربط", "وصل", "وصّل", "اضف حساب", "أضف حساب", "connect", "link")
+
+
+def link_platform(command):
+    """اسم المنصة لو الطلب طلب ربط، وإلا فاضي."""
+    text = (command or "").lower()
+    if not any(word in text for word in LINK_VERBS):
+        return ""
+    for name in LINK_ORDER:
+        words = LINK_ALIASES.get(name) or (plat_name(name), name)
+        if any(word.lower() in text for word in words):
+            return name
+    return ""
+
+
+def chat_link(command, data=None):
+    """يفتح صفحة الربط في المتصفح الداخلي ويوقف عند شاشة الدخول.
+
+    ممنوع إدخال اسم مستخدم أو باسورد أو كود تحقق بالنيابة عن المستخدم.
+    """
+    name = link_platform(command)
+    if not name:
+        return False
+    st = linker_state()
+    st.update(platform=name, error="", log=[], done="", need_code=False, user="")
+    url = login_url(name) or manager_url(name)
+    try:
+        browser_window.open_window(url, "دخول " + plat_name(name))
+        opened = "فتحت صفحة الدخول في المتصفح الداخلي."
+    except (browser_window.WindowError, OSError) as error:
+        opened = f"المتصفح مش جاهز ({error}) — الرابط: {url}"
+    link_log(f"فتحت صفحة دخول {plat_name(name)}: {url}")
+    text = (f"{opened} وقفت عند شاشة دخول {plat_name(name)}. سجّل دخولك انت هناك — "
+            "مش هكتب اسم مستخدم ولا باسورد ولا كود تحقق بالنيابة عنك. لما تخلص اضغط "
+            "«تحقق من الربط» وأنا أقولك الحساب ظهر متصل ولا لأ.")
+    said = {"role": "assistant", "text": text, "by": plat_name(name) + " · ربط",
+            "link": name}
+    if data is not None:
+        data["main"].append({"role": "user", "text": command})
+        data["main"].append(dict(said))
+    chat = agents_chat()
+    chat["messages"].append({"role": "user", "text": command, "by": "محمد",
+                             "when": f"{datetime.now():%H:%M}"})
+    chat["messages"].append({**said, "when": f"{datetime.now():%H:%M}"})
+    agents_save()
+    render()
+    return True
+
+
+def chat_link_verify(name):
+    """بعد ما المستخدم يسجّل بنفسه: يتأكد إن الحساب ظهر متصل ويقول له بالحرف."""
+    st = linker_state()
+    st["platform"] = name
+    st["error"] = ""
+    try:
+        page_data = browser_window.read_page()
+    except (browser_window.WindowError, OSError) as error:
+        return f"مش قادر أقرا المتصفح: {error}"
+    if page_says_login(page_data):
+        return (f"لسه على شاشة دخول {plat_name(name)} — كمّل تسجيل الدخول هناك "
+                "وبعدها اضغط «تحقق من الربط» تاني.")
+    title = (page_data.get("title") or "").strip()
+    first = next((line.strip() for line in (page_data.get("text") or "").splitlines()
+                  if line.strip()), "")
+    found = title or first
+    if not found:
+        return f"الصفحة مفتوحة بس مش قادر أقرا اسم الحساب على {plat_name(name)}."
+    key = linked_key(name) or name
+    accounts[key] = {**(accounts.get(key) or {}), "linked": True, "name": found[:60]}
+    store_accounts()
+    st["name"] = found[:60]
+    st["done"] = f"مربوط: {plat_name(name)} — {found[:60]}"
+    return f"تمام — {plat_name(name)} ظهر متصل: {found[:60]}"
+
+
+def link_button(name):
+    """زرار «تحقق من الربط» جوه رسالة الشات."""
+    def run(e):
+        data = agents_state()
+        message = chat_link_verify(name)
+        said = {"role": "assistant", "text": message, "by": "ربط الحسابات",
+                "when": f"{datetime.now():%H:%M}"}
+        data["main"].append(dict(said))
+        agents_chat()["messages"].append(dict(said))
+        agents_save()
+        render()
+
+    return ft.ElevatedButton("تحقق من الربط", icon=ft.Icons.VERIFIED, height=30,
+                             data=f"agent-link-check-{name}", bgcolor="#14503F",
+                             color="#FFFFFF", on_click=run)
+
 
 # ---------- مساعد ربط الحسابات ----------
 LINK_ORDER = ["youtube", "tiktok", "instagram", "facebook", "telegram", "threads",
@@ -623,7 +1101,6 @@ def linker_assistant():
     key = linked_key(name)
     creds = accounts.get(key) or {}
     saved_user = creds.get("user") or creds.get("channel") or creds.get("chat") or ""
-    has_password = bool(creds.get("password"))
     detail = [
         ft.Text(f"المنصة: {plat_name(name)}", size=13, weight=ft.FontWeight.BOLD),
         ft.Text("الدخول بيحصل على صفحة المنصة نفسها جوه المتصفح الداخلي. مفيش أي بيانات "
@@ -632,35 +1109,16 @@ def linker_assistant():
         ft.TextField(label="اسم المستخدم أو الإيميل", data="linker-user", text_size=12,
                      value=st["user"] or saved_user,
                      on_change=lambda e: st.__setitem__("user", e.control.value or "")),
-        ft.TextField(label="الباسورد (بيتخزن مشفّر لو اخترت)", data="linker-password",
-                     password=True, can_reveal_password=False, text_size=12,
-                     value="",
-                     on_change=lambda e: st.__setitem__("password", e.control.value or "")),
-        ft.Checkbox(label="احفظ الباسورد مشفّر على الجهاز (DPAPI)", data="linker-remember",
-                    value=st["remember"],
-                    on_change=lambda e: st.__setitem__("remember", bool(e.control.value))),
-        *([ft.Text("فيه باسورد محفوظ مشفّر لهذا الحساب — سيب الخانة فاضية وأنا هستخدمه.",
-                   size=10, color=CYAN)] if has_password else []),
+        ft.Text("مش هكتب اسم مستخدم ولا باسورد ولا كود تحقق بالنيابة عنك: أنا أفتح صفحة "
+                "الدخول الرسمية وأوقف عند شاشة الدخول، وانت اللي تسجّل.", size=10,
+                color="#FFC531"),
         ft.Row([
-            ft.ElevatedButton("جاري الربط..." if st["busy"] else "اربط تلقائي",
-                              icon=ft.Icons.LOGIN, data="linker-start", bgcolor=BLUE,
-                              color="#FFFFFF", disabled=st["busy"],
-                              on_click=lambda e: linker_start()),
-            ft.ElevatedButton("افتح صفحة الدخول بس", icon=ft.Icons.OPEN_IN_BROWSER,
+            ft.ElevatedButton("افتح صفحة الدخول", icon=ft.Icons.OPEN_IN_BROWSER,
                               data="linker-open-only", on_click=lambda e: linker_open_only()),
             ft.ElevatedButton("تحقق من الجلسة", icon=ft.Icons.VERIFIED, data="linker-check",
                               on_click=lambda e: linker_check()),
         ], wrap=True),
     ]
-    if st["need_code"]:
-        detail += [
-            ft.TextField(label="كود التحقق (SMS أو إيميل أو 2FA)", data="linker-code",
-                         text_size=12, value=st["code"],
-                         on_change=lambda e: st.__setitem__("code", e.control.value or "")),
-            ft.ElevatedButton("كمّل بالكود", icon=ft.Icons.PASSWORD, data="linker-code-go",
-                              bgcolor=PURPLE, color="#FFFFFF", disabled=st["busy"],
-                              on_click=lambda e: linker_send_code()),
-        ]
     detail.append(box(ft.Column([
         title("أدوات المنصة", ft.Icons.OPEN_IN_BROWSER),
         ft.Text("بفتح المنصة في تاب جوه المتصفح، بقرأ الصفحة وألخّصها، وبنفّذ إجراء بعد "
@@ -950,15 +1408,18 @@ def library_row(icon, name, note, key, action=None, action_label="إعداد",
                         bgcolor="#0E1440", data=f"lib-row-{full}")
 
 
+def ai_keys_now():
+    """مفاتيح المزوّدين من غير ما نملأ كاش ai_keys (الكاش بيتعبّى في مكانه الصح)."""
+    keys = state.get("ai_keys")
+    return keys if keys is not None else (store.load() or {})
+
+
 def key_ready(provider):
     """هل فيه مفتاح محفوظ للمزوّد ده؟ (مخزن المفاتيح أو المفتاح السريع)."""
     if not provider:
         return True
-    try:  # قراءة من غير ما نملأ كاش ai_keys (الكاش بيتعبّى في مكانه الصح)
-        keys = state.get("ai_keys")
-        if keys is None:
-            keys = store.load() or {}
-        if keys.get(provider):
+    try:
+        if (ai_keys_now() or {}).get(provider):
             return True
     except Exception:
         pass
@@ -1078,9 +1539,15 @@ def library_view():
             rows.append(library_row(
                 ft.Icons.SMART_TOY, provider.name, f"{kinds} · {len(provider.models)} موديل",
                 key, kind="ai", action=lambda: open_providers(), action_label="المفاتيح",
-                extra=ft.Container(ft.Text(f"{have} مفتاح" if have else "بلا مفتاح",
-                                           size=10, color=GREEN if have else "#FFC531"),
-                                   data=f"lib-keys-{key}")))
+                extra=ft.Row([ft.Container(ft.Text(f"{have} مفتاح" if have else "بلا مفتاح",
+                                                  size=10,
+                                                  color=GREEN if have else "#FFC531"),
+                                          data=f"lib-keys-{key}"),
+                              provider_test_badge(key),
+                              ft.TextButton("اختبر", icon=ft.Icons.BOLT,
+                                            data=f"lib-test-{key}",
+                                            on_click=lambda e, k=key:
+                                            provider_test_run(k))], spacing=6)))
         return rows
 
     body = {"platforms": pubs_rows, "agents": agent_rows, "tools": tool_rows,
@@ -1319,6 +1786,7 @@ def group_chat():
                 ft.TextButton("اعمل غيره", data=f"chat-again-{index}",
                               on_click=lambda e, m=message: agent_dispatch(
                                   "اعمل نسخة تانية من: " + m["text"])),
+                *([link_button(message["link"])] if message.get("link") else []),
             ], spacing=2))
         lines.append(ft.Column(block, spacing=2, tight=True))
     chats = data.get("chats") or []
@@ -1396,6 +1864,9 @@ def build(env):
             "chat_page": chat_page, "session_read": session_read, "session_panel": session_panel, "read_error": read_error,
             "engine_card": engine_card, "install_engine": install_engine,
             "library_view": library_view, "need_badge": need_badge,
+            "media_studio": media_studio, "chat_link": chat_link,
+            "status_line": status_line,
+            "link_button": link_button,
             "linker_assistant": linker_assistant,
             "quick_bar": quick_bar,
             "platform_strip": platform_strip,
