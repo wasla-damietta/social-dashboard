@@ -1,5 +1,6 @@
 """فحص سريع: يبني كل الشاشات والنوافذ بصفحة وهمية وبيانات اختبار."""
 from datetime import date, timedelta
+import re
 from unittest.mock import MagicMock
 
 import flet as ft
@@ -91,6 +92,24 @@ def walk(control):
 
 def everything():
     return [c for root in [page.add.call_args[0][0]] for c in walk(root)]
+
+
+def find_nav(page_obj):
+    """القائمة الجانبية على الكمبيوتر (بتتصرف زي NavigationRail)."""
+    return next(c for c in walk(page_obj.add.call_args[0][0])
+                if getattr(c, "data", None) == "side-nav").nav
+
+
+def nav_count(page_obj):
+    return len([c for c in walk(page_obj.add.call_args[0][0])
+                if re.fullmatch(r"nav-\d", str(getattr(c, "data", "")))])
+
+
+def side_nav_rows(page_obj):
+    """عناصر القائمة بالترتيب من فوق لتحت: (رقم، نص)."""
+    rows = [c for c in walk(page_obj.add.call_args[0][0])
+            if re.fullmatch(r"nav-\d", str(getattr(c, "data", "")))]
+    return [(c.data, next(t.value for t in walk(c) if isinstance(t, ft.Text))) for c in rows]
 
 
 nav = page.navigation_bar
@@ -317,25 +336,54 @@ desk.client_storage.set.side_effect = desk_store.__setitem__
 desk.run_thread.side_effect = lambda work: work()
 desk.platform = ft.PagePlatform.WINDOWS
 app.main(desk)
-assert next(c for c in walk(desk.add.call_args[0][0]) if isinstance(c, ft.NavigationRail)).visible is True \
+assert find_nav(desk).visible is True \
     and all("key" not in v and "token" not in v
             for v in (desk_store.get("accounts") or {}).values())
 page = desk
-nav = next(c for c in walk(desk.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
+nav = find_nav(desk)
 assert desk.navigation_bar is not nav  # كمبيوتر: قائمة جانبية بدل الشريط السفلي
-assert len(nav.destinations) == 10 and desk.window.width > 900
-for _tab in range(len(nav.destinations)):  # كل تبويبات الكمبيوتر تُرسم دون أخطاء
+assert nav_count(desk) == 8 and desk.window.width > 900
+# ترتيب القائمة الجانبية: من فوق لتحت زي ما اتطلب
+assert side_nav_rows(desk) == [
+    ("nav-0", "الرئيسية"), ("nav-1", "المساعدين"), ("nav-2", "المحتوى"),
+    ("nav-3", "التقارير"), ("nav-4", "المنصات"), ("nav-5", "الإضافات"),
+    ("nav-6", "المتصفح"), ("nav-7", "الإعدادات")]
+# عناوين الأقسام ظاهرة، وزر «منشور جديد» بارز
+_heads = [c for c in walk(desk.add.call_args[0][0])
+          if str(getattr(c, "data", "")).startswith("nav-head-")]
+assert [h.data for h in _heads] == ["nav-head-المحتوى والتقارير", "nav-head-المنصات",
+                                    "nav-head-الأدوات"]
+assert all(h.visible for h in _heads)
+assert any(c.data == "rail-publish" for c in walk(desk.add.call_args[0][0]))
+assert any(c.data == "rail-publish-icon" for c in walk(desk.add.call_args[0][0]))
+# زر الطيّ: القائمة بتتصغر لأيقونات والنصوص بتختفي
+_side = next(c for c in walk(desk.add.call_args[0][0])
+             if getattr(c, "data", None) == "side-nav")
+_toggle = next(c for c in walk(desk.add.call_args[0][0])
+               if getattr(c, "data", None) == "nav-collapse")
+_toggle.on_click(None)
+assert _side.width == 72 and not any(h.visible for h in _heads)
+assert not any(isinstance(c, ft.Text) and c.value == "الإعدادات" and c.visible
+               for c in walk(desk.add.call_args[0][0]))
+_toggle.on_click(None)
+assert _side.width == 216 and all(h.visible for h in _heads)
+# عناصر مش شغالة أو مكررة اتشالت من القائمة
+assert not any("النمو" in label or "الفهرس" in label for _, label in side_nav_rows(desk))
+for _tab in range(nav_count(desk)):  # كل تبويبات الكمبيوتر تُرسم دون أخطاء
     nav.selected_index = _tab
     nav.on_change(MagicMock(control=nav))
     assert desk.update.called and everything()
-nav.selected_index = 1
+nav.selected_index = 4  # المنصات: الربط + الألعاب والبث
 nav.on_change(MagicMock(control=nav))
+assert any(c.data == "plat-link" for c in everything())
+next(c for c in everything() if c.data == "plat-games").on_click(None)  # قسم الألعاب
 assert any(c.data == "games-link" for c in everything())
-nav.selected_index = 2
+nav.selected_index = 1  # المساعدين
 nav.on_change(MagicMock(control=nav))
+next(c for c in everything() if c.data == "agent-tab-ai").on_click(None)  # أدوات الذكاء
 assert next(c for c in everything() if c.data == "ai-tab-tools")
 next(c for c in everything() if c.data == "ai-tab-assistant").on_click(None)
-nav.selected_index = 8  # الإعدادات
+nav.selected_index = 7  # الإعدادات (آخر عنصر في القائمة)
 nav.on_change(MagicMock(control=nav))
 labels = [c.text for c in everything() if isinstance(c, ft.ElevatedButton)]
 assert "متابعة عجائب البحر" not in labels and "التحويل إلى حساباتي" not in labels
@@ -369,7 +417,7 @@ desk.open.assert_called()
 
 
 # الاختيار بين الشكلين من الإعدادات (نسخة الكمبيوتر)
-nav.selected_index = 8
+nav.selected_index = 7
 nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == "layout-hub").on_click(None)
 assert desk_store["layout"] == "hub"
@@ -379,7 +427,7 @@ _dh = everything()
 for control in _dh:
     control.before_update()
 assert any(c.data == "hub-new" for c in _dh)  # بلا حسابات: رسالة ربط بدل المركز
-nav.selected_index = 8
+nav.selected_index = 7
 nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == "layout-panel").on_click(None)
 assert desk_store["layout"] == "panel"
@@ -398,14 +446,14 @@ next(c for c in everything() if c.data == "panel-tile-publish").on_click(None)
 assert any(c.data == "pub-go" for c in everything())
 nav.selected_index = 0
 nav.on_change(MagicMock(control=nav))
-nav.trailing.content.on_click(None)  # زر «منشور جديد» في القائمة الجانبية
+next(c for c in everything() if c.data == "rail-publish").on_click(None)  # زر «منشور جديد» في القائمة الجانبية
 assert any(c.data == "pub-go" for c in everything())
 nav.selected_index = 0
 nav.on_change(MagicMock(control=nav))
 # القائمة الجانبية موجودة في كل شكل
 for _layout in ("classic", "hub", "panel"):
     desk_store["layout"] = _layout
-    for _tab in range(len(nav.destinations)):
+    for _tab in range(nav_count(desk)):
         nav.selected_index = _tab
         nav.on_change(MagicMock(control=nav))
         assert everything()
@@ -579,11 +627,31 @@ assert _pl.PLUGINS["facebook"].media == "image" and _pl.PLUGINS["tiktok"].media 
 
 # ---------- مزوّدو الوسائط: Pollinations ----------
 import providers as _pv
-assert set(_pv.IMAGE_PROVIDERS) == {"pollinations", "openai"} and not _pv.VIDEO_PROVIDERS
+import providers.pollinations as _pol_mod
+assert set(_pv.IMAGE_PROVIDERS) == {"pollinations", "openai"}
+assert set(_pv.VIDEO_PROVIDERS) == {"pollinations"}
 assert set(_pv.TEXT_PROVIDERS) == {"openai", "gemini", "anthropic"}
 assert _pv.PROVIDERS["openai"].models_of(_pv.IMAGE) and _pv.PROVIDERS["anthropic"].models_of(_pv.TEXT)
 _pol = _pv.PROVIDERS["pollinations"]
-assert _pol.ready([]) and _pol.kinds() == ["image"]
+assert _pol.ready([]) and _pol.kinds() == ["image", "video"]
+# الفيديو محتاج مفتاح: رسالة صريحة من غير مفتاح
+try:
+    _pol.video({}, "قطة", (1080, 1920), "google/veo-3.1-fast")
+    raise AssertionError("should fail")
+except _pv.ProviderError as error:
+    assert "مفتاح" in str(error) and error.cause == "auth"
+# وبمفتاح: بيرجّع MP4
+class _VideoResp:
+    status_code = 200
+    headers = {"content-type": "video/mp4"}
+    content = b"\x00\x00\x00\x18ftypmp42"
+    class request:
+        url = "https://gen.pollinations.ai/video/x"
+_orig_http = _pol_mod.http
+_pol_mod.http = lambda method, url, **k: _VideoResp()
+_media = _pol.video({"key": "sk-test"}, "قطة", (1080, 1920), "google/veo-3.1-fast", 4)
+assert _media.extension == ".mp4" and _media.width == 1080 and _media.height == 1920
+_pol_mod.http = _orig_http
 assert [(s[1], s[2]) for s in _pol.sizes] == [(1080, 1920), (1080, 1080), (1920, 1080)]
 
 
@@ -661,8 +729,12 @@ _fixed = _router.Router(_pv.PROVIDERS, {
     "pollinations": [{"label": "p1", "key": "k1"}], "openai": [{"label": "o", "key": "k3"}]},
     pinned={"image": "openai"})
 assert [p.key for p, _, _ in _fixed.plan(_pv.IMAGE, "image")] == ["openai", "pollinations"]
+# من غير أي مفتاح: الصور لسه بتشتغل من Pollinations المجاني
+_free = _router.Router(_pv.PROVIDERS, {})
+_free_plan = _free.plan(_pv.IMAGE)
+assert [p.key for p, _, _ in _free_plan] == ["pollinations"] and _free_plan[0][2]["key"] == ""
 try:
-    _router.Router(_pv.PROVIDERS, {}).image("x", (1080, 1920))
+    _free.text("s", [("user", "x")])  # النص محتاج مفتاح فعلاً
     raise AssertionError("should fail")
 except _PE as error:
     assert "لا يوجد مزوّد" in str(error)
@@ -690,7 +762,7 @@ app.httpx.request = lambda method, url, params=None, headers=None, **k: _get(url
 app.store.load = lambda: {"pollinations": [{"label": "أساسي", "key": "good"},
                                            {"label": "احتياطي", "key": "bad"}]}
 app.store.save = lambda keys: "/tmp/ai_keys.dat"
-nav.selected_index = 6  # تبويب المحتوى
+nav.selected_index = 2  # تبويب المحتوى
 nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == "ai").on_click(None)
 next(c for c in everything() if isinstance(c, ft.ElevatedButton) and c.text == "توليد صورة").on_click(None)
@@ -732,7 +804,7 @@ def _fake_text(creds, system, turns, model=None):
 _pv.PROVIDERS["pollinations"].generate = _capture
 _pv.PROVIDERS["openai"].chat = _fake_text
 
-nav.selected_index = 6
+nav.selected_index = 2
 nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == "ai").on_click(None)
 next(c for c in everything() if c.data == "ai-providers").on_click(None)
@@ -741,7 +813,7 @@ _d = desk.open.call_args[0][0]
 _dfind(_d, "key-label").value = "نص"
 _dfind(_d, "key-value").value = "sk-text"
 _dfind(_d, "key-save").on_click(None)
-nav.selected_index = 6
+nav.selected_index = 2
 nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == "ai").on_click(None)
 next(c for c in everything() if isinstance(c, ft.ElevatedButton) and c.text == "توليد صورة").on_click(None)
@@ -756,7 +828,7 @@ assert any(isinstance(c, ft.Text) and "a sailboat on a blue sea" in (c.value or 
 next(c for c in everything() if c.data == "ai-providers").on_click(None)
 next(c for c in everything() if str(c.data).startswith("key-edit-openai")).on_click(None)
 _dfind(desk.open.call_args[0][0], "key-drop").on_click(None)
-nav.selected_index = 6
+nav.selected_index = 2
 nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == "ai").on_click(None)
 next(c for c in everything() if isinstance(c, ft.ElevatedButton) and c.text == "توليد صورة").on_click(None)
@@ -786,7 +858,7 @@ assert desk_store["ai_pin"] == {"image": "openai"}
 assert any(isinstance(c, ft.Text) and "OpenAI" in (c.value or "") for c in everything())
 _pv.PROVIDERS["pollinations"].generate = _real_pollinations
 
-nav.selected_index = 7  # تبويب الإضافات
+nav.selected_index = 5  # تبويب الإضافات
 nav.on_change(MagicMock(control=nav))
 assert any(c.data == "plug-setup-telegram" for c in everything())
 next(c for c in everything() if c.data == "plug-add").on_click(None)
@@ -807,7 +879,7 @@ nav.selected_index = 0
 nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == "hub-new").on_click(None)
 assert any(c.data == f"pub-{_key}" for c in everything())
-nav.selected_index = 7
+nav.selected_index = 5
 nav.on_change(MagicMock(control=nav))
 next(c for c in everything() if c.data == f"plug-del-{_key}").on_click(None)
 assert desk_store["custom_plugins"] == []
@@ -882,17 +954,25 @@ desk2.client_storage.set.side_effect = desk_store.__setitem__
 desk2.run_thread.side_effect = lambda work: work()
 desk2.platform = ft.PagePlatform.WINDOWS
 app.main(desk2)
-_nav2 = next(c for c in walk(desk2.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
-assert len(_nav2.destinations) == 10
-_nav2.selected_index = 9
+_nav2 = find_nav(desk2)
+assert nav_count(desk2) == 8
+_nav2.selected_index = 6
 _nav2.on_change(MagicMock(control=_nav2))
 _controls = [c for root in [desk2.add.call_args[0][0]] for c in walk(root)]
 assert any(getattr(c, "data", None) == "browser-address" for c in _controls)
+# شريط المنصات فوق صفحة المتصفح
+assert any(getattr(c, "data", None) == "quick-facebook" for c in _controls)
+assert any(getattr(c, "data", None) == "quick-youtube" for c in _controls)
+next(c for c in _controls if getattr(c, "data", None) == "quick-toggle").on_click(None)
+assert not any(getattr(c, "data", None) == "quick-facebook"
+               for root in [desk2.add.call_args[0][0]] for c in walk(root))  # بيتقفل
+next(c for c in [c for root in [desk2.add.call_args[0][0]] for c in walk(root)]
+     if getattr(c, "data", None) == "quick-toggle").on_click(None)
 assert any(getattr(c, "data", None) == "agent-summary" for c in _controls)
 assert any(getattr(c, "data", None) == "agent-fill" for c in _controls)
 assert any(getattr(c, "data", None) in ("browser-open", "browser-outside") for c in _controls)
 assert any(isinstance(c, ft.Text) and "المحرك" in (c.value or "") for c in _controls)
-_nav2.selected_index = 8  # الإعدادات: عنوان الباك اند + سطر الجلسات
+_nav2.selected_index = 7  # الإعدادات: عنوان الباك اند + سطر الجلسات
 _nav2.on_change(MagicMock(control=_nav2))
 _settings = [c for root in [desk2.add.call_args[0][0]] for c in walk(root)]
 assert any(getattr(c, "data", None) == "api-base" for c in _settings)
@@ -1020,8 +1100,8 @@ desk3.client_storage.set.side_effect = desk_store.__setitem__
 desk3.run_thread.side_effect = lambda work: work()
 desk3.platform = ft.PagePlatform.WINDOWS
 app.main(desk3)
-_nav3 = next(c for c in walk(desk3.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
-_nav3.selected_index = 6  # المحتوى
+_nav3 = find_nav(desk3)
+_nav3.selected_index = 2  # المحتوى
 _nav3.on_change(MagicMock(control=_nav3))
 _cont = [c for root in [desk3.add.call_args[0][0]] for c in walk(root)]
 assert any(getattr(c, "data", None) == "api-status" for c in _cont)  # فلتر الحالة
@@ -1045,7 +1125,7 @@ ac.plugins = lambda base, token="": ac.plugins.__wrapped__(base, token) \
     if hasattr(ac.plugins, "__wrapped__") else [
         {"platform": "tiktok", "status": "needs_approval", "status_note": "محتاج موافقة المنصة",
          "text_limit": 2200, "hashtag_limit": 5, "max_media": 10}]
-_nav3.selected_index = 7  # الإضافات
+_nav3.selected_index = 5  # الإضافات
 _nav3.on_change(MagicMock(control=_nav3))
 _plug = [c for root in [desk3.add.call_args[0][0]] for c in walk(root)]
 next(c for c in _plug if getattr(c, "data", None) == "plug-api").on_click(None)
@@ -1056,7 +1136,7 @@ assert any(isinstance(c, ft.Text) and "2200 حرف" in (c.value or "") for c in 
 # النشر عبر الباك اند + سطر adaptation
 _nav3.selected_index = 0
 _nav3.on_change(MagicMock(control=_nav3))
-_nav3.trailing.content.on_click(None)  # «منشور جديد»
+next(c for c in walk(desk3.add.call_args[0][0]) if getattr(c, "data", None) == "rail-publish").on_click(None)  # «منشور جديد»
 _pub = [c for root in [desk3.add.call_args[0][0]] for c in walk(root)]
 next(c for c in _pub if getattr(c, "data", None) == "pub-text").on_change(
     MagicMock(control=MagicMock(value="نص تجريبي")))
@@ -1088,15 +1168,15 @@ desk4.client_storage.set.side_effect = desk_store.__setitem__
 desk4.run_thread.side_effect = lambda work: work()
 desk4.platform = ft.PagePlatform.WINDOWS
 app.main(desk4)
-_nav4 = next(c for c in walk(desk4.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
+_nav4 = find_nav(desk4)
 
-_nav4.selected_index = 6  # المحتوى قبل الدخول: بوابة «سجّل دخول»
+_nav4.selected_index = 2  # المحتوى قبل الدخول: بوابة «سجّل دخول»
 _nav4.on_change(MagicMock(control=_nav4))
 _gate = [c for root in [desk4.add.call_args[0][0]] for c in walk(root)]
 assert any(isinstance(c, ft.Text) and "سجّل دخول" in (c.value or "") for c in _gate)
 assert not any(getattr(c, "data", None) == "api-cancel-p1" for c in _gate)
 
-_nav4.selected_index = 8  # الإعدادات: الإيميل والباسورد
+_nav4.selected_index = 7  # الإعدادات: الإيميل والباسورد
 _nav4.on_change(MagicMock(control=_nav4))
 _form = [c for root in [desk4.add.call_args[0][0]] for c in walk(root)]
 next(c for c in _form if getattr(c, "data", None) == "api-mail").on_change(
@@ -1141,8 +1221,8 @@ desk5.client_storage.set.side_effect = desk_store.__setitem__
 desk5.run_thread.side_effect = lambda work: work()
 desk5.platform = ft.PagePlatform.WINDOWS
 app.main(desk5)
-_nav5 = next(c for c in walk(desk5.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
-_nav5.selected_index = 6  # المحتوى
+_nav5 = find_nav(desk5)
+_nav5.selected_index = 2  # المحتوى
 _nav5.on_change(MagicMock(control=_nav5))
 _c5 = [c for root in [desk5.add.call_args[0][0]] for c in walk(root)]
 next(c for c in _c5 if getattr(c, "data", None) == "open-inbox").on_click(None)
@@ -1157,7 +1237,7 @@ next(c for c in _inb if getattr(c, "data", None) == "inbox-read-c1").on_click(No
 next(c for c in _inb if getattr(c, "data", None) == "inbox-sync").on_click(None)
 
 # الإحصائيات: مفيش بيانات
-_nav5.selected_index = 6
+_nav5.selected_index = 2
 _nav5.on_change(MagicMock(control=_nav5))
 _c5 = [c for root in [desk5.add.call_args[0][0]] for c in walk(root)]
 next(c for c in _c5 if getattr(c, "data", None) == "open-stats").on_click(None)
@@ -1172,7 +1252,7 @@ assert any(isinstance(c, ft.Text) and c.value == "452134" for c in _st)
 assert any(isinstance(c, ft.Text) and "التقرير الأسبوعي" in (c.value or "") for c in _st)
 
 # مكتبة الميديا
-_nav5.selected_index = 6
+_nav5.selected_index = 2
 _nav5.on_change(MagicMock(control=_nav5))
 _c5 = [c for root in [desk5.add.call_args[0][0]] for c in walk(root)]
 next(c for c in _c5 if getattr(c, "data", None) == "open-media").on_click(None)
@@ -1183,7 +1263,11 @@ print("inbox/stats/media ok")
 # ---------- المساعدون المتخصصون ----------
 import agents as ag
 
-assert len(ag.defaults()) == 5 and {a["key"] for a in ag.defaults()} == ag.KEYS
+assert len(ag.defaults()) == 8 and {a["key"] for a in ag.defaults()} == ag.KEYS
+assert {"image", "video", "linker"} <= ag.KEYS  # المساعدين الجدد
+assert ag.choose("اعمل صورة للقطة") == "image"
+assert ag.choose("عايز فيديو ريلز") == "video"
+assert ag.choose("اربط حساب تيك توك") == "linker"
 assert ag.choose("رتّب تعليقات النهاردة") == "comments"
 assert ag.choose("اعمل خطة أسبوع") == "scheduler"
 assert ag.choose("الأرقام دي معناها إيه") == "analyst"
@@ -1231,13 +1315,13 @@ desk6.client_storage.set.side_effect = desk_store.__setitem__
 desk6.run_thread.side_effect = lambda work: work()
 desk6.platform = ft.PagePlatform.WINDOWS
 app.main(desk6)
-_nav6 = next(c for c in walk(desk6.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
-_nav6.selected_index = 6
+_nav6 = find_nav(desk6)
+_nav6.selected_index = 2
 _nav6.on_change(MagicMock(control=_nav6))
 _c6 = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
 next(c for c in _c6 if getattr(c, "data", None) == "open-agents").on_click(None)
 _ag = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
-assert sum(1 for c in _ag if str(getattr(c, "data", "")).startswith("agent-card-")) == 5
+assert sum(1 for c in _ag if str(getattr(c, "data", "")).startswith("agent-card-")) == 8
 assert any(getattr(c, "data", None) == "agent-command" for c in _ag)
 assert any(getattr(c, "data", None) == "agent-system" for c in _ag)
 _banner = [c for c in _ag if getattr(c, "data", None) == "agents-context"]
@@ -1277,8 +1361,8 @@ desk7.client_storage.set.side_effect = desk_store.__setitem__
 desk7.run_thread.side_effect = lambda work: work()
 desk7.platform = ft.PagePlatform.WINDOWS
 app.main(desk7)
-_nav7 = next(c for c in walk(desk7.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
-_nav7.selected_index = 6
+_nav7 = find_nav(desk7)
+_nav7.selected_index = 2
 _nav7.on_change(MagicMock(control=_nav7))
 _c7 = [c for root in [desk7.add.call_args[0][0]] for c in walk(root)]
 next(c for c in _c7 if getattr(c, "data", None) == "open-agents").on_click(None)
@@ -1302,6 +1386,202 @@ _ag = [c for root in [desk6.add.call_args[0][0]] for c in walk(root)]
 assert any(isinstance(c, ft.Text) and "المجدول" in (c.value or "") for c in _ag)
 app.Router = _orig_router
 print("agents ok")
+# ---------- مولّد الصور ومولّد الفيديو ----------
+import providers as _pv2
+
+
+class _MediaResult:
+    def __init__(self, media):
+        self.value = media
+        self.note = "Pollinations · model · key"
+
+
+_made = {"image": 0, "video": 0}
+
+
+class _FakeMediaRouter:
+    def __init__(self, *a, **k):
+        pass
+
+    def image(self, prompt, size):
+        _made["image"] += 1
+        return _MediaResult(_pv2.Media(b"\x89PNG\r\n\x1a\n" + b"0" * 60, "image/png",
+                                       width=size[0], height=size[1]))
+
+    def video(self, prompt, size, duration=4):
+        _made["video"] += 1
+        return _MediaResult(_pv2.Media(b"\x00\x00\x00\x18ftypmp42", "video/mp4",
+                                       width=size[0], height=size[1]))
+
+    def text(self, system, turns):
+        raise _pv2.ProviderError("مفيش مفتاح نص", "none")
+
+
+_orig_router2 = app.Router
+app.Router = _FakeMediaRouter
+_orig_load8 = app.store.load
+app.store.load = lambda: {}  # من غير أي مفاتيح: الصور شغالة والفيديو لأ
+_store8 = {"mode": "own", "layout": "classic", "accounts": {}, "posts": [], "profiles":
+           [{"id": "adham", "name": "ADHAM"}], "active_user": "adham"}
+desk8 = MagicMock()
+desk8.client_storage.get.side_effect = _store8.get
+desk8.client_storage.set.side_effect = _store8.__setitem__
+desk8.run_thread.side_effect = lambda work: work()
+desk8.platform = ft.PagePlatform.WINDOWS
+app.main(desk8)
+_nav8 = find_nav(desk8)
+_nav8.selected_index = 1
+_nav8.on_change(MagicMock(control=_nav8))
+_e8 = [c for root in [desk8.add.call_args[0][0]] for c in walk(root)]
+
+
+def _panel(page_obj, data):
+    return [c for root in [page_obj.add.call_args[0][0]] for c in walk(root)
+            if getattr(c, "data", None) == data]
+
+
+def _one(page_obj, data):
+    return next(c for root in [page_obj.add.call_args[0][0]] for c in walk(root)
+                if getattr(c, "data", None) == data)
+
+
+next(c for c in _e8 if getattr(c, "data", None) == "agent-card-image").on_click(None)
+assert _one(desk8, "media-image-prompt") and _one(desk8, "media-image-go")
+_one(desk8, "media-image-prompt").on_change(MagicMock(control=MagicMock(value="قطة على سطح")))
+_one(desk8, "media-image-go").on_click(None)
+assert _made["image"] == 1
+_image_path = _one(desk8, "media-image-path").value
+assert os.path.exists(_image_path) and _image_path.endswith(".png")
+assert _one(desk8, "media-image-open") and _one(desk8, "media-image-post")
+_one(desk8, "media-image-post").on_click(None)
+assert _store8["posts"] and _store8["posts"][0]["status"] == "مسودة"
+assert _store8["posts"][0]["image"] == _image_path
+assert _store8["posts"][0]["profile"] == "adham"
+
+# مولّد الفيديو: من غير مفتاح بيقول السبب بوضوح (بمزوّد Pollinations الحقيقي)
+app.Router = _orig_router2
+next(c for c in [c for root in [desk8.add.call_args[0][0]] for c in walk(root)]
+     if getattr(c, "data", None) == "agent-card-video").on_click(None)
+assert any(isinstance(c, ft.Text) and "مفيش مفتاح Pollinations" in (c.value or "")
+           for c in [c for root in [desk8.add.call_args[0][0]] for c in walk(root)])
+_one(desk8, "media-video-prompt").on_change(MagicMock(control=MagicMock(value="موجة على البحر")))
+_one(desk8, "media-video-go").on_click(None)
+_video_error = [c.value for root in [desk8.add.call_args[0][0]] for c in walk(root)
+                if isinstance(c, ft.Text) and "مفتاح" in (c.value or "")
+                and c.color == "#FF6B7A"]
+assert _video_error and "فيديو" in _video_error[0]
+assert not [p for p in _store8["posts"] if p.get("video")]  # مفيش مسودة وهمية
+
+# ---------- مساعد ربط الحسابات: بيكمّل الدخول بنفسه ----------
+LOGIN_PAGE = {"title": "Log in", "url": "https://www.tiktok.com/login",
+              "text": "Log in to TikTok", "fields": ["INPUT email #0", "INPUT password #1",
+                                                     "BUTTON submit #2"]}
+CODE_PAGE = {"title": "تحقق", "url": "https://www.tiktok.com/login",
+             "text": "أدخل كود التحقق اللي وصلك", "fields": ["INPUT code #0", "BUTTON #1"]}
+PROFILE_PAGE = {"title": "ADHAM (@a7d7hh) | TikTok", "url": "https://www.tiktok.com/@a7d7hh",
+                "text": "ADHAM\n@a7d7hh\n1.2K متابع", "fields": []}
+
+
+class _FakeBrowser:
+    def __init__(self):
+        self.pages = [LOGIN_PAGE, CODE_PAGE, PROFILE_PAGE]
+        self.opened = []
+        self.filled = []
+        self.clicked = []
+
+    def available(self):
+        return True
+
+    def engine_name(self):
+        return "WebView2"
+
+    def open_window(self, url, title="المتصفح"):
+        self.opened.append(url)
+        return object()
+
+    def read_page(self, limit=8000):
+        return self.pages.pop(0) if self.pages else PROFILE_PAGE
+
+    def fill_field(self, index, value):
+        self.filled.append((index, value))
+        return True
+
+    def click_text(self, text):
+        self.clicked.append(text)
+        return True
+
+
+_browser = _FakeBrowser()
+_orig_browser = {name: getattr(app.browser_window, name)
+                 for name in ("available", "engine_name", "open_window", "read_page",
+                              "fill_field", "click_text")}
+for _name, _fn in (("available", _browser.available), ("engine_name", _browser.engine_name),
+                   ("open_window", _browser.open_window), ("read_page", _browser.read_page),
+                   ("fill_field", _browser.fill_field), ("click_text", _browser.click_text)):
+    setattr(app.browser_window, _name, _fn)
+_sleep, app.time.sleep = app.time.sleep, lambda seconds: None
+
+next(c for c in [c for root in [desk8.add.call_args[0][0]] for c in walk(root)]
+     if getattr(c, "data", None) == "agent-card-linker").on_click(None)
+assert _one(desk8, "linker-row-tiktok") and _one(desk8, "linker-row-youtube")
+assert any(isinstance(c, ft.Text) and "محتاجة تطبيق مطوّر" in (c.value or "")
+           for c in [c for root in [desk8.add.call_args[0][0]] for c in walk(root)])
+_one(desk8, "linker-row-tiktok").on_click(None)
+_one(desk8, "linker-user").on_change(MagicMock(control=MagicMock(value="@a7d7hh")))
+_one(desk8, "linker-password").on_change(
+    MagicMock(control=MagicMock(value="S3cret-Pass-123")))
+_one(desk8, "linker-start").on_click(None)
+# اتوقف عند كود التحقق وطلب الكود
+assert _one(desk8, "linker-code")
+_logs = [c.value for root in [desk8.add.call_args[0][0]] for c in walk(root)
+         if getattr(c, "data", None) == "linker-log"]
+assert any("كتبت الباسورد" in line for line in _logs)
+assert any("طلب كود تحقق" in line for line in _logs)
+assert _browser.opened[0] == "https://www.tiktok.com/login"
+assert (0, "@a7d7hh") in _browser.filled and (1, "S3cret-Pass-123") in _browser.filled
+# الباسورد مش ظاهر في أي نص على الشاشة
+assert not any(isinstance(c, ft.Text) and "S3cret-Pass-123" in (c.value or "")
+               for root in [desk8.add.call_args[0][0]] for c in walk(root))
+# الكود بيكمّل لوحده لحد ما يتأكد من الجلسة
+_one(desk8, "linker-code").on_change(MagicMock(control=MagicMock(value="123456")))
+_one(desk8, "linker-code-go").on_click(None)
+assert _one(desk8, "linker-done").value.startswith("مربوط: تيك توك")
+_linked = _store8["accounts"]["tiktok"]
+assert _linked["linked"] is True and _linked["name"].startswith("ADHAM")
+assert _linked["password"] != "S3cret-Pass-123"  # متخزن مشفّر
+assert _linked["password"].startswith(("dpapi1:", "plain:"))
+assert any("تطبيق مطوّر" in line for root in [desk8.add.call_args[0][0]] for c in walk(root)
+           for line in ([c.value] if getattr(c, "data", None) == "linker-log" else []))
+# ---------- إدارة المنصات: تاب + قراءة + إجراء بعد «نفّذ» ----------
+COMPOSER = {"title": "Facebook", "url": "https://www.facebook.com/@a7d7hh",
+            "text": "أهلاً بيكم في الصفحة\nآخر منشور النهاردة",
+            "fields": ["TEXTAREA #0", "BUTTON نشر #1"]}
+_browser.pages = [COMPOSER, COMPOSER, COMPOSER]
+assert _one(desk8, "manager-open") and _one(desk8, "manager-read")
+assert _one(desk8, "manager-draft-publish") and _one(desk8, "manager-draft-delete")
+_before = len(_browser.filled)
+_one(desk8, "manager-draft-publish").on_click(None)
+assert _one(desk8, "manager-draft-text")  # مسودة بس، مفيش تنفيذ
+assert len(_browser.filled) == _before
+_one(desk8, "manager-draft-text").on_change(
+    MagicMock(control=MagicMock(value="منشور تجربة من المساعد")))
+_one(desk8, "manager-execute").on_click(None)
+assert (0, "منشور تجربة من المساعد") in _browser.filled
+assert any(word in _browser.clicked for word in ("نشر", "Post", "رد", "Reply"))
+assert "منشور تجربة من المساعد" not in [c.value for c in
+                                        [c for root in [desk8.add.call_args[0][0]] for c in walk(root)]
+                                        if getattr(c, "data", None) == "linker-log"]
+_one(desk8, "manager-read").on_click(None)
+_summary = _one(desk8, "manager-summary").value
+assert _summary and "ملخص محلي" in _summary  # مفيش مفتاح نص: استخراج محلي
+_one(desk8, "manager-open").on_click(None)
+_c9 = [c for root in [desk8.add.call_args[0][0]] for c in walk(root)]
+assert any(getattr(c, "data", None) == "browser-address" for c in _c9)  # اتفتح في تاب المتصفح
+app.time.sleep = _sleep
+app.store.load = _orig_load8
+for _name, _fn in _orig_browser.items():
+    setattr(app.browser_window, _name, _fn)
+print("media + linker ok")
 # ---------- منصات الألعاب: تويتش/ستيم/ديسكورد ----------
 class _Resp:
     def __init__(self, status, body):
@@ -1376,9 +1656,10 @@ _gs.client_storage.set.side_effect = _gs_store.__setitem__
 _gs.run_thread.side_effect = lambda work: work()
 _gs.platform = ft.PagePlatform.WINDOWS
 app.main(_gs)
-_gnav = next(c for c in walk(_gs.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
-_gnav.selected_index = 1  # الألعاب والبث
+_gnav = find_nav(_gs)
+_gnav.selected_index = 4  # المنصات
 _gnav.on_change(MagicMock(control=_gnav))
+next(c for c in walk(_gs.add.call_args[0][0]) if getattr(c, "data", None) == "plat-games").on_click(None)
 _g = [c for root in [_gs.add.call_args[0][0]] for c in walk(root)]
 assert any(getattr(c, "data", None) == "live-twitch" for c in _g)
 app.FETCHERS["twitch"] = _tw_fetch
@@ -1484,8 +1765,8 @@ deskL.client_storage.set.side_effect = desk_store.__setitem__
 deskL.run_thread.side_effect = lambda work: work()
 deskL.platform = ft.PagePlatform.WINDOWS
 app.main(deskL)
-_lnav = next(c for c in walk(deskL.add.call_args[0][0]) if isinstance(c, ft.NavigationRail))
-_lnav.selected_index = 6
+_lnav = find_nav(deskL)
+_lnav.selected_index = 2
 _lnav.on_change(MagicMock(control=_lnav))
 _lc = [c for root in [deskL.add.call_args[0][0]] for c in walk(root)]
 next(c for c in _lc if getattr(c, "data", None) == "open-agents").on_click(None)
