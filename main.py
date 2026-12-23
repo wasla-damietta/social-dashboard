@@ -33,6 +33,7 @@ import browser.store as browser_store
 import browser.window as browser_window
 
 import version
+import app_log
 from update_install import (app_folder, find_payload, install_desktop_update,
                             update_script)
 
@@ -1170,7 +1171,9 @@ def main(page: ft.Page):
         if not url:
             notify("المنصة دي مش مدعومة للربط بعد")
             return
+        app_log.log("link.open", platform=base(key))
         open_link(url)
+        notify("سجّل دخولك جوه المتصفح، وبعدها «تحديث الأرقام» بيجيب القراءة الجديدة")
 
     def persist():
         """نسخة كاملة في AppData — الحسابات والأرقام تفضل بعد التحديث."""
@@ -1178,7 +1181,10 @@ def main(page: ft.Page):
             return  # بعد الاستعادة: ممنوع نحفظ فوق البيانات اللي رجعت
         try:
             store.save_snapshot({"accounts": secure.seal_all(accounts), "stats": stats,
-                                 "history": history, "posts": posts})
+                                 "history": history, "posts": posts,
+                                 "chat": state.get("chat", [])[-50:],
+                                 "agents": {k: v for k, v in (state.get("agents") or {}).items()
+                                            if k in ("items", "main", "tasks", "chats")}})
         except OSError:
             pass
 
@@ -1192,6 +1198,7 @@ def main(page: ft.Page):
     income = page.client_storage.get("income") or []
     posts = page.client_storage.get("posts") or []
     saved = store.load_snapshot()  # بيانات المستخدم في AppData: بتفضل بعد أي تحديث
+    saved_chat = (saved or {}).get("chat") or []
     if saved:
         accounts = secure.open_all(saved.get("accounts") or accounts)
         stats = saved.get("stats") or stats
@@ -1210,7 +1217,8 @@ def main(page: ft.Page):
                               "width": 0, "height": 0, "kb": 0, "prompt": "",
                               "note": "", "tried": [], "capped": "", "translated": "",
                               "size": 0}},
-             "chat": [], "chat_busy": False, "home_all": False, "panel_days": 30,
+             "chat": [tuple(m) if isinstance(m, list) else m for m in saved_chat],
+             "chat_busy": False, "home_all": False, "panel_days": 30,
              "pub": {"text": "", "sel": set(), "results": [], "busy": False, "media": "",
                      "when": ""},
              "browser": None, "nav_collapsed": False, "agent_seg": "agents",
@@ -1619,6 +1627,13 @@ def main(page: ft.Page):
         ]
         if key in errors:
             items.append(ft.Text(errors[key], color="#FFB020"))
+            if base(key) in panels.SESSION_READ:
+                items.append(ft.Row([
+                    ft.Text("الجلسة انتهت — اربط تاني وبعدها التطبيق بيجيب الأرقام لوحده.",
+                            size=11, color="#FFC531"),
+                    ft.ElevatedButton("اربط من المتصفح", icon=ft.Icons.LOGIN,
+                                      data=f"relink-{key}", bgcolor=BLUE, color="#FFFFFF",
+                                      on_click=lambda e, k=key: link_account(k))], wrap=True))
         items.append(box(chart([key])))
 
         field = ft.TextField(label="هدف المتابعين", value=str(goals.get(key, "")),
@@ -1807,7 +1822,16 @@ def main(page: ft.Page):
             rows.append(ft.Text("المنصة مش بتسمح بالقراءة من غير تطبيق مطوّر — "
                                 "سجّل دخولك وافتحها من المتصفح", size=10, color="#FFB020"))
         elif key in errors:
-            rows.append(ft.Text("غير مباشر · آخر قراءة معروفة", size=10, color="#FFB020"))
+            if base(key) in panels.SESSION_READ:
+                rows.append(ft.Text("الجلسة انتهت — اربط تاني (آخر قراءة: "
+                                    + (state.get("updated") or "—") + ")", size=10,
+                                    color="#FFB020"))
+                rows.append(ft.TextButton("اربط من المتصفح", data=f"login-{key}",
+                                          on_click=lambda e, k=key: link_account(k)))
+            else:
+                rows.append(ft.Text("غير مباشر · آخر قراءة معروفة: "
+                                    + (state.get("updated") or "—"), size=10,
+                                    color="#FFB020"))
         if base(key) in LOGIN_URLS and info.get("followers") is None:
             rows.append(ft.TextButton("ربط الحساب من المتصفح", data=f"login-{key}",
                                       on_click=lambda e, k=key: link_account(k)))
@@ -1816,8 +1840,13 @@ def main(page: ft.Page):
     def assistant_system():
         numbers = report_text(accounts, stats, history) + "\n" + "\n".join(
             weekly_summary(accounts, stats, history))
+        who = active_user() or "المستخدم"
+        linked = "، ".join(account_name(k, accounts.get(k) or {}, True)
+                          for k in list(accounts)[:8]) or "مفيش حسابات مربوطة"
         return (AI_SYSTEM + " أنت المساعد الشخصي لصاحب الحسابات، وتجيب بالعربية بإيجاز. "
-                "هذه أرقامه الحالية، ولا تخترع أرقاماً غير موجودة فيها:\n" + numbers)
+                "هذه أرقامه الحالية، ولا تخترع أرقاماً غير موجودة فيها:\n"
+                "الاسم: " + who + "\nالحسابات المربوطة: " + linked +
+                "\nإصدار التطبيق: " + str(BUILD) + "\n" + numbers)
 
     def pub_creds(key):
         return page.client_storage.get(f"pub_{key}") or {}
@@ -2197,6 +2226,7 @@ def main(page: ft.Page):
                                                      past[-10:], model_of(provider)))
                 finally:
                     state["chat_busy"] = False
+                    persist()
                     render()
 
             page.run_thread(work)
@@ -2210,7 +2240,8 @@ def main(page: ft.Page):
         chips = [ft.OutlinedButton(q, data="chat-chip", on_click=lambda e, q=q: ask(q))
                  for q in ("ما أفضل منصة نمواً؟", "اقترح 3 منشورات لهذا الأسبوع", "لخّص أرقامي")]
         bubbles = [panel("chat_bubble")(m[1], mine=(m[0] == "user"), kind=m[0],
-                                       provider=m[2] if len(m) > 2 else "") for m in chat]
+                                       provider=m[2] if len(m) > 2 else "",
+                                       note=m[3] if len(m) > 3 else "") for m in chat]
         if not chat:
             bubbles = [ft.Text("اسألني عن أرقامك، أو اطلب خطة أو منشورات جاهزة.", size=11,
                                color=MUTED),
@@ -2289,80 +2320,7 @@ def main(page: ft.Page):
         page.open(dialog)
 
     def providers_view():
-        keys = ai_keys()
-        pins = ai_pins()
-
-        def back(e):
-            state["view"] = None
-            render()
-
-        def pin(task, provider_key):
-            updated = dict(ai_pins())
-            if provider_key:
-                updated[task] = provider_key
-            else:
-                updated.pop(task, None)
-            page.client_storage.set("ai_pin", updated)
-            render()
-
-        cards = []
-        for provider_key, provider in PROVIDERS.items():
-            entries = keys.get(provider_key) or []
-            rows = [ft.Row([
-                ft.Column([ft.Text(provider.name, weight=ft.FontWeight.BOLD),
-                           ft.Text("، ".join(KIND_NAME[k] for k in provider.kinds()) or "—",
-                                   size=11, color=CYAN)], spacing=0, expand=True),
-                ft.Text(f"{len(entries)} مفتاح", size=11,
-                        color=GREEN if entries else "#FFB020")])]
-            for i, entry in enumerate(entries):
-                rows.append(ft.Row([
-                    ft.Text(entry.get("label") or "مفتاح", size=12, expand=True),
-                    ft.Text(store.mask(entry.get("key")), size=11, color=MUTED),
-                    ft.IconButton(ft.Icons.EDIT, data=f"key-edit-{provider_key}-{i}",
-                                  on_click=lambda e, k=provider_key, i=i: key_dialog(k, i))]))
-            rows.append(ft.ElevatedButton("إضافة مفتاح", icon=ft.Icons.ADD,
-                                          data=f"key-add-{provider_key}", bgcolor=BLUE,
-                                          color="#FFFFFF",
-                                          on_click=lambda e, k=provider_key: key_dialog(k)))
-            rows += [ft.Text(f"{model.label} · {KIND_NAME[model.kind]} · {price(model)}",
-                             size=11, color=MUTED) for model in provider.models]
-            cards.append(box(ft.Column(rows, spacing=6)))
-
-        def pin_row(task, label):
-            options = [ft.dropdown.Option(key="", text="الوكيل يختار (الأرخص ثم الأفضل)")]
-            options += [ft.dropdown.Option(key=key, text=provider.name)
-                        for key, provider in PROVIDERS.items() if provider.models_of(task)]
-            return ft.Dropdown(label=label, value=pins.get(task) or None, data=f"pin-{task}",
-                               options=options,
-                               on_change=lambda e, t=task: pin(t, e.control.value))
-
-        return [
-            ft.Row([ft.IconButton(ft.Icons.ARROW_BACK, on_click=back),
-                    title("مزوّدي الذكاء", ft.Icons.KEY), ft.Container(expand=True)]),
-            ft.Text("أضف أي عدد من المفاتيح لكل مزوّد. الوكيل الرئيسي يختار المزوّد والموديل "
-                    "لكل مهمة، ويبدّل تلقائياً لو فشل مفتاح أو نفد رصيده.", size=12,
-                    color=MUTED),
-            ft.Text(("المفاتيح مشفّرة بحساب ويندوز (DPAPI) داخل AppData." if store.encrypted()
-                     else "المفاتيح في ملف بصلاحيات المستخدم فقط على هذا النظام."),
-                    size=11, color=GREEN if store.encrypted() else "#FFB020"),
-            box(ft.Column([
-                ft.Text("مفتاح Gemini المجاني من aistudio.google.com/apikey", size=12,
-                        weight=ft.FontWeight.BOLD, selectable=True),
-                ft.Text("ده اللي بيخلي الشات والمساعدين يردوا فعلاً: افتح الرابط، اضغط "
-                        "Create API key، انسخ المفتاح، والصقه هنا.", size=11, color=MUTED),
-                ft.Row([ft.ElevatedButton("الصق مفتاح Gemini", icon=ft.Icons.KEY,
-                                          data="paste-gemini", bgcolor=GREEN,
-                                          color="#0B1020",
-                                          on_click=lambda e: key_dialog("gemini")),
-                        ft.TextButton("فتح aistudio.google.com/apikey",
-                                      icon=ft.Icons.OPEN_IN_NEW, data="open-aistudio",
-                                      on_click=lambda e: page.launch_url(
-                                          "https://aistudio.google.com/apikey"))],
-                       wrap=True, spacing=8)], spacing=6)),
-            box(ft.Column([title("تثبيت مزوّد لمهمة", ft.Icons.PUSH_PIN),
-                           pin_row(IMAGE, "توليد الصور"), pin_row(TEXT, "النصوص والكتابة")])),
-            *cards,
-        ]
+        return panel("providers_view")()
 
     def price(model):
         if model.cost == 0:
@@ -2504,10 +2462,11 @@ def main(page: ft.Page):
         return state["api"]
 
     def api_base():
-        return api_client.clean_base(page.client_storage.get("api_base") or "")
+        """مفيش باك اند: التطبيق محلي بالكامل، وكل نداء بيروح للمزوّد مباشرة."""
+        return ""
 
     def api_on():
-        return bool(api_base() and api_state()["token"])
+        return False  # مقفول نهائيًا — مفيش أي رد من سيرفر
 
     def api_plugin(key):
         wanted = base(key)
@@ -2822,33 +2781,21 @@ def main(page: ft.Page):
 
         def work():
             try:
-                if api_on():
-                    reply = api_client.assistant_run(
-                        api_base(), item["key"], prompt,
-                        context={"days": 30},
-                        provider=item.get("provider", ""),
-                        model=item.get("model", ""),
-                        history=item["chat"][-20:],
-                        token=api_state()["token"])
-                    answer = (reply or {}).get("reply") or ""
-                    note = " · ".join(x for x in (reply.get("provider") or "",
-                                                  reply.get("model") or "") if x) or "السيرفر"
-                    data["actions"] = agents_mod.normalize_actions(reply.get("actions"))
-                    data["missing"] = [str(x) for x in (reply.get("missing") or [])]
-                    if reply.get("needs_key"):
-                        data["error"] = "السيرفر محتاج مفتاح مزوّد — أضف مفتاح من «مزوّدي الذكاء»"
-                else:
-                    system = item["system"] + "\n\nسياق البيانات:\n" + agents_context()
-                    history = [(m.get("role", "user"), m["text"]) for m in item["chat"][-8:]]
-                    result = router(TEXT, pin=item["provider"] or None).text(
-                        system, history + [("user", prompt)])
-                    answer = result.value or ""
-                    note = result.note
-                    action = agents_mod.parse_action(answer)
-                    data["actions"] = ([{"kind": action[0], "target": action[1],
-                                         "text": action[2], "when": action[1]}]
-                                       if action else [])
-                    data["missing"] = []
+                system = item["system"] + "\n\nسياق البيانات:\n" + agents_context()
+                history = [(m.get("role", "user"), m["text"]) for m in item["chat"][-8:]]
+                app_log.log("agent.call", agent=item["key"],
+                            provider=item.get("provider") or "auto",
+                            history=len(history), prompt=prompt[:80])
+                result = router(TEXT, pin=item.get("provider") or None).text(
+                    system, history + [("user", prompt)])
+                answer = result.value or ""
+                note = result.note
+                app_log.log("agent.reply", agent=item["key"], chars=len(answer), note=note)
+                action = agents_mod.parse_action(answer)
+                data["actions"] = ([{"kind": action[0], "target": action[1],
+                                     "text": action[2], "when": action[1]}]
+                                   if action else [])
+                data["missing"] = []
                 clean = agents_mod.strip_action(answer)
                 item["chat"].append({"role": "user", "text": prompt})
                 item["chat"].append({"role": "assistant", "text": clean, "note": note})
@@ -2980,7 +2927,8 @@ def main(page: ft.Page):
             "TOOL_URL": TOOL_URL, "KEY_NAME": KEY_NAME, "ai_request": ai_request,
             "open_ai": open_ai, "assistant_system": assistant_system,
             "model_of": model_of, "open_assistant": open_assistant,
-            "open_publish": open_publish})[name]
+            "open_publish": open_publish,
+            "ai_keys": ai_keys, "key_dialog": key_dialog, "ai_pins": ai_pins})[name]
 
     def agents_view():
         data = agents_state()
@@ -2988,9 +2936,9 @@ def main(page: ft.Page):
         online = api_on()
         banner = ft.Row([
             ft.Text("●", size=11, color=GREEN if online else "#FFC531"),
-            ft.Text(("متصل بالباك اند — المساعدين بيقروا بياناتك الحقيقية" if online
-                     else "غير متصل — المساعدين بيشتغلوا على بيانات الجهاز ويقولوا إنها ناقصة"),
-                    size=11, color=GREEN if online else "#FFC531", data="agents-context")],
+            ft.Text("محلي بالكامل — المساعدين بيشتغلوا على بيانات الجهاز وبمفتاحك، "
+                    "مفيش سيرفر في النص",
+                    size=11, color=GREEN, data="agents-context")],
             wrap=True)
 
         flt = data.get("filter", "all")
@@ -4332,36 +4280,11 @@ def main(page: ft.Page):
             ft.ElevatedButton("مزوّدي الذكاء", icon=ft.Icons.KEY, data="open-providers",
                               on_click=lambda e: open_providers()),
             panel("backup_box")(),
-            ft.Text("الباك اند (اختياري)", weight=ft.FontWeight.BOLD),
-            ft.TextField(label="عنوان الباك اند", data="api-base", text_size=12,
-                         value=page.client_storage.get("api_base") or "",
-                         hint_text="https://api.example.com",
-                         on_change=lambda e: page.client_storage.set(
-                             "api_base", api_client.clean_base(e.control.value))),
-            ft.Text("فاضي: النشر يمشي مباشرة من الجهاز لكل منصة. محدد: النشر والجدولة "
-                    "يمشوا على الباك اند.", size=11, color=MUTED),
+            ft.Text("الباك اند مش مستخدم — التطبيق شغال محلي بالكامل على جهازك.",
+                    size=11, color=MUTED),
             ft.Text("جلسات المتصفح محفوظة في بروفايل WebView2 على الجهاز، "
                     "وتسجيل الدخول بيحصل جوه الصفحة نفسها.", size=11, color=MUTED),
-            *([ft.Row([ft.Text(f"مسجّل دخول: {api_state()['email']}", size=12, color=GREEN),
-                       ft.TextButton("خروج", data="api-signout",
-                                     on_click=lambda e: api_sign_out())], wrap=True)]
-              if api_state()["token"] else [
-                  ft.TextField(label="الإيميل", data="api-mail", text_size=12,
-                               value=api_state()["mail"],
-                               on_change=lambda e: api_state().__setitem__(
-                                   "mail", e.control.value or "")),
-                  ft.TextField(label="الباسورد", data="api-password", text_size=12,
-                               password=True, can_reveal_password=True,
-                               value=api_state()["password"],
-                               on_change=lambda e: api_state().__setitem__(
-                                   "password", e.control.value or "")),
-                  ft.Row([ft.ElevatedButton("دخول", data="api-login", bgcolor=BLUE,
-                                            color="#FFFFFF",
-                                            on_click=lambda e: api_sign(False)),
-                          ft.TextButton("تسجيل جديد", data="api-register",
-                                        on_click=lambda e: api_sign(True))], wrap=True),
-                  *([ft.Text(api_state()["error"], size=11, color="#FF6B7A")]
-                    if api_state()["error"] else [])]),
+            panel("diagnose_box")(),
             ft.Text("شكل الشاشة الرئيسية", weight=ft.FontWeight.BOLD),
             ft.Row([ft.ElevatedButton(
                 label, data=f"layout-{name}", color="#FFFFFF",
@@ -4952,6 +4875,7 @@ def main(page: ft.Page):
     if state["mode"]:
         refresh()
     browser_window.log("startup")  # تقرير الفحص في %APPDATA%\\SocialCounter\\browser.log
+    app_log.log("app.start", build=BUILD, accounts=len(accounts), user=active_user() or "-")
     check_update(False)
 
 if __name__ == "__main__":

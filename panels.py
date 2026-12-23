@@ -20,6 +20,7 @@ import flet as ft
 
 from providers import IMAGE, TEXT, VIDEO, ProviderError, store
 from providers import backup
+import app_log
 from providers import Router  # noqa: F401  (بيستخدمه main عبر env)
 import browser.window as browser_window
 
@@ -409,7 +410,10 @@ def studio_generate():
                                  "height": media.height or size[2],
                                  "bytes": len(media.data)})
             except OSError as error:
+                app_log.log("media.save.fail", kind=kind, error=str(error))
                 st["error"] = "اتولّد بس مش اتسجل في المكتبة: %s" % error
+            app_log.log("media.saved", kind=kind, file=os.path.basename(path),
+                        kb=len(media.data) // 1024, provider=pin or "auto")
             st.update(made=path, note=result.note or "")
         except (ProviderError, ValueError, OSError) as error:
             st["error"] = str(error) or "تعذر التوليد"
@@ -1310,11 +1314,13 @@ def session_read(name, creds):
     lowered = text.lower()
     if any(word in lowered for word in ("just a moment", "verify you are human",
                                         "log in", "sign in", "تسجيل الدخول")):
-        raise ValueError(SESSION_WHY.get(name, "") + " " + SESSION_HOW)
+        app_log.log("session.expired", platform=name)
+        raise ValueError("الجلسة انتهت — " + SESSION_WHY.get(name, "") + " " + SESSION_HOW)
     found = re.search(pattern, text)
     if not found:
         raise ValueError("مش لاقي عدد المتابعين في الصفحة — اتأكد إنك مسجّل دخول "
                          "وإن الصفحة بتاعة الحساب الصح")
+    app_log.log("session.read", platform=name, followers=session_count(found[1]))
     return {"followers": session_count(found[1])}
 
 
@@ -1325,19 +1331,26 @@ NEED_KEY_TEXT = "محتاج مفتاح Gemini أو OpenAI — من مكتبة ا
 
 
 def chat_answer(key, provider, system, text, past, model):
-    """يرد على أي رسالة: رد حقيقي، أو طلب مفتاح، أو سبب الفشل — مش سكوت أبداً."""
+    """رد حقيقي من المزوّد بمفتاح المستخدم — مفيش أي رد بديل ولا قالب جاهز.
+
+    بيرجّع (الحالة، النص، المزوّد، سطر التفاصيل): ok / need_key / error.
+    """
+    when = datetime.now().strftime("%H:%M")
     if not key:
-        return ("need_key", NEED_KEY_TEXT)
+        return ("need_key", NEED_KEY_TEXT, provider, "")
     try:
+        app_log.log("chat.call", provider=provider, model=model or "default",
+                    history=len(past or []), prompt=(text or "")[:80])
         reply = ai_request(key, system, text, provider, past, model)
     except ValueError as error:
-        return ("error", "تعذر الرد: " + str(error))
-    except Exception as error:  # شبكة أو أي عطل غير متوقع
+        app_log.log("chat.error", provider=provider, error=str(error))
+        return ("error", "مفيش رد من " + provider + ": " + str(error), provider, "")
+    except Exception as error:  # noqa: BLE001 - أي عطل غير متوقع بيتكتب بالحرف
         why = str(error) or type(error).__name__
-        if "ascii" in why or "codec" in why:
-            why = "المفتاح فيه حروف غير صالحة — الصق مفتاح المزوّد الإنجليزي زي ما هو"
-        return ("error", "تعذر الرد: " + why)
-    return ("ok", reply, provider)
+        app_log.log("chat.error", provider=provider, error=why)
+        return ("error", "مفيش رد من " + provider + ": " + why, provider, "")
+    app_log.log("chat.reply", provider=provider, chars=len(reply or ""))
+    return ("ok", reply, provider, "المزوّد: %s · %s" % (provider, when))
 
 
 def chat_bubble(text, mine=False, who="", note="", kind="", provider=""):
@@ -1349,9 +1362,9 @@ def chat_bubble(text, mine=False, who="", note="", kind="", provider=""):
                          color="#FFFFFF" if mine else "#E7EDFF"))
     if kind == "ok" and provider:
         lines.append(ft.Text("المزوّد: " + provider, size=9, color=MUTED))
-    if kind == "need_key":
-        lines.append(ft.OutlinedButton("افتح مكتبة البلجنات", icon=ft.Icons.EXTENSION,
-                                       data="chat-open-library", on_click=lambda e: open_providers()))
+    if kind in ("need_key", "error"):
+        lines.append(ft.OutlinedButton("حط مفتاح", icon=ft.Icons.KEY, data="chat-open-library",
+                                       on_click=lambda e: open_providers()))
     if note:
         lines.append(ft.Text(note, size=9, color="#CBD6FF" if mine else MUTED))
     return ft.Row([ft.Container(
@@ -1403,7 +1416,6 @@ def home_chat():
         text = (text or "").strip()
         if not text or state["chat_busy"]:
             return
-        key = "مفتاح-تجريبي-غلط"
         past = list(chat)
         chat.append(("user", text))
         state["chat_busy"] = True
@@ -1433,10 +1445,11 @@ def home_chat():
                                   on_click=lambda e: open_assistant())])]
     if state["chat_busy"]:
         head.append(ft.ProgressBar(color=PURPLE))
-    messages = [chat_bubble(t, mine=(chat_item[0] == "user"),
+    messages = [chat_bubble(chat_item[1], mine=(chat_item[0] == "user"),
                             kind=chat_item[0],
-                            provider=chat_item[2] if len(chat_item) > 2 else "")
-                for chat_item in chat[-14:] for t in [chat_item[1]]]
+                            provider=chat_item[2] if len(chat_item) > 2 else "",
+                            note=chat_item[3] if len(chat_item) > 3 else "")
+                for chat_item in chat[-14:]]
     if not chat:
         messages = [ft.Text("اسألني عن أرقامك، أو اطلب خطة أو منشورات جاهزة.",
                             size=11, color=MUTED),
@@ -2312,8 +2325,10 @@ def tool_install(name):
             with open(os.path.join(store.folder(), "tools_installed.json"), "w",
                       encoding="utf-8") as handle:
                 json.dump(done, handle, ensure_ascii=False)
+            app_log.log("tool.install", name=name, kb=got_total // 1024, path=target)
             notify(f"اتنزّلت {name} جوه التطبيق ({got_total // 1024} ك.ب) — البادج بقت جاهزة")
         except Exception as error:  # noqa: BLE001 - شبكة أو أرشيف تالف
+            app_log.log("tool.fail", name=name, error=str(error))
             notify(f"تعذر تنزيل {name}: " + (str(error) or type(error).__name__))
         finally:
             running.pop(name, None)
@@ -2901,6 +2916,39 @@ def agent_execute(message):
 
 
 
+def diagnose_box():
+    """شاشة التشخيص: آخر ٢٠٠ سطر + ويندوز + WebView2 + ffmpeg، وزرار نسخ."""
+    def copy_report(e=None):
+        try:
+            page.set_clipboard(app_log.report())
+            notify("اتنسخ تقرير التشخيص — ابعته زي ما هو")
+        except Exception:  # noqa: BLE001 - الحافظة مش متاحة
+            notify("ملف السجل: " + app_log.path())
+
+    def open_log(e=None):
+        target = app_log.path()
+        try:
+            if hasattr(os, "startfile"):
+                os.startfile(target)  # noqa: S606 - فتح السجل في Notepad
+                return
+        except OSError:
+            pass
+        notify("ملف السجل: " + target)
+
+    sample = app_log.tail(6) or "مفيش سطور بعد"
+    return box(ft.Column([
+        ft.Row([ft.Text("التشخيص", size=13, weight=ft.FontWeight.BOLD),
+                ft.Container(expand=True),
+                ft.ElevatedButton("انسخ التقرير", icon=ft.Icons.COPY, data="diag-copy",
+                                  bgcolor=BLUE, color="#FFFFFF", on_click=copy_report),
+                ft.TextButton("ملف السجل", icon=ft.Icons.DESCRIPTION, data="diag-log",
+                              on_click=open_log)]),
+        ft.Text("التقرير فيه آخر ٢٠٠ سطر + إصدار ويندوز + WebView2 + مسار ffmpeg، "
+                "ومن غير أي مفاتيح.", size=11, color=MUTED),
+        ft.Text(sample, size=10, color=MUTED, selectable=True, max_lines=6,
+                overflow=ft.TextOverflow.ELLIPSIS)], spacing=4))
+
+
 def browser_report_box(head, fix, color, open_engine):
     """بلوك تشخيص المتصفح الداخلي: السبب بالحرف + انسخ التقرير + ملف السجل."""
     def copy_report(e=None):
@@ -2944,7 +2992,7 @@ def build(env):
             "chat_page": chat_page, "session_read": session_read, "session_panel": session_panel, "read_error": read_error,
             "engine_card": engine_card, "install_engine": install_engine,
             "library_view": library_view, "need_badge": need_badge,
-            "media_studio": media_studio, "chat_link": chat_link, "home_chat": home_chat, "browser_report_box": browser_report_box, "studio_view": studio_view, "backup_box": backup_box, "tool_install": tool_install, "tool_open": tool_open, "tools_installed": tools_installed,
+            "media_studio": media_studio, "chat_link": chat_link, "home_chat": home_chat, "diagnose_box": diagnose_box, "browser_report_box": browser_report_box, "studio_view": studio_view, "backup_box": backup_box, "tool_install": tool_install, "tool_open": tool_open, "tools_installed": tools_installed,
             "shared_show": shared_show, "chat_answer": chat_answer,
             "status_line": status_line,
             "link_button": link_button,
@@ -2956,4 +3004,114 @@ def build(env):
             "group_chat": group_chat, "tasks_panel": tasks_panel,
             "agents_chat": agents_chat, "new_chat": new_chat, "pick_chat": pick_chat,
             "media_state": media_state,
-            "media_generate": media_generate}
+            "media_generate": media_generate, "providers_view": providers_view}
+
+
+def providers_view():
+    """شاشة المزوّدين من الكتالوج: تبويبات نص/صور/فيديو/صوت + بادج + مفتاح + اختبر."""
+    from providers import catalog, probe
+    registry = PROVIDERS
+    keys_all = ai_keys
+    edit_key = key_dialog
+    tab = state.get("prov_tab") or catalog.TEXT
+
+    def pick(kind):
+        state["prov_tab"] = kind
+        render()
+
+    def test_key(provider_key, index):
+        entries = keys_all().get(provider_key) or []
+        if index >= len(entries):
+            return
+        creds = {"key": entries[index].get("key") or ""}
+
+        def work():
+            app_log.log("provider.test", provider=provider_key)
+            ok, message = probe.run(provider_key, creds)
+            app_log.log("provider.test.done", provider=provider_key, ok=ok, message=message)
+            notify(("✅ " if ok else "⚠️ ") + registry[provider_key].name + ": " + message)
+        page.run_thread(work)
+
+    def key_site(link):
+        url = link if link.startswith("http") else "https://" + link
+        browser_window.open_window(url, "صفحة المفاتيح")
+
+    def card(item):
+        provider_key, name, kind, badge, line, site = item
+        ready = provider_key in registry
+        entries = keys_all().get(provider_key) or []
+        badge_chip = ft.Container(ft.Text(badge, size=9, color="#0B1020"),
+                                  bgcolor=catalog.badge_colors(badge),
+                                  padding=ft.padding.symmetric(horizontal=6, vertical=2),
+                                  border_radius=6)
+        rows = [ft.Row([ft.Text(name, size=13, weight=ft.FontWeight.BOLD),
+                        badge_chip,
+                        ft.Container(expand=True),
+                        ft.Text(f"{len(entries)} مفتاح" if entries else "بدون مفتاح", size=10,
+                                color=GREEN if entries else "#FFB020")]),
+                ft.Text(line, size=11, color=MUTED)]
+        for i, entry in enumerate(entries):
+            rows.append(ft.Row([
+                ft.Text(entry.get("label") or "مفتاح", size=11, expand=True),
+                ft.Text(store.mask(entry.get("key")), size=10, color=MUTED),
+                ft.IconButton(ft.Icons.EDIT, icon_size=15,
+                              data=f"pkey-edit-{provider_key}-{i}",
+                              on_click=lambda e, k=provider_key, i=i: edit_key(k, i))]))
+        buttons = [ft.ElevatedButton("أضف مفتاح" if not entries else "مفتاح جديد", icon=ft.Icons.ADD,
+                                     data=f"pkey-add-{provider_key}", bgcolor=BLUE,
+                                     color="#FFFFFF", height=32,
+                                     on_click=lambda e, k=provider_key: edit_key(k))]
+        if ready and probe.supported(provider_key) and entries:
+            buttons.append(ft.ElevatedButton("اختبر", icon=ft.Icons.BOLT, height=32,
+                                             data=f"ptest-{provider_key}",
+                                             bgcolor=CYAN, color="#0B1020",
+                                             on_click=lambda e, k=provider_key:
+                                             test_key(k, len(keys_all().get(k) or []) - 1)))
+        buttons.append(ft.TextButton("صفحة المفاتيح", icon=ft.Icons.OPEN_IN_NEW, height=32,
+                                     data=f"psite-{provider_key}",
+                                     on_click=lambda e, u=site: key_site(u)))
+        rows.append(ft.Row(buttons, spacing=6))
+        if not ready:
+            rows.append(ft.Text("الاتصال الفعلي بالمزوّد ده لسه مش متضاف — المفتاح بيتحفظ، "
+                                "والاختبار بيتفتح لما النداء يتضاف.", size=10, color=MUTED))
+        return box(ft.Column(rows, spacing=5))
+
+    def pin(task, provider_key):
+        updated = dict(ai_pins())
+        if provider_key:
+            updated[task] = provider_key
+        else:
+            updated.pop(task, None)
+        page.client_storage.set("ai_pin", updated)
+        render()
+
+    def pin_row(task, label):
+        pins = ai_pins()
+        options = [ft.dropdown.Option(key="", text="الوكيل يختار (الأرخص ثم الأفضل)")]
+        options += [ft.dropdown.Option(key=k, text=p.name)
+                    for k, p in registry.items() if p.models_of(task)]
+        return ft.Dropdown(label=label, value=pins.get(task) or None, data=f"pin-{task}",
+                           options=options,
+                           on_change=lambda e, t=task: pin(t, e.control.value))
+
+    tabs = [ft.Container(ft.Text(kind, size=12), padding=ft.padding.symmetric(horizontal=12, vertical=6),
+                         bgcolor=BLUE if tab == kind else "#0E1740", border_radius=8,
+                         data=f"ptab-{kind}", on_click=lambda e, k=kind: pick(k))
+            for kind in (catalog.TEXT, catalog.IMAGE, catalog.VIDEO, catalog.AUDIO)]
+    items = catalog.of(tab)
+    kinds = {catalog.TEXT: "text", catalog.IMAGE: "image", catalog.VIDEO: "video"}
+    known = {item[0] for item in items}
+    for pkey, provider in registry.items():
+        if pkey in known or not provider.models_of(kinds.get(tab, "")):
+            continue
+        cheapest = min([m.cost for m in provider.models if m.cost is not None] or [0])
+        items.insert(0, (pkey, provider.name, tab,
+                         catalog.FREE if not cheapest else catalog.PAID,
+                         (provider.help or "")[:110], provider.site or ""))
+    pins = box(ft.Column([title("تثبيت مزوّد لمهمة", ft.Icons.PUSH_PIN),
+                          pin_row("image", "توليد الصور"),
+                          pin_row("text", "النصوص والكتابة")], spacing=6))
+    return [pins, ft.Row(tabs, spacing=6),
+            ft.Text(f"{len(items)} مزوّد في «{tab}» — كل مزوّد بسطر واحد وبادج يوضّح هل هو "
+                    "مجاني أو محتاج مفتاح أو مدفوع.", size=11, color=MUTED),
+            *[card(item) for item in items]]
