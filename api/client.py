@@ -4,6 +4,8 @@
 مفتاح مدفون في الكود. كل دالة هنا بترجع بيانات الباك اند كما هي أو ترفع ApiError
 برسالة عربية قصيرة.
 """
+import json
+
 import httpx
 
 TIMEOUT = 20
@@ -41,8 +43,11 @@ def _request(base, method, path, params=None, body=None, token=""):
         if method == "GET":
             response = httpx.get(url, params=params, headers=headers, timeout=TIMEOUT)
         else:
-            response = httpx.request(method, url, json=body, headers=headers,
-                                     timeout=TIMEOUT)
+            headers["content-type"] = "application/json; charset=utf-8"
+            response = httpx.request(
+                method, url, headers=headers, timeout=TIMEOUT,
+                content=json.dumps(body, ensure_ascii=False).encode("utf-8")
+                if body is not None else b"")
     except httpx.HTTPError:
         raise ApiError("تعذر الوصول إلى الباك اند")
     if response.status_code >= 400:
