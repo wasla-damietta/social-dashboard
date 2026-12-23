@@ -21,6 +21,7 @@ from providers.base import clean_key, key_shape  # noqa: E402
 import app_log  # noqa: E402
 import settings_api  # noqa: E402
 import chats  # noqa: E402
+import content_api  # noqa: E402
 
 TOKEN = os.environ.get("SIDECAR_TOKEN") or ""
 PORT = int(os.environ.get("SIDECAR_PORT") or 0)
@@ -176,6 +177,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(chats.assistants())
         if path == "/models":
             return self._send(models())
+        if path == "/reports":
+            return self._send(content_api.reports())
+        if path == "/content":
+            return self._send(content_api.content())
         return self._send({"ok": False, "message": "مش موجود"}, 404)
 
     def do_POST(self):  # noqa: N802
@@ -200,7 +205,9 @@ class Handler(BaseHTTPRequestHandler):
                   "/chats/rename": chats.rename_chat,
                   "/assistants/set": chats.set_assistant,
                   "/assistants/add": chats.add_assistant,
-                  "/assistants/delete": chats.drop_assistant}
+                  "/assistants/delete": chats.drop_assistant,
+                  "/reports/refresh": content_api.refresh,
+                  "/content/delete": content_api.delete_item}
         handler = routes.get(path)
         if not handler:
             return self._send({"ok": False, "message": "مش موجود"}, 404)

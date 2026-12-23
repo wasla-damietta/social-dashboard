@@ -1,0 +1,120 @@
+"""المحتوى والتقارير: مكتبة المحتوى المحفوظ + أرقام المنصات.
+
+الأرقام بتتقرأ من نفس محرّك التطبيق القديم (providers/stats.py) وتتخزن في
+data.json تحت مفتاح stats، فالشاشة بتفتح على آخر أرقام معروفة وتحدّثها بطلب.
+"""
+import os
+
+import app_log
+import secure
+from providers import stats as stats_engine, store
+
+METRICS = [
+    ("followers", "المتابعين"),
+    ("posts", "المنشورات"),
+    ("views", "المشاهدات"),
+    ("likes", "الإعجابات"),
+    ("comments", "التعليقات"),
+    ("income", "الدخل"),
+]
+
+
+def _base(key):
+    return (key or "").split("#")[0].strip().lower()
+
+
+def _snapshot():
+    data = store.load_snapshot()
+    return data if isinstance(data, dict) else {}
+
+
+def _rows():
+    snapshot = _snapshot()
+    accounts = secure.open_all(snapshot.get("accounts") or {})
+    saved = snapshot.get("stats") or {}
+    rows = []
+    for key, creds in accounts.items():
+        numbers = saved.get(key) or {}
+        rows.append({
+            "key": key,
+            "platform": _base(key),
+            "name": (creds or {}).get("name") or (creds or {}).get("label") or key,
+            "profile": (creds or {}).get("profile") or "shared",
+            "followers": numbers.get("followers"),
+            "posts": numbers.get("posts"),
+            "views": numbers.get("views"),
+            "likes": numbers.get("likes"),
+            "comments": numbers.get("comments"),
+            "income": numbers.get("income"),
+            "updated": numbers.get("updated") or "",
+        })
+    rows.sort(key=lambda row: (row["platform"], row["name"]))
+    return rows
+
+
+def reports(_payload=None):
+    rows = _rows()
+    totals = {}
+    for field, _label in METRICS:
+        values = [row[field] for row in rows if isinstance(row.get(field), (int, float))]
+        totals[field] = sum(values) if values else None
+    return {"ok": True, "rows": rows, "totals": totals,
+            "metrics": [{"key": key, "label": label} for key, label in METRICS],
+            "count": len(rows)}
+
+
+def refresh(_payload=None):
+    snapshot = _snapshot()
+    accounts = secure.open_all(snapshot.get("accounts") or {})
+    saved = snapshot.get("stats") or {}
+    results = []
+    for key, creds in accounts.items():
+        platform = _base(key)
+        fetcher = stats_engine.FETCHERS.get(platform)
+        if not fetcher:
+            results.append({"key": key, "ok": False, "message": "مفيش قراءة للمنصة دي"})
+            continue
+        try:
+            numbers = fetcher(creds or {}) or {}
+            entry = {name: numbers.get(name) for name, _label in METRICS if numbers.get(name) is not None}
+            entry["updated"] = __import__("time").strftime("%Y-%m-%d %H:%M")
+            saved[key] = {**entry, "handle": numbers.get("handle") or ""}
+            results.append({"key": key, "ok": True, "numbers": entry})
+            app_log.log("reports.refresh", platform=platform, ok=True)
+        except Exception as error:  # noqa: BLE001 - السبب بيرجع بالحرف
+            message = str(error) or type(error).__name__
+            results.append({"key": key, "ok": False, "message": message})
+            app_log.log("reports.refresh", platform=platform, ok=False, error=message[:120])
+    snapshot["stats"] = saved
+    store.save_snapshot(snapshot)
+    data = reports()
+    data["results"] = results
+    return data
+
+
+def content(_payload=None):
+    items = store.load_media()
+    rows = []
+    for item in reversed(items[-300:]):
+        path = item.get("path") or ""
+        rows.append({
+            "id": item.get("id"),
+            "title": item.get("title") or item.get("name") or os.path.basename(path) or "ملف",
+            "kind": item.get("kind") or item.get("type") or "ملف",
+            "path": path,
+            "exists": bool(path) and os.path.isfile(path),
+            "size": os.path.getsize(path) if path and os.path.isfile(path) else 0,
+            "createdAt": item.get("created_at") or "",
+            "draft": bool(item.get("draft")),
+        })
+    return {"ok": True, "items": rows, "count": len(items)}
+
+
+def delete_item(payload):
+    wanted = (payload.get("id") or "").strip()
+    items = store.load_media()
+    kept = [item for item in items if item.get("id") != wanted]
+    if len(kept) == len(items):
+        return {"ok": False, "message": "العنصر مش موجود"}
+    store.save_media(kept)
+    return content()
