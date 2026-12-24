@@ -111,7 +111,9 @@
       toast(host, done && done.ok ? "الصورة اتنسخت للحافظة" : (done && done.message) || "مش قادر أنسخ الصورة",
         !(done && done.ok));
     });
-    for (const button of [copyPath, open, reveal, copyImage]) actions.appendChild(button);
+    const share = el("button", "mini primary", "شير على منصة");
+    share.addEventListener("click", () => window.SCShareTo && window.SCShareTo(item));
+    for (const button of [share, copyPath, open, reveal, copyImage]) actions.appendChild(button);
     box.appendChild(actions);
     return box;
   }
