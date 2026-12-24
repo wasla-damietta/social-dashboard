@@ -249,7 +249,9 @@ def caption(payload):
     try:
         from providers import PROVIDERS
         from providers.router import Router
-        router = Router(PROVIDERS, store.load(), free_text=True, picks=_picks())
+        # ترتيب محمد: Gemini الافتراضي، وGPT (openai) احتياطي، والباقي بعده
+        router = Router(PROVIDERS, store.load(), free_text=True, picks=_picks(),
+                        preferred=["gemini", "openai"])
         result = _with_timeout(
             lambda: router.text(CAPTION_SYSTEM, [("user", "\n".join(lines))]), 30)
         text = (result.value or "").strip()
