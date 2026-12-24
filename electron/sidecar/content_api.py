@@ -47,6 +47,8 @@ def _rows():
             "comments": numbers.get("comments"),
             "income": numbers.get("income"),
             "incomeManual": bool(numbers.get("incomeManual")),
+            "handle": numbers.get("handle") or "",
+            "error": numbers.get("error") or "",
             "updated": numbers.get("updated") or "",
         })
     rows.sort(key=lambda row: (row["platform"], row["name"]))
@@ -61,6 +63,7 @@ def reports(_payload=None):
         totals[field] = sum(values) if values else None
     return {"ok": True, "rows": rows, "totals": totals,
             "metrics": [{"key": key, "label": label} for key, label in METRICS],
+            "history": _snapshot().get("history") or {},
             "count": len(rows)}
 
 
@@ -80,10 +83,17 @@ def refresh(_payload=None):
             entry = {name: numbers.get(name) for name, _label in METRICS if numbers.get(name) is not None}
             entry["updated"] = __import__("time").strftime("%Y-%m-%d %H:%M")
             saved[key] = {**entry, "handle": numbers.get("handle") or ""}
+            if isinstance(entry.get("followers"), (int, float)):
+                day = __import__("time").strftime("%Y-%m-%d")
+                history = snapshot.get("history")
+                if not isinstance(history, dict):
+                    history = snapshot["history"] = {}
+                history.setdefault(day, {})[key] = entry["followers"]
             results.append({"key": key, "ok": True, "numbers": entry})
             app_log.log("reports.refresh", platform=platform, ok=True)
         except Exception as error:  # noqa: BLE001 - السبب بيرجع بالحرف
             message = str(error) or type(error).__name__
+            saved.setdefault(key, {})["error"] = message
             results.append({"key": key, "ok": False, "message": message})
             app_log.log("reports.refresh", platform=platform, ok=False, error=message[:120])
     snapshot["stats"] = saved
