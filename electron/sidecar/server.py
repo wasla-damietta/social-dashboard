@@ -30,6 +30,7 @@ import tools_api  # noqa: E402
 import plugins_api  # noqa: E402
 import platforms_api  # noqa: E402
 import orchestrator  # noqa: E402
+import linking_api
 import memory
 import meta_api  # noqa: E402
 import control_api  # noqa: E402
@@ -335,6 +336,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(orchestrator.list_tasks())
         if path == "/meta/test":
             return self._send(meta_api.test())
+        if path == "/linking-guide":
+            return self._send(linking_api.listing())
         if path == "/meta":
             return self._send(meta_api.catalog())
         if path == "/platforms":
@@ -388,6 +391,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/providers/model": set_pick,
                   "/providers/add-compatible": add_compatible,
                   "/providers/drop-compatible": drop_compatible,
+                  "/linking-guide/export": linking_api.export,
                   "/meta/run": meta_api.run,
                   "/meta/creds": meta_api.save_creds,
                   "/orchestrate": orchestrator.start,
