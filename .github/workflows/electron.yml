@@ -1,0 +1,201 @@
+name: Build Electron Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "الفرع اللي فيه كود الإلكترون"
+        required: false
+        default: "wasla-damietta-patch-1"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch || github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Python sidecar deps
+        run: pip install "httpx==0.27.2" "pyinstaller==6.11.1"
+
+      - name: Build the sidecar (PyInstaller onedir)
+        run: |
+          pyinstaller --noconfirm --onedir --name sidecar \
+            --paths . \
+            --distpath electron/sidecar-dist \
+            --workpath build/sidecar-work \
+            --specpath build/sidecar-spec \
+            --hidden-import providers --hidden-import providers.catalog \
+            --hidden-import providers.probe --hidden-import providers.router \
+            --hidden-import providers.store --hidden-import providers.gemini \
+            --hidden-import providers.openai --hidden-import providers.anthropic \
+            --hidden-import providers.pollinations --hidden-import app_log \
+            --hidden-import providers.provider_groups --hidden-import providers.ai_tools \
+            --hidden-import providers.platforms --hidden-import providers.meta_tools \
+            --hidden-import providers.muse --hidden-import providers.stats \
+            --hidden-import providers.backup --hidden-import orchestrator \
+            --hidden-import memory --hidden-import meta_api --hidden-import files_api \
+            --hidden-import control_api --hidden-import tools_api \
+            --hidden-import plugins_api --hidden-import platforms_api \
+            --hidden-import accounts_api --hidden-import content_api \
+            --hidden-import publish_api --hidden-import studio_api \
+            --hidden-import settings_api --hidden-import chats --hidden-import secure \
+            electron/sidecar/server.py
+          # PyInstaller --onedir بينتج مجلد sidecar جوه sidecar-dist؛ بنفرد محتواه
+          # عشان extraResources تنسخه في resources/sidecar/sidecar.exe مباشرة
+          mv electron/sidecar-dist/sidecar/* electron/sidecar-dist/
+          rmdir electron/sidecar-dist/sidecar
+          ls electron/sidecar-dist
+          test -f electron/sidecar-dist/sidecar.exe
+
+      - name: Install Electron deps
+        working-directory: electron
+        run: npm install --no-audit --no-fund
+
+      - name: Build Windows installer + portable
+        working-directory: electron
+        run: npx electron-builder --win nsis portable --publish never
+
+      - name: Verify the package (no .git, no tokens, engine in place)
+        shell: pwsh
+        run: |
+          $root = "electron/dist"
+          if (!(Test-Path $root)) { Write-Error "مفيش مخرجات بناء"; exit 1 }
+          $bad = Get-ChildItem -Recurse -Force $root | Where-Object { $_.FullName -like '*.git*' }
+          if ($bad) { $bad | ForEach-Object { Write-Host $_.FullName }; Write-Error ".git جوه الحزمة"; exit 1 }
+          $patterns = 'ghp_[A-Za-z0-9]{20,}','ghs_[A-Za-z0-9]{20,}','github_pat_[A-Za-z0-9_]{20,}','AIza[0-9A-Za-z_\-]{30,}','sk-[A-Za-z0-9]{20,}'
+          $files = Get-ChildItem -Recurse -File -Force $root -Include *.js,*.json,*.yml,*.txt,*.py
+          $hits = $files | Select-String -Pattern $patterns
+          if ($hits) { $hits | ForEach-Object { Write-Host "$($_.Path):$($_.LineNumber)" }; Write-Error "سلسلة تشبه توكن"; exit 1 }
+          $engine = "electron/dist/win-unpacked/resources/sidecar/sidecar.exe"
+          if (!(Test-Path $engine)) {
+            Write-Host "الموجود في resources:"
+            Get-ChildItem -Recurse -Depth 3 "electron/dist/win-unpacked/resources" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.FullName }
+            Write-Error "المحرك مش في مكانه: $engine"
+            exit 1
+          }
+          Write-Host "الحزمة نضيفة والمحرك في مكانه: $engine"
+
+      - name: Smoke test (المحرك يشتغل لوحده ومن التطبيق ويرد)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = "electron/dist/win-unpacked/Social Counter.exe"
+          $sideExe = "electron/dist/win-unpacked/resources/sidecar/sidecar.exe"
+          if (!(Test-Path $exe)) { Write-Error "مفيش ملف تشغيل"; exit 1 }
+          if (!(Test-Path $sideExe)) { Write-Error "مفيش sidecar.exe"; exit 1 }
+
+          # 1) المحرك لوحده: نشغله بتوكن معروف ونسأله /health
+          $env:SIDECAR_TOKEN = "smoke-token"
+          $env:SIDECAR_PORT = "0"
+          $out = Join-Path $env:RUNNER_TEMP "sidecar-out.txt"
+          $err = Join-Path $env:RUNNER_TEMP "sidecar-err.txt"
+          $proc = Start-Process -FilePath $sideExe -PassThru -NoNewWindow -RedirectStandardOutput $out -RedirectStandardError $err
+          $port = $null
+          for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep -Milliseconds 700
+            if (Test-Path $out) {
+              $raw = Get-Content $out -Raw
+              if ($raw -match '"port"\s*:\s*(\d+)') { $port = $Matches[1]; break }
+            }
+            if ($proc.HasExited) { break }
+          }
+          if (-not $port) {
+            Write-Host "stdout:"; Get-Content $out -ErrorAction SilentlyContinue
+            Write-Host "stderr:"; Get-Content $err -ErrorAction SilentlyContinue
+            Write-Error "المحرك مشتغلش لوحده"
+            exit 1
+          }
+          $h = Invoke-WebRequest -Uri "http://127.0.0.1:$port/health" -Headers @{ "x-sidecar-token" = "smoke-token" } -UseBasicParsing -TimeoutSec 15
+          Write-Host "المحرك لوحده رد: $($h.StatusCode) $($h.Content)"
+          if ($h.StatusCode -ne 200) { Write-Error "المحرك مش بيرد"; exit 1 }
+          Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+
+          # 2) التطبيق نفسه: لازم يشغّل المحرك من المسار اللي جوه الحزمة
+          $engineProc = $null
+          $appProc = $null
+          for ($attempt = 1; $attempt -le 2; $attempt++) {
+            $appProc = Start-Process -FilePath $exe -PassThru
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Seconds 2
+              $engineProc = Get-Process -Name sidecar -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($engineProc) { break }
+            }
+            if ($engineProc) { break }
+            Write-Host "المحاولة ${attempt}: المحرك مشتغلش، بنعيد"
+            Stop-Process -Id $appProc.Id -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 3
+          }
+          if (-not $engineProc) {
+            Write-Host "العمليات الشغالة:"
+            Get-Process | Where-Object { $_.ProcessName -like "*Social*" -or $_.ProcessName -like "*sidecar*" } | Format-Table Id,ProcessName
+            $log = Join-Path $env:APPDATA "SocialCounter\app.log"
+            if (Test-Path $log) { Write-Host "app.log:"; Get-Content $log -Tail 40 }
+            Write-Error "التطبيق فتح بس المحرك مشتغلش — المسار غلط"
+            exit 1
+          }
+          $conn = $null
+          for ($i = 0; $i -lt 15; $i++) {
+            $conn = Get-NetTCPConnection -OwningProcess $engineProc.Id -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($conn) { break }
+            Start-Sleep -Seconds 1
+          }
+          if (-not $conn) { Write-Error "المحرك مش فاتح بورت"; exit 1 }
+          $code = $null
+          for ($i = 0; $i -lt 10; $i++) {
+            try {
+              $probe = Invoke-WebRequest -Uri "http://127.0.0.1:$($conn.LocalPort)/health" -UseBasicParsing -TimeoutSec 10
+              $code = $probe.StatusCode
+              break
+            } catch {
+              if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode; break }
+              Start-Sleep -Seconds 1
+            }
+          }
+          Write-Host "التطبيق شغّل المحرك على بورت $($conn.LocalPort) والرد: $code"
+          if (-not $code -or ($code -ne 200 -and $code -ne 401)) { Write-Error "المحرك مش بيرد"; exit 1 }
+          Stop-Process -Id $appProc.Id -Force -ErrorAction SilentlyContinue
+          Stop-Process -Id $engineProc.Id -Force -ErrorAction SilentlyContinue
+          Write-Host "الفحص عدّى: التطبيق بيقوم المحرك والمحرك بيرد"
+
+      - name: Collect the build outputs
+        run: |
+          mkdir -p out
+          cp electron/dist/*.exe out/ 2>/dev/null || true
+          cp -r "electron/dist/win-unpacked" out/win-unpacked 2>/dev/null || true
+          ls -la out
+
+      - name: Zip the portable build for review
+        shell: pwsh
+        run: Compress-Archive -Path "electron/dist/win-unpacked/*" -DestinationPath "SocialCounter-electron-1.zip"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: electron-windows
+          path: |
+            electron/dist/*.exe
+            SocialCounter-electron-1.zip
+
+      - name: Publish as a pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "electron-${{ github.run_number }}" \
+            electron/dist/*.exe SocialCounter-electron-1.zip \
+            --prerelease --title "Electron ${{ github.run_number }}" \
+            --notes "نسخة Electron للويندوز: الواجهة جديدة والمحرك بايثون جواها، ومعاها فحص إن المحرك بيقوم وبيرد"
