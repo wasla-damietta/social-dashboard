@@ -1,5 +1,6 @@
 // Social Counter — واجهة Electron. المتصفح الداخلي كروم حقيقي (WebContentsView).
 const { app, BrowserWindow, WebContentsView, ipcMain, Menu, dialog } = require("electron");
+const updater = require("./updater");
 const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const path = require("node:path");
@@ -262,9 +263,110 @@ ipcMain.on("browser:show", (_event, visible, box) => {
   layoutBrowser(visible, box);
 });
 
+/* ── التحديث التلقائي: يفحص، ينزّل في الخلفية، ويثبّت بعد نسخة احتياطية ── */
+const updateState = { status: "idle", version: "", percent: 0, message: "", backup: "" };
+
+function updaterModule() {
+  try { return require("electron-updater").autoUpdater; } catch { return null; }
+}
+
+function sendUpdateState() {
+  if (win && !win.isDestroyed()) win.webContents.send("update:state", updateState);
+}
+
+function dataDirPath() {
+  return app.getPath("userData");
+}
+
+function checkIntegrityAfterUpdate() {
+  const marker = path.join(dataDirPath(), "update-pending.json");
+  if (!fs.existsSync(marker)) return;
+  let info = {};
+  try { info = JSON.parse(fs.readFileSync(marker, "utf8")); } catch { info = {}; }
+  const check = updater.verifyData(dataDirPath());
+  fs.writeFileSync(path.join(dataDirPath(), "update-last-check.json"),
+    JSON.stringify({ at: new Date().toISOString(), ok: check.ok, problems: check.problems,
+                     counts: check.counts, from: info.from || "", to: app.getVersion() }, null, 2));
+  if (!check.ok) {
+    let restored = null;
+    if (info.backup && fs.existsSync(info.backup)) restored = updater.restoreData(dataDirPath(), info.backup);
+    updateState.status = "rolled-back";
+    updateState.message = "بيانات النسخة الجديدة مش سليمة — رجعنا النسخة الاحتياطية" +
+      (restored ? " (" + restored.restored + " ملف)" : " (مفيش أرشيف)") +
+      ". افتح النسخة السابقة من نفس الرابط لحد ما نصلّح.";
+    fs.writeFileSync(path.join(dataDirPath(), "update-blocked.json"),
+      JSON.stringify({ at: new Date().toISOString(), problems: check.problems }, null, 2));
+  } else {
+    updateState.status = "verified";
+    updateState.message = "البيانات سليمة بعد التحديث";
+  }
+  fs.unlinkSync(marker);
+  sendUpdateState();
+}
+
+function setupUpdater() {
+  const autoUpdater = updaterModule();
+  if (!autoUpdater) return null;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = false;
+  autoUpdater.on("checking-for-update", () => { updateState.status = "checking"; sendUpdateState(); });
+  autoUpdater.on("update-available", (info) => {
+    updateState.status = "available"; updateState.version = info.version; sendUpdateState();
+  });
+  autoUpdater.on("update-not-available", () => { updateState.status = "current"; sendUpdateState(); });
+  autoUpdater.on("download-progress", (progress) => {
+    updateState.status = "downloading"; updateState.percent = Math.round(progress.percent || 0); sendUpdateState();
+  });
+  autoUpdater.on("update-downloaded", (info) => {
+    updateState.status = "ready"; updateState.version = info.version; sendUpdateState();
+  });
+  autoUpdater.on("error", (error) => {
+    updateState.status = "error"; updateState.message = (error && error.message) || "خطأ تحديث"; sendUpdateState();
+  });
+  if (app.isPackaged) {
+    setTimeout(() => autoUpdater.checkForUpdates().catch(() => {}), 30000);
+    setInterval(() => autoUpdater.checkForUpdates().catch(() => {}), 6 * 60 * 60 * 1000);
+  }
+  return autoUpdater;
+}
+
+ipcMain.handle("update:status", () => ({ ...updateState, version: app.getVersion(),
+  packaged: app.isPackaged, dataDir: dataDirPath() }));
+
+ipcMain.handle("update:check", async () => {
+  const autoUpdater = updaterModule();
+  if (!autoUpdater) return { ok: false, message: "مكتبة التحديث مش مثبتة في النسخة دي" };
+  if (!app.isPackaged) return { ok: false, message: "التحديث بيشتغل في النسخة المثبتة بس" };
+  try { await autoUpdater.checkForUpdates(); return { ok: true }; }
+  catch (error) { return { ok: false, message: error.message }; }
+});
+
+ipcMain.handle("update:install", async () => {
+  const autoUpdater = updaterModule();
+  if (!autoUpdater) return { ok: false, message: "مكتبة التحديث مش مثبتة" };
+  if (updateState.status !== "ready") return { ok: false, message: "مفيش تحديث منزّل جاهز" };
+  try {
+    const backup = updater.backupData(dataDirPath());
+    updateState.backup = backup.path;
+    fs.writeFileSync(path.join(dataDirPath(), "update-pending.json"),
+      JSON.stringify({ at: new Date().toISOString(), from: app.getVersion(),
+                       to: updateState.version, backup: backup.path }, null, 2));
+    const before = updater.verifyData(dataDirPath());
+    if (!before.ok) {
+      return { ok: false, message: "البيانات الحالية مش سليمة — التحديث اتوقف: " + before.problems.join(" · ") };
+    }
+    setImmediate(() => autoUpdater.quitAndInstall(false, true));
+    return { ok: true, backup: backup.path, files: backup.files };
+  } catch (error) {
+    return { ok: false, message: error.message };
+  }
+});
+
 app.whenReady().then(async () => {
   await startSidecar();
   createWindow();
+  setupUpdater();
+  try { checkIntegrityAfterUpdate(); } catch (error) { console.error("integrity check failed", error.message); }
   if (process.env.SHOT_PATH) {
     // لقطة للمراجعة فقط (dev): نفتح المتصفح ونصوّر النافذة
     win.webContents.once("did-finish-load", () => {
