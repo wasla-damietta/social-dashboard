@@ -121,6 +121,36 @@ def add_account(payload):
     return result
 
 
+def save_fields(payload):
+    """يحفظ حقول قراءة الأرقام (توكن/اسم مستخدم) على حساب موجود من غير ما يعمل حساب جديد."""
+    payload = payload or {}
+    key = (payload.get("key") or "").strip()
+    fields = payload.get("fields") or {}
+    if not key:
+        return {"ok": False, "message": "الحساب مش محدد"}
+    data = _snapshot()
+    accounts = data.get("accounts") or {}
+    if key not in accounts:
+        return {"ok": False, "message": "الحساب مش موجود — اربطه الأول من «ربط حساب جديد»"}
+    entry = secure.open_account(accounts[key]) or {}
+    allowed = {"key", "token", "user", "channel", "chat", "client_id", "client_secret",
+               "bot", "guild", "steamid", "page"}
+    saved = []
+    for name, value in (fields or {}).items():
+        if name not in allowed:
+            continue
+        value = str(value or "").strip()
+        if value:
+            entry[name] = value
+            saved.append(name)
+    accounts[key] = secure.seal_account(entry)
+    data["accounts"] = accounts
+    _save(data)
+    app_log.log("account.fields", key=key, fields=",".join(saved))
+    return {"ok": True, "key": key, "saved": saved,
+            "items": list_accounts({"profile": entry.get("profile") or "shared"}).get("items")}
+
+
 def delete_account(payload):
     key = (payload.get("key") or "").strip()
     data = _snapshot()
