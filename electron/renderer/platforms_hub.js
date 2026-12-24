@@ -183,6 +183,33 @@
     if (ctx.lastPost && key === "facebook" && ctx.lastPost.created_at) bits.push("آخر منشور: " + ctx.lastPost.created_at);
     if (bits.length) card.appendChild(el("span", "pc-meta muted", bits.join(" · ")));
 
+    if (key === "facebook") {
+      const tokenRow = el("div", "pc-row");
+      const check = el("button", "mini", "افحص صلاحية النشر");
+      const verdict = el("span", "hint small", "");
+      check.addEventListener("click", async () => {
+        check.disabled = true;
+        const info = await api.sidecarCall("/assistant/publish/token", "POST", {});
+        check.disabled = false;
+        if (!info || info.ok === false) {
+          verdict.className = "warn small";
+          verdict.textContent = (info && info.message) || "مفيش توكن فيسبوك محفوظ";
+          return;
+        }
+        const parts = ["التوكن موجود (" + (info.source === "accounts" ? "من الحساب المربوط" : "من بيانات المنصة") + ")"];
+        parts.push(info.canPost ? "pages_manage_posts موجودة ✓"
+          : "التوكن مش مسموح له ينشر — محتاج pages_manage_posts");
+        if (info.pageName) parts.push("الصفحة: " + info.pageName);
+        if (info.page) parts.push("Page ID: " + info.page);
+        verdict.className = info.canPost ? "hint small" : "warn small";
+        verdict.textContent = parts.join(" · ");
+      });
+      tokenRow.appendChild(check);
+      tokenRow.appendChild(verdict);
+      card.appendChild(tokenRow);
+    }
+
+
     const actions = el("div", "add-row");
     if (supported) {
       const publishBtn = el("button", "primary small", "انشر");
