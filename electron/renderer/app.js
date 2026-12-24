@@ -542,3 +542,64 @@ window.SCOpenFolder = async (path) => {
   }
   body.appendChild(list);
 };
+
+/* شريط التحديث: بيوضّح الحالة، ولو الفحص بعد التحديث فشل بيدي لينك النسخة السابقة */
+function updateBanner(state) {
+  if (!state) return;
+  let bar = document.getElementById("update-banner");
+  const interesting = ["rolled-back", "ready", "error", "available"];
+  if (interesting.indexOf(state.status) === -1) {
+    if (bar) bar.remove();
+    return;
+  }
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "update-banner";
+    bar.className = "update-banner";
+    document.body.appendChild(bar);
+  }
+  bar.innerHTML = "";
+  const text = document.createElement("span");
+  const label = {
+    "rolled-back": state.message || "رجعنا النسخة الاحتياطية",
+    ready: "فيه تحديث " + (state.version || "") + " منزّل — يتثبّت بعد ما توافق",
+    available: "فيه تحديث " + (state.version || "") + " بينزل في الخلفية",
+    error: "التحديث فيه مشكلة: " + (state.message || ""),
+  }[state.status] || state.message || "";
+  text.textContent = label;
+  bar.appendChild(text);
+  if (state.status === "rolled-back") {
+    const link = document.createElement("button");
+    link.className = "link";
+    link.textContent = "نزّل النسخة السابقة" + (state.fromVersion ? " (" + state.fromVersion + ")" : "");
+    link.addEventListener("click", () => window.SCOpenUrl && window.SCOpenUrl(state.previousUrl ||
+      "https://github.com/wasla-damietta/social-dashboard/releases"));
+    bar.appendChild(link);
+  }
+  if (state.status === "ready") {
+    const install = document.createElement("button");
+    install.className = "primary small";
+    install.textContent = "حدّث وأعد التشغيل";
+    install.addEventListener("click", async () => {
+      const result = await window.api.updateInstall();
+      if (!result.ok) {
+        text.textContent = result.message || "مش قادر أثبّت التحديث";
+        return;
+      }
+      text.textContent = "بنعمل نسخة احتياطية وتثبّت… هيفتح لوحده";
+    });
+    bar.appendChild(install);
+  }
+  const close = document.createElement("button");
+  close.className = "link";
+  close.textContent = "إخفاء";
+  close.addEventListener("click", () => bar.remove());
+  bar.appendChild(close);
+}
+
+if (window.api && window.api.onUpdateState) window.api.onUpdateState(updateBanner);
+if (window.api && window.api.updateStatus) {
+  window.api.updateStatus().then((state) => {
+    if (state && (state.status === "rolled-back" || state.status === "ready")) updateBanner(state);
+  }).catch(() => {});
+}
