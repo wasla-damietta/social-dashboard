@@ -87,8 +87,8 @@ def _media_dir():
 
 
 def _router():
-    from server import keys as keys_fn  # noqa: PLC0415 - تفادي دورة الاستيراد
-    return Router(PROVIDERS, keys_fn(), free_text=True)
+    from server import keys as keys_fn, picks as picks_fn  # noqa: PLC0415
+    return Router(PROVIDERS, keys_fn(), free_text=True, picks=picks_fn())
 
 
 def _ask(router, system, prompt, attempts=3):
@@ -97,7 +97,7 @@ def _ask(router, system, prompt, attempts=3):
     for _attempt in range(attempts):
         try:
             result = router.text(system, [("user", prompt)])
-            return (result.value or "").strip(), result.provider.name
+            return (result.value or "").strip(), result.provider.name, result.cost
         except Exception as error:  # noqa: BLE001 - بنعيد بعد الانتظار
             last = error
             message = str(error) or ""
@@ -115,11 +115,13 @@ def _ask(router, system, prompt, attempts=3):
 
 def _plan(router, command):
     """خطة من خطوتين على الأقل. لو الموديل مش متاح، خطة ثابتة شغالة."""
-    system = ("أنت AI MANAGER. قسّم طلب المستخدم إلى خطوتين أو ثلاث خطوات تنفيذية. "
+    system = ("أنت Instinct، المدير العام للمستخدم. تاخد طلبه في سطر، تقسّمه خطوات، "
+              "تسلّم كل خطوة للمساعد المناسب، تتابع وتجمّع النتيجة النهائية. "
+              "قسّم طلب المستخدم إلى خطوتين أو ثلاث خطوات تنفيذية. "
               "أرجع JSON فقط بالشكل: {\"steps\":[{\"role\":\"researcher|writer|reviewer|programmer\","
               "\"task\":\"...\"}]}. ممنوع أي كلام خارج JSON.")
     try:
-        raw, _provider = _ask(router, system, command)
+        raw, _provider, _cost = _ask(router, system, command)
         start, end = raw.find("{"), raw.rfind("}")
         parsed = json.loads(raw[start:end + 1]) if start >= 0 and end > start else {}
         steps = [step for step in parsed.get("steps") or []
@@ -280,9 +282,11 @@ def run(task_id):
                     text = _run_tool(wanted_tool, prompt)
                     provider = "tool:" + wanted_tool
                 else:
-                    text, provider = _ask(router, f"أنت {name}. {persona}", prompt)
+                    text, provider, cost = _ask(router, f"أنت {name}. {persona}", prompt)
                 step["output"] = text
                 step["provider"] = provider
+                if cost is not None:
+                    step["cost"] = cost
                 step["status"] = "done"
                 step.pop("error", None)
                 context += f"\n[{name}] {text}\n"
