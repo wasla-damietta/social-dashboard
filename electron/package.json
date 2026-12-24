@@ -35,7 +35,8 @@
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "SocialCounter-Setup-${version}.${ext}"
     },
     "publish": [
       {
@@ -44,7 +45,8 @@
         "repo": "social-dashboard",
         "releaseType": "prerelease"
       }
-    ]
+    ],
+    "artifactName": "SocialCounter-${version}-${arch}.${ext}"
   },
   "dependencies": {
     "electron-updater": "^6.3.9"
