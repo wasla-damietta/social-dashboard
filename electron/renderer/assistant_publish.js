@@ -63,6 +63,13 @@
     box.appendChild(head);
     const body = el("div", "card-body");
 
+    const wanted = window.SCPublishPlatform || "";
+    window.SCPublishPlatform = null;
+    if (wanted && wanted !== "facebook") {
+      const note = el("p", "hint", "المنصة المختارة: " + wanted
+        + " — النشر المدعوم حاليًا على صفحة فيسبوك بس، ولسه محتاج ربط " + wanted + ".");
+      body.appendChild(note);
+    }
     const caption = el("textarea");
     caption.rows = 4;
     caption.className = "field";
