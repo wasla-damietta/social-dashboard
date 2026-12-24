@@ -128,7 +128,7 @@
     pathCard.body.appendChild(dlRow);
 
     const openData = el("button", "mini", "افتح مجلد البيانات");
-    openData.addEventListener("click", () => api.openPath(state.dataDir));
+    openData.addEventListener("click", () => window.SCOpenFolder(state.dataDir));
     pathCard.body.appendChild(openData);
     host.appendChild(pathCard.box);
 
@@ -284,7 +284,7 @@
       catch (error) { toast(host, "مش قادر أنسخ: " + error.message, true); }
     });
     const openLog = el("button", "mini", "افتح مجلد السجل");
-    openLog.addEventListener("click", () => api.openPath(diag.logPath.replace(/[\\/][^\\/]+$/, "")));
+    openLog.addEventListener("click", () => window.SCOpenFolder(diag.logPath.replace(/[\\/][^\\/]+$/, "")));
     diagActions.appendChild(copy);
     diagActions.appendChild(openLog);
     diagCard.body.appendChild(diagActions);
