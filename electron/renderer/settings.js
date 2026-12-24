@@ -204,7 +204,7 @@
     });
     const newProfile = el("button", "mini", "بروفايل جديد");
     newProfile.addEventListener("click", async () => {
-      const name = window.prompt("اسم البروفايل", "");
+      const name = await window.SCAsk("اسم البروفايل", { placeholder: "مثلاً: بروفايل العمل" });
       if (!name) return;
       const result = await call("/settings/profile/add", { name });
       if (result.ok) { toast(host, "اتعمل البروفايل"); render(host); }
@@ -269,7 +269,8 @@
     capture.addEventListener("click", async () => {
       const info = await api.browserIdentity();
       if (!info.ok) { toast(host, info.message || "مش قادر أقرا الصفحة", true); return; }
-      const handle = info.email || window.prompt("مفيش إيميل ظاهر في الصفحة — اكتب اسم/هوية الحساب", "");
+      const handle = info.email || await window.SCAsk("هوية الحساب",
+        { placeholder: "@اسم_الحساب", hint: "مفيش إيميل ظاهر في الصفحة، اكتب اسم أو هوية الحساب." });
       if (!handle) return;
       const saved = await call("/accounts/add", {
         platform: platformSelect.value, handle, name: handle, url: info.url,
