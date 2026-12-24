@@ -415,6 +415,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/studio/translate": studio_api.translate,
                   "/accounts/list": accounts_api.list_accounts,
                   "/accounts/add": accounts_api.add_account,
+                  "/accounts/fields": accounts_api.save_fields,
                   "/accounts/delete": accounts_api.delete_account,
                   "/profiles/ensure": accounts_api.ensure_profile,
                   "/plugins/toggle": plugins_api.toggle,
