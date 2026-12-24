@@ -112,6 +112,50 @@ def save_creds(payload):
     return publishers()
 
 
+def facebook_pages(payload):
+    """بنجيب صفحات المستخدم ورمز كل صفحة من Graph API بنداء واحد.
+
+    المدخل: رمز مستخدم (User Access Token) بصلاحية pages_show_list.
+    المخرج: الصفحات + رمز الصفحة جاهز، بدل ما المستخدم ينسخ اتنين بإيده.
+    الرمز بيفضل على الجهاز ومش بيتبعت لأي حتة غير Graph API.
+    """
+    import httpx
+
+    token = ((payload or {}).get("userToken") or "").strip()
+    if not token:
+        return {"ok": False, "message": "الصق رمز المستخدم من Graph API Explorer الأول"}
+    try:
+        response = httpx.get("https://graph.facebook.com/v21.0/me/accounts",
+                             params={"fields": "id,name,access_token,tasks",
+                                     "access_token": token, "limit": 100},
+                             timeout=30)
+        body = response.json()
+    except httpx.HTTPError as error:
+        return {"ok": False, "message": "تعذّر الوصول لـ Graph API: " + str(error)[:120]}
+    except ValueError:
+        return {"ok": False, "message": "رد غير متوقع من Graph API"}
+    if isinstance(body, dict) and body.get("error"):
+        error = body["error"] or {}
+        code = error.get("code")
+        hint = {
+            190: "الرمز انتهى أو مش صالح — اعمل واحد جديد من Graph API Explorer",
+            10: "الصلاحية ناقصة — ضيف pages_show_list و pages_manage_posts للتطبيق",
+            200: "الصلاحية ناقصة — التطبيق محتاج App Review للصلاحية دي",
+        }.get(code, "")
+        return {"ok": False, "message": (error.get("message") or "ميتا رفضت الرمز")
+                + ((" · " + hint) if hint else "")}
+    rows = []
+    for page in (body.get("data") or []):
+        rows.append({"id": page.get("id") or "", "name": page.get("name") or "",
+                     "token": page.get("access_token") or "",
+                     "tasks": page.get("tasks") or []})
+    if not rows:
+        return {"ok": False,
+                "message": "مفيش صفحات على الحساب ده — لازم تكون أدمن على صفحة واحدة على الأقل، "
+                           "وصلاحية pages_show_list موجودة في الرمز"}
+    return {"ok": True, "pages": rows}
+
+
 def publish(payload):
     key = (payload.get("publisher") or "").strip()
     post_id = (payload.get("postId") or "").strip()
