@@ -21,6 +21,69 @@
     setTimeout(() => box.remove(), 3200);
   }
 
+  async function openLinkingGuide(host) {
+    const back = el("div", "inst-back");
+    const modal = el("div", "inst-modal guide-modal");
+    const head = el("div", "inst-head");
+    const titles = el("div", "inst-titles");
+    titles.appendChild(el("strong", "", "دليل ربط المنصات"));
+    titles.appendChild(el("span", "muted small", "كل منصة، طريقة ربطها، خطواتها، والبوابة اللي قبلها"));
+    head.appendChild(titles);
+    const exportBtn = el("button", "primary small", "نزّل الدليل ملف");
+    head.appendChild(exportBtn);
+    const close = el("button", "ghost small", "إغلاق");
+    close.addEventListener("click", () => back.classList.remove("open"));
+    head.appendChild(close);
+    modal.appendChild(head);
+    back.appendChild(modal);
+    document.body.appendChild(back);
+    back.classList.add("open");
+    back.addEventListener("click", (event) => { if (event.target === back) close.click(); });
+
+    const state = el("p", "hint", "بجيب الدليل…");
+    modal.appendChild(state);
+    const data = await api.sidecarCall("/linking-guide", "GET");
+    if (!data.ok) { state.textContent = "تعذّر تحميل الدليل"; return; }
+    state.textContent = data.count + " صف · " + Object.entries(data.marks).map(([k, v]) => k + " " + v).join(" · ");
+    const table = el("div", "guide-table");
+    const headRow = el("div", "guide-row guide-head");
+    for (const label of ["المنصة", "المجموعة", "طريقة الربط", "اللي بتقدمه", "البوابة", "الرابط"]) {
+      headRow.appendChild(el("span", "", label));
+    }
+    table.appendChild(headRow);
+    for (const row of data.rows || []) {
+      const line = el("div", "guide-row");
+      line.appendChild(el("span", "g-name", row.platform));
+      line.appendChild(el("span", "muted small", row.group));
+      line.appendChild(el("span", "small", row.method));
+      line.appendChild(el("span", "small", row.supply));
+      line.appendChild(el("span", "small", row.gate));
+      const link = el("span", "small");
+      if (row.url) {
+        const open = el("button", "link", row.urlMark + " " + row.platform);
+        open.addEventListener("click", () => window.SCOpenUrl && window.SCOpenUrl(row.url));
+        link.appendChild(open);
+      } else {
+        link.appendChild(el("span", "chip small", "بدون رابط"));
+      }
+      line.appendChild(link);
+      table.appendChild(line);
+      if ((row.steps || []).length) {
+        const steps = el("div", "guide-steps");
+        steps.textContent = row.steps.map((step, index) => (index + 1) + ". " + step).join("  ");
+        table.appendChild(steps);
+      }
+    }
+    modal.appendChild(table);
+    exportBtn.addEventListener("click", async () => {
+      exportBtn.disabled = true;
+      const result = await api.sidecarCall("/linking-guide/export", "POST", {});
+      exportBtn.disabled = false;
+      exportBtn.textContent = result.ok ? "اتحفظ: " + result.path.split(/[\\/]/).pop() : "مش قادر أحفظ";
+    });
+  }
+  window.SCOpenLinkingGuide = openLinkingGuide;
+
   async function render(host) {
     host.innerHTML = "";
     const data = await api.providers();
@@ -34,6 +97,9 @@
     const ready = items.filter((item) => (item.keys || []).length).length;
     titles.appendChild(el("span", "muted", items.length + " مزوّد · " + ready + " عليه مفتاح"));
     head.appendChild(titles);
+    const guide = el("button", "ghost small", "دليل الربط");
+    guide.addEventListener("click", () => openLinkingGuide(host));
+    head.appendChild(guide);
     host.appendChild(head);
 
     for (const group of GROUPS) {
