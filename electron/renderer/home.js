@@ -87,13 +87,40 @@
     const body = el("div", "home-body");
     const chat = el("div", "home-chat");
     chat.id = "home-chat-slot";
-    /* حالة إخفاء الشات محفوظة في المتصفح، فتفضل زي ما المستخدم سابها. */
-    const chatHidden = localStorage.getItem("homeChatHidden") === "1";
-    layout.classList.toggle("chat-hidden", chatHidden);
     layout.appendChild(body);
     layout.appendChild(chat);
     host.appendChild(layout);
     if (window.SCMountChat) window.SCMountChat(chat);
+
+    /* ── شات الرئيسية: بيظهر/يختفي بروبوت عايم ثابت في الركن ──
+       الحالة محفوظة، وبنخفي العمود نفسه (مش الشريط) عشان المحتوى ياخد العرض كله. */
+    const fab = el("button", "chat-fab", "🤖");
+    fab.title = "افتح الشات";
+    fab.setAttribute("aria-label", "افتح الشات");
+    host.appendChild(fab);
+    const hideChat = el("button", "chat-hide", "إخفاء الشات");
+    hideChat.title = "إخفاء الشات";
+    hideChat.setAttribute("aria-label", "إخفاء الشات");
+    /* الزرار جوه هيدر الشات نفسه، مش عايم فوق المحتوى.
+       الشات عنصر واحد مشترك بين الشاشات، فبنشيل أي زرار قديم قبل ما نضيف. */
+    chat.querySelectorAll(".chat-hide").forEach((node) => node.remove());
+    (chat.querySelector(".chat-head") || chat).appendChild(hideChat);
+
+    function setChatHidden(hide) {
+      chat.style.display = hide ? "none" : "flex";
+      chat.hidden = hide;
+      layout.classList.toggle("chat-hidden", hide);
+      body.style.flex = hide ? "1 1 100%" : "";
+      fab.hidden = !hide;
+      localStorage.setItem("homeChatHidden", hide ? "1" : "0");
+      if (!hide) {
+        const input = chat.querySelector("textarea");
+        if (input) setTimeout(() => input.focus(), 120);
+      }
+    }
+    fab.addEventListener("click", () => setChatHidden(false));
+    hideChat.addEventListener("click", () => setChatHidden(true));
+    setChatHidden(localStorage.getItem("homeChatHidden") === "1");
 
     const [reports, providers, accounts] = await Promise.all([
       api.sidecarCall("/reports", "GET"),
@@ -155,15 +182,6 @@
       }
     });
     head.appendChild(refresh);
-    const chatToggle = el("button", "ghost", chatHidden ? "افتح الشات" : "إخفاء الشات");
-    chatToggle.title = "إظهار/إخفاء شات الصفحة الرئيسية";
-    chatToggle.addEventListener("click", () => {
-      const hide = !layout.classList.contains("chat-hidden");
-      layout.classList.toggle("chat-hidden", hide);
-      localStorage.setItem("homeChatHidden", hide ? "1" : "0");
-      chatToggle.textContent = hide ? "افتح الشات" : "إخفاء الشات";
-    });
-    head.appendChild(chatToggle);
     body.appendChild(head);
 
     /* 4. بانر الحالة */
