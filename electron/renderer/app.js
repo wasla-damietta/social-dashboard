@@ -602,6 +602,59 @@ function updateBanner(state) {
   bar.appendChild(close);
 }
 
+/* لو الصفحة اللي في المتصفح الداخلي مش HTML (CSS/JS/JSON) أو فشل التحميل:
+   مش بنعرضها كصفحة، بنعرض نصها في لوحة مفهومة جوه التطبيق. */
+function showBrowserDocument(payload) {
+  if (!payload) return;
+  let panel = document.getElementById("browser-doc");
+  if (!panel) {
+    panel = document.createElement("div");
+    panel.id = "browser-doc";
+    panel.className = "browser-doc";
+    document.body.appendChild(panel);
+  }
+  panel.innerHTML = "";
+  const head = document.createElement("div");
+  head.className = "browser-doc-head";
+  const title = document.createElement("strong");
+  const failed = payload.type === "failed";
+  title.textContent = failed ? "الصفحة مش راضية تفتح" : "المحتوى ده ملف مش صفحة (" + (payload.type || "غير معروف") + ")";
+  head.appendChild(title);
+  const close = document.createElement("button");
+  close.className = "mini";
+  close.textContent = "✕";
+  close.addEventListener("click", () => panel.remove());
+  head.appendChild(close);
+  panel.appendChild(head);
+  const url = document.createElement("p");
+  url.className = "hint ltr";
+  url.textContent = payload.url || "";
+  panel.appendChild(url);
+  const note = document.createElement("p");
+  note.className = "hint";
+  note.textContent = failed
+    ? "جرّب تفتحها تاني، أو من رابط تاني لنفس الصفحة."
+    : "ده مش رابط صفحة ويب، ده ملف (زي CSS أو JavaScript). الرابط اللي بيفتح صفحة المنصة هو صفحة الموقع نفسها، مش ملف الستايل.";
+  panel.appendChild(note);
+  const pre = document.createElement("pre");
+  pre.className = "log";
+  pre.textContent = (payload.text || "").slice(0, 20000);
+  panel.appendChild(pre);
+  const actions = document.createElement("div");
+  actions.className = "add-row";
+  const copy = document.createElement("button");
+  copy.className = "mini";
+  copy.textContent = "انسخ المحتوى";
+  copy.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(payload.text || ""); copy.textContent = "اتنسخ"; }
+    catch (error) { copy.textContent = "مش قادر أنسخ"; }
+  });
+  actions.appendChild(copy);
+  panel.appendChild(actions);
+}
+
+if (window.api && window.api.onBrowserDocument) window.api.onBrowserDocument(showBrowserDocument);
+
 if (window.api && window.api.onUpdateState) window.api.onUpdateState(updateBanner);
 if (window.api && window.api.updateStatus) {
   window.api.updateStatus().then((state) => {
