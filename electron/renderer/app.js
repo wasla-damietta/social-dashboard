@@ -6,6 +6,7 @@ const SECTIONS = [
   { id: "control", label: "لوحة التحكم", icon: "▤" },
   { id: "providers", label: "المزوّدين", icon: "⚿" },
   { id: "tools", label: "الأدوات", icon: "✦" },
+  { id: "meta", label: "أدوات ميتا", icon: "Ⓜ" },
   { id: "plugins", label: "البلجينات", icon: "⧉" },
   { id: "content", label: "المحتوى والتقارير", icon: "▤" },
   { id: "games", label: "الألعاب والبث", icon: "◈" },
@@ -37,6 +38,7 @@ const toolsPanel = document.getElementById("tools-panel");
 const hubPanel = document.getElementById("hub-panel");
 const controlPanel = document.getElementById("control-panel");
 const pluginsPanel = document.getElementById("plugins-panel");
+const metaPanel = document.getElementById("meta-panel");
 const chatShell = document.getElementById("chat-shell");
 const messagesBox = document.getElementById("messages");
 const chatInput = document.getElementById("chat-input");
@@ -114,6 +116,7 @@ async function select(id) {
   const isHub = id === "hub";
   const isControl = id === "control";
   const isPlugins = id === "plugins";
+  const isMeta = id === "meta";
   shell.hidden = !isBrowser;
   chatPanel.hidden = !isChat;
   providersPanel.hidden = !isProviders;
@@ -128,7 +131,8 @@ async function select(id) {
   hubPanel.hidden = !isHub;
   controlPanel.hidden = !isControl;
   pluginsPanel.hidden = !isPlugins;
-  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isStudio || isMedia || isGames || isHome || isTools || isPlugins || isHub || isControl;
+  metaPanel.hidden = !isMeta;
+  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isStudio || isMedia || isGames || isHome || isTools || isPlugins || isHub || isControl || isMeta;
   const rect = shell.getBoundingClientRect();
   window.api.showBrowser(isBrowser, {
     left: Math.round(rect.left),
@@ -153,6 +157,7 @@ async function select(id) {
   if (isHub) window.SCSections.hub(hubPanel);
   if (isControl) window.SCSections.control(controlPanel);
   if (isPlugins) window.SCSections.plugins(pluginsPanel);
+  if (isMeta) window.SCSections.meta(metaPanel);
   if (isBrowser) {
     if (!urlInput.value) urlInput.value = "https://example.com";
     requestAnimationFrame(() => {
@@ -431,3 +436,109 @@ const BADGE_COLOR = { "مجاني": "#22E58A", "مفتاح": "#19D3FF", "مدف�
 
 refreshHealth();
 setInterval(refreshHealth, 5000);  // المحرك ممكن ياخد ثانية يشتغل
+
+/* ── العارض الداخلي: ملفات ومجلدات جوّه التطبيق، مفيش برنامج أو متصفح برّه ── */
+function viewerShell() {
+  let back = document.getElementById("viewer-back");
+  if (back) return back;
+  back = document.createElement("div");
+  back.id = "viewer-back";
+  back.className = "inst-back";
+  const modal = document.createElement("div");
+  modal.className = "inst-modal viewer-modal";
+  modal.id = "viewer-body";
+  back.appendChild(modal);
+  back.addEventListener("click", (event) => { if (event.target === back) back.classList.remove("open"); });
+  document.body.appendChild(back);
+  return back;
+}
+
+function viewerHead(title, sub) {
+  const head = document.createElement("div");
+  head.className = "inst-head";
+  const titles = document.createElement("div");
+  titles.className = "inst-titles";
+  const strong = document.createElement("strong");
+  strong.textContent = title;
+  titles.appendChild(strong);
+  if (sub) {
+    const small = document.createElement("span");
+    small.className = "muted small";
+    small.textContent = sub;
+    titles.appendChild(small);
+  }
+  head.appendChild(titles);
+  const close = document.createElement("button");
+  close.className = "ghost small";
+  close.textContent = "إغلاق";
+  close.addEventListener("click", () => document.getElementById("viewer-back").classList.remove("open"));
+  head.appendChild(close);
+  return head;
+}
+
+window.SCOpenFile = async (path) => {
+  const back = viewerShell();
+  const body = document.getElementById("viewer-body");
+  body.innerHTML = "";
+  body.appendChild(viewerHead(String(path).split(/[\\/]/).pop() || "ملف", String(path)));
+  const data = await window.api.sidecarCall("/files/read?path=" + encodeURIComponent(path), "GET");
+  back.classList.add("open");
+  if (!data.ok) {
+    const error = document.createElement("p");
+    error.className = "empty";
+    error.textContent = data.message || "مش قادر أفتح الملف";
+    body.appendChild(error);
+    return;
+  }
+  if (data.kind === "image") {
+    const image = document.createElement("img");
+    image.className = "viewer-image";
+    image.src = data.dataUrl;
+    body.appendChild(image);
+    return;
+  }
+  const pre = document.createElement("pre");
+  pre.className = "viewer-text";
+  pre.textContent = data.body || "";
+  body.appendChild(pre);
+  if (data.truncated) {
+    const note = document.createElement("p");
+    note.className = "hint";
+    note.textContent = "الملف طويل — بيعرض أول ٤٠٠ ألف حرف.";
+    body.appendChild(note);
+  }
+};
+
+window.SCOpenFolder = async (path) => {
+  const back = viewerShell();
+  const body = document.getElementById("viewer-body");
+  body.innerHTML = "";
+  const data = await window.api.sidecarCall("/files/list?path=" + encodeURIComponent(path || ""), "GET");
+  body.appendChild(viewerHead("مجلد التطبيق", data.path || path || ""));
+  back.classList.add("open");
+  if (!data.ok) {
+    const error = document.createElement("p");
+    error.className = "empty";
+    error.textContent = data.message || "مش قادر أفتح المجلد";
+    body.appendChild(error);
+    return;
+  }
+  const list = document.createElement("div");
+  list.className = "viewer-list";
+  for (const item of data.items || []) {
+    const row = document.createElement("button");
+    row.className = "viewer-row";
+    row.appendChild(Object.assign(document.createElement("span"), { className: "viewer-ico", textContent: item.dir ? "▸" : "·" }));
+    row.appendChild(Object.assign(document.createElement("span"), { className: "viewer-name", textContent: item.name }));
+    row.appendChild(Object.assign(document.createElement("span"), { className: "muted small", textContent: item.dir ? "مجلد" : Math.max(1, Math.round(item.size / 1024)) + " ك.ب" }));
+    row.addEventListener("click", () => (item.dir ? window.SCOpenFolder(item.path) : window.SCOpenFile(item.path)));
+    list.appendChild(row);
+  }
+  if (!(data.items || []).length) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = "المجلد فاضي";
+    list.appendChild(empty);
+  }
+  body.appendChild(list);
+};
