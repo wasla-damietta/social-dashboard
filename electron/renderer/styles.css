@@ -599,7 +599,9 @@ button.small { height: 30px; padding: 0 var(--s3); font-size: var(--fs-label); f
 .hub-line { fill: none; stroke: rgba(46, 123, 255, 0.45); stroke-width: 1.4; }
 .hub-line.asst { stroke: rgba(139, 44, 245, 0.55); }
 .hub-col { display: flex; flex-direction: column; gap: 6px; position: relative; z-index: 1;
-  max-height: 600px; overflow-y: auto; padding-inline-end: 4px; }
+  max-height: 600px; overflow-y: auto; padding-inline-end: 4px;
+  scrollbar-width: none; -ms-overflow-style: none; }
+.hub-col::-webkit-scrollbar { width: 0; height: 0; }
 .hub-col-prov { align-items: flex-start; }
 .hub-col-asst { align-items: flex-end; }
 .hub-centre { display: flex; align-items: center; justify-content: center; position: relative; z-index: 1; }
@@ -628,6 +630,14 @@ button.small { height: 30px; padding: 0 var(--s3); font-size: var(--fs-label); f
 .hub-state { font-size: 10px; color: var(--muted); flex: 0 0 auto; }
 .hub-state.on { color: var(--ok); }
 .hub-state.free { color: var(--accent); }
+.task-card .row input { flex: 1; min-width: 0; }
+.task-line { display: flex; align-items: center; gap: var(--s2); font-size: 12px; padding: 4px 0;
+  border-bottom: 1px solid var(--line-soft); }
+.task-line .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-line .st { font-size: 11px; }
+.task-line .st.done { color: var(--ok); }
+.task-line .st.failed { color: var(--danger); }
+.task-line .st.running, .task-line .st.queued { color: var(--warn); }
 .hub-bottom { display: grid; grid-template-columns: 1.6fr 1fr; gap: var(--s4); }
 .log-line { direction: ltr; text-align: left; font-size: 11px; color: #C9D4FF; margin: 0;
   font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

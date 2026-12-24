@@ -31,6 +31,24 @@
     head.appendChild(titles);
     host.appendChild(head);
 
+    /* مهمة جديدة — الأوركستريتور المحلي */
+    const taskCard = el("div", "card task-card");
+    const taskHead = el("div", "card-head");
+    taskHead.appendChild(el("h3", "", "مهمة جديدة للمدير العام"));
+    taskCard.appendChild(taskHead);
+    const taskBody = el("div", "card-body");
+    taskBody.appendChild(el("p", "hint", "اكتب الأمر، والمدير العام يقسّمه على مساعدين وينفّذ ويجمع النتيجة في ملف واحد في المكتبة."));
+    const taskRow = el("div", "row");
+    const taskInput = el("input");
+    taskInput.placeholder = "مثال: اكتب بحث مختصر عن القهوة المصرية واعمل منه منشور إنستجرام";
+    const runBtn = el("button", "primary small", "نفّذ");
+    taskRow.append(taskInput, runBtn);
+    taskBody.appendChild(taskRow);
+    const taskList = el("div", "task-list");
+    taskBody.appendChild(taskList);
+    taskCard.appendChild(taskBody);
+    host.appendChild(taskCard);
+
     const map = el("div", "hub-map");
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("class", "hub-lines");
@@ -70,6 +88,8 @@
     };
     const observer = new ResizeObserver(() => draw());
     observer.observe(map);
+    left.addEventListener("scroll", draw, { passive: true });
+    right.addEventListener("scroll", draw, { passive: true });
 
     /* بطاقات تحت: سجل النشاط + الأعداد */
     const bottom = el("div", "hub-bottom");
@@ -89,6 +109,46 @@
     statsCard.appendChild(statsBody);
     bottom.appendChild(statsCard);
     host.appendChild(bottom);
+
+    const drawTasks = (items) => {
+      taskList.innerHTML = "";
+      if (!items || !items.length) { taskList.appendChild(el("p", "empty", "مفيش مهام لسه")); return; }
+      for (const task of items.slice(0, 6)) {
+        const line = el("div", "task-line");
+        line.appendChild(el("span", "st " + task.status, task.status));
+        line.appendChild(el("span", "t", task.command));
+        line.appendChild(el("span", "muted small",
+          (task.steps || []).filter((step) => step.status === "done").length + "/" + (task.steps || []).length));
+        if (task.status === "running" || task.status === "queued") {
+          const stop = el("button", "link", "إيقاف");
+          stop.addEventListener("click", async () => {
+            await api.sidecarCall("/tasks/stop", "POST", { id: task.id });
+            refreshTasks();
+          });
+          line.appendChild(stop);
+        }
+        if (task.resultPath) line.appendChild(el("span", "chip small ok", "في المكتبة"));
+        taskList.appendChild(line);
+      }
+    };
+    const refreshTasks = async () => {
+      const data = await api.sidecarCall("/tasks", "GET");
+      drawTasks(data.items || []);
+      const busy = (data.items || []).some((task) => task.status === "running" || task.status === "queued");
+      if (busy) setTimeout(refreshTasks, 4000);
+    };
+    runBtn.addEventListener("click", async () => {
+      const command = (taskInput.value || "").trim();
+      if (!command) return;
+      runBtn.disabled = true;
+      runBtn.textContent = "بدأت…";
+      await api.sidecarCall("/orchestrate", "POST", { command });
+      taskInput.value = "";
+      runBtn.disabled = false;
+      runBtn.textContent = "نفّذ";
+      refreshTasks();
+    });
+    refreshTasks();
 
     const [providers, assistants, diag] = await Promise.all([
       api.providers(),
