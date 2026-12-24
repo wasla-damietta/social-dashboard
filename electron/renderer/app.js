@@ -3,6 +3,7 @@ const SECTIONS = [
   { id: "home", label: "الرئيسية", icon: "⌂" },
   { id: "agents", label: "المساعدين", icon: "☰" },
   { id: "hub", label: "المدير العام", icon: "◉" },
+  { id: "control", label: "لوحة التحكم", icon: "▤" },
   { id: "providers", label: "المزوّدين", icon: "⚿" },
   { id: "tools", label: "الأدوات", icon: "✦" },
   { id: "plugins", label: "البلجينات", icon: "⧉" },
@@ -34,6 +35,7 @@ const gamesPanel = document.getElementById("games-panel");
 const homePanel = document.getElementById("home-panel");
 const toolsPanel = document.getElementById("tools-panel");
 const hubPanel = document.getElementById("hub-panel");
+const controlPanel = document.getElementById("control-panel");
 const pluginsPanel = document.getElementById("plugins-panel");
 const chatShell = document.getElementById("chat-shell");
 const messagesBox = document.getElementById("messages");
@@ -110,6 +112,7 @@ async function select(id) {
   const isHome = id === "home";
   const isTools = id === "tools";
   const isHub = id === "hub";
+  const isControl = id === "control";
   const isPlugins = id === "plugins";
   shell.hidden = !isBrowser;
   chatPanel.hidden = !isChat;
@@ -123,8 +126,9 @@ async function select(id) {
   homePanel.hidden = !isHome;
   toolsPanel.hidden = !isTools;
   hubPanel.hidden = !isHub;
+  controlPanel.hidden = !isControl;
   pluginsPanel.hidden = !isPlugins;
-  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isStudio || isMedia || isGames || isHome || isTools || isPlugins || isHub;
+  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isStudio || isMedia || isGames || isHome || isTools || isPlugins || isHub || isControl;
   const rect = shell.getBoundingClientRect();
   window.api.showBrowser(isBrowser, {
     left: Math.round(rect.left),
@@ -147,6 +151,7 @@ async function select(id) {
   if (isHome) window.SCSections.home(homePanel);
   if (isTools) window.SCSections.tools(toolsPanel);
   if (isHub) window.SCSections.hub(hubPanel);
+  if (isControl) window.SCSections.control(controlPanel);
   if (isPlugins) window.SCSections.plugins(pluginsPanel);
   if (isBrowser) {
     if (!urlInput.value) urlInput.value = "https://example.com";
