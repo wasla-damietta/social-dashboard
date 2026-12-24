@@ -32,4 +32,5 @@ contextBridge.exposeInMainWorld("api", {
   updateInstall: () => ipcRenderer.invoke("update:install"),
   onUpdateState: (handler) => ipcRenderer.on("update:state", (_event, state) => handler(state)),
   onBrowserDocument: (handler) => ipcRenderer.on("browser:document", (_event, payload) => handler(payload)),
+  onBrowserAuth: (handler) => ipcRenderer.on("browser:auth", (_event, payload) => handler(payload)),
 });
