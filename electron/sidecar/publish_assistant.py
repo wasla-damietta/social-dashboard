@@ -34,10 +34,51 @@ def _posts(data):
 
 
 def _creds():
+    """توكن فيسبوك والـPage ID من **نفس مخزن الحسابات** اللي العدّاد بيقرأ منه،
+    وبعدها بس من «بيانات المنصة» لو مفيش حساب فيسبوك مربوط. مصدر واحد للتوكن."""
     data = _snapshot()
+    accounts = secure.open_all(data.get("accounts") or {})
+    for key, creds in (accounts or {}).items():
+        if (key or "").split("#")[0].strip().lower() != "facebook":
+            continue
+        creds = creds or {}
+        token = (creds.get("token") or creds.get("key") or "").strip()
+        if token:
+            return {"token": token,
+                    "page": (creds.get("page") or creds.get("page_id") or "").strip(),
+                    "source": "accounts"}
     saved = secure.open_account((data.get("publishers") or {}).get("facebook") or {})
     return {"token": (saved.get("token") or "").strip(),
-            "page": (saved.get("page") or "").strip()}
+            "page": (saved.get("page") or "").strip(), "source": "publishers"}
+
+
+def token_info(_payload=None):
+    """حالة توكن فيسبوك: من فين، ومعاه صلاحيات النشر ولا لأ."""
+    creds = _creds()
+    if not creds["token"]:
+        return {"ok": False, "source": creds["source"],
+                "message": "مفيش توكن فيسبوك محفوظ — اربط حساب فيسبوك من «الحسابات والمنصات»."}
+    out = {"ok": True, "source": creds["source"], "page": creds["page"]}
+    try:
+        response = httpx.get(GRAPH + "/me/permissions",
+                             params={"access_token": creds["token"]}, timeout=20)
+        body = response.json()
+        granted = {row.get("permission") for row in (body.get("data") or [])
+                   if row.get("status") == "granted"}
+        out["permissions"] = sorted(granted)
+        out["canPost"] = "pages_manage_posts" in granted
+        out["canRead"] = "pages_read_engagement" in granted
+    except Exception as error:  # noqa: BLE001
+        out["error"] = str(error)[:160]
+    try:
+        page = httpx.get(GRAPH + "/me", params={"fields": "id,name",
+                                                "access_token": creds["token"]}, timeout=20).json()
+        out["pageName"] = page.get("name") or ""
+        if not out.get("page") and page.get("id"):
+            out["page"] = page.get("id")
+    except Exception:  # noqa: BLE001
+        pass
+    return out
 
 
 def _error(body, fallback="ميتا رفضت الطلب"):
