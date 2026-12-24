@@ -45,6 +45,7 @@ def _free_limit(response):
 
 class Pollinations(Provider):
     key, name = "pollinations", "Pollinations"
+    accepts_arabic = True   # مجرّب: وصف عربي رجّع صورة في الاستوديو
     site = "enter.pollinations.ai"
     models = [Model("openai", "Pollinations Text (مجاني — بدون مفتاح)", TEXT, 0.0,
                     "نص من غير مفتاح، بيفهم العربي — الحد اليومي مشفوع"),
