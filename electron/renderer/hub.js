@@ -59,8 +59,9 @@
     svg.setAttribute("class", "hub-lines");
     map.appendChild(svg);
 
-    const top = el("div", "hub-top");
     const mid = el("div", "hub-mid");
+    const edgeRight = el("div", "hub-col hub-edge");
+    const edgeLeft = el("div", "hub-col hub-edge");
     const left = el("div", "hub-col hub-col-prov");
     const right = el("div", "hub-col hub-col-prov");
     const centre = el("div", "hub-centre");
@@ -68,8 +69,15 @@
     core.appendChild(el("strong", "", "المدير العام"));
     core.appendChild(el("span", "small", "المزوّدين والمساعدين"));
     centre.appendChild(core);
-    mid.append(left, centre, right);
-    map.append(top, mid);
+    mid.append(edgeRight, right, centre, left, edgeLeft);
+    const manager = el("button", "hub-manager");
+    manager.appendChild(el("span", "hub-manager-ico", "◉"));
+    const mgrText = el("span", "hub-manager-text");
+    mgrText.appendChild(el("strong", "", "Instinct"));
+    mgrText.appendChild(el("span", "small", "المدير العام — ياخد طلبك ويقسّمه ويسلّمه للمساعدين ويجمّع النتيجة"));
+    manager.appendChild(mgrText);
+    manager.addEventListener("click", () => openInstinct());
+    map.append(manager, mid);
 
     const nodes = [];
     host.appendChild(map);
@@ -84,6 +92,12 @@
       const cy = box.height / 2;
       svg.setAttribute("viewBox", "0 0 " + box.width + " " + box.height);
       svg.innerHTML = "";
+      const mgrBox = manager.getBoundingClientRect();
+      const mgrPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      mgrPath.setAttribute("d", verticalCurve(mgrBox.left - box.left + mgrBox.width / 2,
+        mgrBox.bottom - box.top, cx, core.getBoundingClientRect().top - box.top));
+      mgrPath.setAttribute("class", "hub-line mgr");
+      svg.appendChild(mgrPath);
       const coreBox = core.getBoundingClientRect();
       const coreTop = coreBox.top - box.top;
       const coreBottom = coreBox.bottom - box.top;
@@ -330,9 +344,12 @@
         if (window.SCOpenAssistant) window.SCOpenAssistant(item.id);
         else document.querySelector('#nav button[data-id="agents"]')?.click();
       });
-      top.appendChild(node);
-      nodes.push({ node, side: "top" });
+      const edge = asstItems.indexOf(item) < Math.ceil(asstItems.length / 2) ? edgeRight : edgeLeft;
+      edge.appendChild(node);
+      nodes.push({ node, side: edge === edgeRight ? "right" : "left" });
     }
+    edgeRight.style.justifyContent = "space-around";
+    edgeLeft.style.justifyContent = "space-around";
     requestAnimationFrame(draw);
     setTimeout(draw, 150);
 
@@ -356,6 +373,200 @@
       statsBody.appendChild(row);
     }
   }
+
+  /* ── Instinct: الباب الحقيقي للأوركستريتور (نفس محرك المراحل 1 و2) ── */
+  let instPoll = null;
+  let instTaskId = "";
+  let instNames = {};
+
+  function instById(id) { return document.getElementById(id); }
+
+  function openInstinct(taskId) {
+    if (taskId) instTaskId = taskId;
+    let back = instById("instinct-overlay");
+    if (back) { back.classList.add("open"); pollInstinct(); return; }
+    back = el("div", "inst-back");
+    back.id = "instinct-overlay";
+    const modal = el("div", "inst-modal");
+
+    const head = el("div", "inst-head");
+    head.appendChild(el("span", "hub-manager-ico", "◉"));
+    const titles = el("div", "inst-titles");
+    titles.appendChild(el("strong", "", "Instinct — المدير العام"));
+    titles.appendChild(el("span", "muted small", "ياخد طلبك، يخطط، يوزّع على المساعدين، يتابع كل خطوة، ويجمّع النتيجة النهائية"));
+    head.appendChild(titles);
+    const status = el("span", "chip", "جاهز");
+    status.id = "inst-status";
+    head.appendChild(status);
+    const stopBtn = el("button", "ghost small", "إيقاف");
+    stopBtn.id = "inst-stop";
+    stopBtn.style.display = "none";
+    stopBtn.addEventListener("click", async () => {
+      if (!instTaskId) return;
+      await api.sidecarCall("/tasks/stop", "POST", { id: instTaskId });
+      pollInstinct();
+    });
+    head.appendChild(stopBtn);
+    const resumeBtn = el("button", "ghost small", "استئناف");
+    resumeBtn.id = "inst-resume";
+    resumeBtn.style.display = "none";
+    resumeBtn.addEventListener("click", async () => {
+      if (!instTaskId) return;
+      await api.sidecarCall("/tasks/resume", "POST", { id: instTaskId });
+      pollInstinct();
+    });
+    head.appendChild(resumeBtn);
+    const close = el("button", "ghost small", "إغلاق");
+    head.appendChild(close);
+    modal.appendChild(head);
+
+    const row = el("div", "inst-row");
+    const input = el("input");
+    input.id = "inst-input";
+    input.placeholder = "اكتب طلبك في سطر… مثال: اكتب منشور إنستجرام قصير عن القهوة المصرية";
+    const run = el("button", "primary small", "نفّذ");
+    run.id = "inst-run";
+    row.append(input, run);
+    modal.appendChild(row);
+
+    const stepsBox = el("div", "inst-steps");
+    stepsBox.id = "inst-steps";
+    stepsBox.appendChild(el("p", "empty", "مفيش مهمة شغالة — اكتب طلبك فوق واضغط نفّذ"));
+    modal.appendChild(stepsBox);
+
+    const resultBox = el("div", "inst-result");
+    resultBox.id = "inst-result";
+    modal.appendChild(resultBox);
+
+    const logBox = el("div", "inst-log");
+    logBox.id = "inst-log";
+    modal.appendChild(logBox);
+
+    back.appendChild(modal);
+    document.body.appendChild(back);
+    back.classList.add("open");
+
+    close.addEventListener("click", () => {
+      back.classList.remove("open");
+      if (instPoll) { clearTimeout(instPoll); instPoll = null; }
+    });
+    back.addEventListener("click", (event) => { if (event.target === back) close.click(); });
+
+    const start = async () => {
+      const command = (input.value || "").trim();
+      if (!command) return;
+      run.disabled = true;
+      run.textContent = "بدأت…";
+      const data = await api.sidecarCall("/orchestrate", "POST", { command });
+      if (data && data.task) instTaskId = data.task.id;
+      input.value = "";
+      run.disabled = false;
+      run.textContent = "نفّذ";
+      pollInstinct();
+    };
+    run.addEventListener("click", start);
+    input.addEventListener("keydown", (event) => { if (event.key === "Enter") start(); });
+
+    if (!Object.keys(instNames).length) {
+      api.sidecarCall("/assistants", "GET").then((data) => {
+        for (const item of data.items || []) instNames[item.role || ""] = item.name || item.id;
+        pollInstinct();
+      }).catch(() => {});
+    }
+    pollInstinct();
+  }
+
+  function nameOfRole(role) {
+    return instNames[role] || role || "مساعد";
+  }
+
+  async function pollInstinct() {
+    if (instPoll) { clearTimeout(instPoll); instPoll = null; }
+    const back = instById("instinct-overlay");
+    if (!back || !back.classList.contains("open")) return;
+    let data;
+    try {
+      data = await api.sidecarCall("/tasks", "GET");
+    } catch (error) {
+      instById("inst-status").textContent = "تعذّر قراءة الحالة";
+      return;
+    }
+    const items = data.items || [];
+    const task = items.find((item) => item.id === instTaskId) || items[0];
+    const status = instById("inst-status");
+    const stepsBox = instById("inst-steps");
+    const resultBox = instById("inst-result");
+    const logBox = instById("inst-log");
+    if (!task) {
+      status.textContent = "جاهز";
+      status.className = "chip";
+      stepsBox.innerHTML = "";
+      stepsBox.appendChild(el("p", "empty", "مفيش مهمة شغالة — اكتب طلبك فوق واضغط نفّذ"));
+      resultBox.innerHTML = "";
+      logBox.innerHTML = "";
+      return;
+    }
+    instTaskId = task.id;
+    const live = ["queued", "running", "stopping"].indexOf(task.status) !== -1;
+    status.textContent = task.status;
+    const stopBtn = instById("inst-stop");
+    const resumeBtn = instById("inst-resume");
+    if (stopBtn) stopBtn.style.display = live ? "" : "none";
+    if (resumeBtn) resumeBtn.style.display = ["stopped", "failed", "interrupted"].indexOf(task.status) !== -1 ? "" : "none";
+    status.className = "chip " + (task.status === "done" ? "ok" : live ? "warn" : task.status === "failed" ? "bad" : "");
+
+    const progress = task.progress || {};
+    stepsBox.innerHTML = "";
+    const title = el("div", "inst-task");
+    title.appendChild(el("span", "inst-command", task.command));
+    title.appendChild(el("span", "muted small",
+      " · " + (progress.done || 0) + "/" + (progress.total || (task.steps || []).length) + " خطوة · " + (task.createdAt || "")));
+    stepsBox.appendChild(title);
+    const steps = task.steps || [];
+    if (!steps.length) {
+      stepsBox.appendChild(el("p", "empty", live ? "بخطط الخطوات…" : "مفيش خطة لسه"));
+    }
+    steps.forEach((step, index) => {
+      const card = el("div", "inst-step " + (step.status || "pending"));
+      const line = el("div", "inst-step-head");
+      line.appendChild(el("span", "inst-num", String(index + 1)));
+      line.appendChild(el("strong", "", nameOfRole(step.role)));
+      line.appendChild(el("span", "chip small " + (step.status === "done" ? "ok" : step.status === "failed" ? "bad" : step.status === "running" ? "warn" : ""), step.status || "pending"));
+      if (step.provider) line.appendChild(el("span", "muted small", step.provider));
+      card.appendChild(line);
+      if (step.task) card.appendChild(el("div", "inst-brief", step.task.slice(0, 220)));
+      if (step.output) card.appendChild(el("div", "inst-out", step.output.slice(0, 900)));
+      if (step.error) card.appendChild(el("div", "inst-err", step.error));
+      stepsBox.appendChild(card);
+    });
+
+    resultBox.innerHTML = "";
+    if (task.status === "done") {
+      resultBox.appendChild(el("strong", "", "النتيجة النهائية"));
+      const body = el("div", "inst-final");
+      for (const step of steps) {
+        body.appendChild(el("div", "inst-final-step", "— " + nameOfRole(step.role) + " —"));
+        body.appendChild(el("div", "inst-out", (step.output || "—").slice(0, 1200)));
+      }
+      resultBox.appendChild(body);
+      if (task.resultPath) {
+        resultBox.appendChild(el("span", "chip small ok", "محفوظة في المكتبة: " + String(task.resultPath).split(/[\\/]/).pop()));
+      }
+    } else if (task.error) {
+      resultBox.appendChild(el("div", "inst-err", task.error));
+    }
+
+    logBox.innerHTML = "";
+    const events = (task.transcript || []).slice(-8);
+    if (events.length) logBox.appendChild(el("strong", "small", "تبادل المدير والمساعدين"));
+    for (const event of events) {
+      logBox.appendChild(el("div", "log-line", event.at + " · " + nameOfRole(event.from) + " → " + nameOfRole(event.to) + " · " + (event.text || "").slice(0, 110)));
+    }
+
+    if (live) instPoll = setTimeout(pollInstinct, 2500);
+  }
+
+  window.SCOpenInstinct = openInstinct;
 
   function openProvider(item) {
     document.querySelector('#nav button[data-id="providers"]')?.click();
