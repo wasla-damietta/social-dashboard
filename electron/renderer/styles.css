@@ -912,3 +912,7 @@ button.small { height: 30px; padding: 0 var(--s3); font-size: var(--fs-label); f
 .acct-tile strong { font-size: 13px; font-weight: 600; }
 .creds-extra { display: flex; flex-direction: column; gap: var(--s2); }
 .home-circles .link { font-size: 12px; }
+
+/* ---------- إخفاء/إظهار شات الرئيسية ---------- */
+.home-layout.chat-hidden .home-chat { display: none; }
+.home-layout.chat-hidden .home-body { flex: 1 1 100%; max-width: none; }
