@@ -216,6 +216,7 @@ def chat(payload):
     try:
         router = Router(PROVIDERS, keys(),
                         pinned=({"*": provider} if provider else None),
+                        preferred=["gemini", "openai"],
                         free_text=True, picks=picks())
         result = router.text(system, turns)
         app_log.log("chat.reply", provider=result.provider.name, chars=len(result.value or ""))
