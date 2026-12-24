@@ -417,6 +417,9 @@ process.on("exit", stopSidecar);
 process.on("SIGINT", () => { stopSidecar(); app.quit(); });
 process.on("SIGTERM", () => { stopSidecar(); app.quit(); });
 
+ipcMain.handle("app:version", () => ({ version: app.getVersion(),
+  packaged: app.isPackaged, electron: process.versions.electron }));
+
 ipcMain.handle("sidecar:status", () => ({
   running: Boolean(sidecar && sidecar.port),
   local: true,
