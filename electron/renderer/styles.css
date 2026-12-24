@@ -367,6 +367,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 }
 .social-card:hover { border-color: #2C3C7E; box-shadow: var(--shadow); }
 .social-top { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.social-id { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.social-badge {
+  width: 30px; height: 30px; flex: 0 0 30px; border-radius: 8px; display: inline-flex;
+  align-items: center; justify-content: center; font-size: 11px; font-weight: 700;
+  color: #fff; background: var(--surface); border: 1px solid var(--line); letter-spacing: 0.3px;
+}
 .social-name { font-size: 14px; font-weight: 600; }
 .social-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .social-tags .tag {
@@ -375,6 +381,27 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 }
 .social-actions { display: flex; gap: 6px; margin-top: auto; padding-top: var(--s1); direction: rtl; justify-content: flex-start; }
 .link-guide { display: flex; flex-direction: column; gap: var(--s2); }
+
+/* ---------- مشاركة مخرج على منصة ---------- */
+.share-overlay {
+  position: fixed; inset: 0; background: rgba(6, 10, 24, 0.72); z-index: 60;
+  display: flex; align-items: center; justify-content: center; padding: var(--s4);
+}
+.share-box {
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: var(--s4); width: min(680px, 100%);
+  display: flex; flex-direction: column; gap: var(--s3); max-height: 80vh; overflow: auto;
+}
+.share-head { display: flex; align-items: center; justify-content: space-between; }
+.share-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--s2); }
+.share-option {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: start;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  padding: var(--s2) var(--s3); cursor: pointer; font: inherit; color: inherit;
+  transition: border-color var(--t), background var(--t);
+}
+.share-option:hover { border-color: var(--accent); background: var(--surface-2); }
+.share-media { display: flex; gap: var(--s2); }
 
 /* ---------- الإعدادات ---------- */
 #settings-panel { gap: var(--s4); }
