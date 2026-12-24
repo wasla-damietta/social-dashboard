@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' data:" />
   <title>Social Counter</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -90,6 +90,8 @@
 
     <section class="content" id="plugins-panel" hidden></section>
 
+    <section class="content" id="meta-panel" hidden></section>
+
     <section class="content" id="content">
       <div class="empty-state" id="placeholder">
         <span class="ico" id="placeholder-icon">✦</span>
@@ -117,6 +119,7 @@
   <script src="providers.js"></script>
   <script src="tools.js"></script>
   <script src="plugins.js"></script>
+  <script src="meta.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
