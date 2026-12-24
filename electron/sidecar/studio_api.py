@@ -3,6 +3,7 @@ import os
 import time
 
 import app_log
+import gallery_api
 from providers import IMAGE, VIDEO, PROVIDERS, store
 from providers.router import Router
 
@@ -141,12 +142,23 @@ def generate(payload):
     media = getattr(result, "value", result)
     payload_bytes = getattr(media, "data", b"") or b""
     extension = (getattr(media, "extension", "png") or "png").lstrip(".") or "png"
+    # فحص قبل الحفظ: المزوّد أحيانًا بيرجّع جسم فاضي أو مقطوع، والملف التالف
+    # كان بيتحفظ في المكتبة ويظهر في المعرض كصورة مكسورة.
+    ok, reason = gallery_api.check_bytes(payload_bytes)
+    if not ok:
+        app_log.log("studio.save.rejected", kind=kind, bytes=len(payload_bytes),
+                    provider=result.provider.name, reason=reason)
+        return {"ok": False,
+                "message": "المزوّد رجّع ملف ناقص أو فاضي (%s) — مش اتحفظ في المكتبة. جرّب تاني."
+                           % reason}
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    name = "%s-%s.%s" % (kind, stamp, extension)
+    label = gallery_api.slug(sent_prompt, fallback="صورة" if kind == "image" else "فيديو")
+    name = "%s-%s.%s" % (label, stamp, extension)
     path = os.path.join(media_folder(), name)
     with open(path, "wb") as handle:
         handle.write(payload_bytes)
-    entry = {"title": name, "kind": kind, "path": path, "provider": result.provider.name,
+    entry = {"title": name, "label": label, "kind": kind, "path": path,
+             "provider": result.provider.name,
              "model": result.model, "prompt": sent_prompt[:400], "size": chosen[1],
              "arabicOk": arabic_ok}
     store.add_media(entry)
