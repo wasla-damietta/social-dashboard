@@ -290,10 +290,14 @@ function checkIntegrityAfterUpdate() {
   if (!check.ok) {
     let restored = null;
     if (info.backup && fs.existsSync(info.backup)) restored = updater.restoreData(dataDirPath(), info.backup);
+    const previous = updater.previousRelease(info.from || "");
     updateState.status = "rolled-back";
-    updateState.message = "بيانات النسخة الجديدة مش سليمة — رجعنا النسخة الاحتياطية" +
+    updateState.fromVersion = info.from || "";
+    updateState.previousUrl = previous.url;
+    updateState.message = "بيانات النسخة الجديدة مش سليمة، فرجّعنا النسخة الاحتياطية" +
       (restored ? " (" + restored.restored + " ملف)" : " (مفيش أرشيف)") +
-      ". افتح النسخة السابقة من نفس الرابط لحد ما نصلّح.";
+      ". إنت دلوقتي على النسخة " + (info.from || "السابقة") +
+      " — نزّل النسخة السابقة من الرابط ده وكمّل شغلك، ومش هنعمل تحديث تاني لحد ما نصلّح.";
     fs.writeFileSync(path.join(dataDirPath(), "update-blocked.json"),
       JSON.stringify({ at: new Date().toISOString(), problems: check.problems }, null, 2));
   } else {
@@ -384,7 +388,37 @@ app.whenReady().then(async () => {
   }
 });
 
+/* ── الباك اند المحلي: بيقوم مع التطبيق وبيقفل معاه ──
+   على ويندوز بنقتل الشجرة كلها (PyInstaller بيعمل عملية فرعية)، وبعد مهلة قصيرة
+   بنضرب قتل قسري لو لسه عايش. مفيش سيرفر ولا دومين: العملية على 127.0.0.1 بورت عشوائي
+   وتوكن عشوائي لكل تشغيل. */
+let sidecarStopped = false;
+
+function stopSidecar() {
+  if (sidecarStopped || !sidecar || !sidecar.child || !sidecar.child.pid) return;
+  sidecarStopped = true;
+  const pid = sidecar.child.pid;
+  try {
+    if (process.platform === "win32") {
+      spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" });
+    } else {
+      sidecar.child.kill("SIGTERM");
+      setTimeout(() => { try { sidecar.child.kill("SIGKILL"); } catch { /* قفل خلاص */ } }, 1500);
+    }
+  } catch (error) {
+    console.error("sidecar stop failed", error.message);
+  }
+}
+
 app.on("window-all-closed", () => app.quit());
-app.on("before-quit", () => {
-  if (sidecar && sidecar.child) sidecar.child.kill();
-});
+app.on("before-quit", stopSidecar);
+app.on("will-quit", stopSidecar);
+process.on("exit", stopSidecar);
+process.on("SIGINT", () => { stopSidecar(); app.quit(); });
+process.on("SIGTERM", () => { stopSidecar(); app.quit(); });
+
+ipcMain.handle("sidecar:status", () => ({
+  running: Boolean(sidecar && sidecar.port),
+  local: true,
+  note: "المحرك شغال جوّه جهازك على 127.0.0.1 — مفيش سيرفر برّه",
+}));
