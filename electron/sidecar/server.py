@@ -28,6 +28,7 @@ import accounts_api  # noqa: E402
 import tools_api  # noqa: E402
 import plugins_api  # noqa: E402
 import platforms_api  # noqa: E402
+import orchestrator  # noqa: E402
 
 TOKEN = os.environ.get("SIDECAR_TOKEN") or ""
 PORT = int(os.environ.get("SIDECAR_PORT") or 0)
@@ -265,6 +266,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(studio_api.capabilities())
         if path == "/accounts":
             return self._send(accounts_api.list_accounts())
+        if path == "/tasks":
+            return self._send(orchestrator.list_tasks())
         if path == "/platforms":
             return self._send(platforms_api.listing())
         if path == "/tools":
@@ -312,7 +315,9 @@ class Handler(BaseHTTPRequestHandler):
                   "/plugins/add": plugins_api.add,
                   "/plugins/delete": plugins_api.delete,
                   "/providers/add-compatible": add_compatible,
-                  "/providers/drop-compatible": drop_compatible}
+                  "/providers/drop-compatible": drop_compatible,
+                  "/orchestrate": orchestrator.start,
+                  "/tasks/stop": orchestrator.stop}
         handler = routes.get(path)
         if not handler:
             return self._send({"ok": False, "message": "مش موجود"}, 404)
@@ -329,6 +334,10 @@ def main():
         accounts_api.ensure_profile({"name": "ADHAM", "switch": False})
     except Exception as error:  # noqa: BLE001 - مش حرج
         app_log.log("profile.ensure.error", error=str(error)[:120])
+    try:  # أي مهمة اتقطعت في نصها تتعلّم كده بدل ما تفضل شغالة
+        orchestrator.recover()
+    except Exception as error:  # noqa: BLE001 - الاستعادة مش حرجة
+        app_log.log("orchestrator.recover.error", error=str(error)[:120])
     server.serve_forever()
 
 
