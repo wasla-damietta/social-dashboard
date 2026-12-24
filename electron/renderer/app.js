@@ -14,7 +14,7 @@ const SECTIONS = [
   { id: "studio", label: "استوديو التوليد", icon: "✦" },
   { id: "publish", label: "بنشات النشر", icon: "➤" },
   { id: "browser", label: "المتصفح", icon: "🌐" },
-  { id: "media", label: "الاستوديو", icon: "▷" },
+  { id: "media", label: "معرض الصور", icon: "▷" },
   { id: "settings", label: "الإعدادات", icon: "⚙" },
 ];
 
