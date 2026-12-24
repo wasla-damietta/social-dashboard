@@ -25,6 +25,8 @@ import content_api  # noqa: E402
 import publish_api  # noqa: E402
 import studio_api  # noqa: E402
 import accounts_api  # noqa: E402
+import tools_api  # noqa: E402
+import plugins_api  # noqa: E402
 
 TOKEN = os.environ.get("SIDECAR_TOKEN") or ""
 PORT = int(os.environ.get("SIDECAR_PORT") or 0)
@@ -192,6 +194,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(studio_api.capabilities())
         if path == "/accounts":
             return self._send(accounts_api.list_accounts())
+        if path == "/tools":
+            return self._send(tools_api.tools())
+        if path == "/plugins":
+            return self._send(plugins_api.plugins())
         return self._send({"ok": False, "message": "مش موجود"}, 404)
 
     def do_POST(self):  # noqa: N802
@@ -228,7 +234,10 @@ class Handler(BaseHTTPRequestHandler):
                   "/accounts/list": accounts_api.list_accounts,
                   "/accounts/add": accounts_api.add_account,
                   "/accounts/delete": accounts_api.delete_account,
-                  "/profiles/ensure": accounts_api.ensure_profile}
+                  "/profiles/ensure": accounts_api.ensure_profile,
+                  "/plugins/toggle": plugins_api.toggle,
+                  "/plugins/add": plugins_api.add,
+                  "/plugins/delete": plugins_api.delete}
         handler = routes.get(path)
         if not handler:
             return self._send({"ok": False, "message": "مش موجود"}, 404)
