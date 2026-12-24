@@ -124,6 +124,8 @@
     const projectAdd = el("button", "ghost small", "أضف مشروع");
     memRow.append(memSearch, projectName, projectAdd);
     memBody.appendChild(memRow);
+    const transcriptBox = el("div", "task-transcript");
+    memBody.appendChild(transcriptBox);
     const memList = el("div", "task-list");
     const fileList = el("div", "task-list");
     memBody.append(memList, fileList);
@@ -171,6 +173,50 @@
     });
     drawMemory("");
 
+    /* المساعدين: الدور والأدوات والموديل */
+    const asstCard = el("div", "card");
+    const asstHead = el("div", "card-head");
+    asstHead.appendChild(el("h3", "", "المساعدين — الدور والأدوات والموديل"));
+    asstCard.appendChild(asstHead);
+    const asstBody = el("div", "card-body");
+    asstCard.appendChild(asstBody);
+    host.appendChild(asstCard);
+
+    const drawAssistants = async () => {
+      const data = await api.sidecarCall("/assistants", "GET");
+      asstBody.innerHTML = "";
+      const roles = data.roles || [];
+      for (const assistant of data.items || []) {
+        const row = el("div", "asst-row");
+        row.appendChild(el("strong", "asst-name", assistant.name || assistant.id));
+        const roleSelect = el("select");
+        for (const role of roles) {
+          const option = el("option", "", role.name);
+          option.value = role.id;
+          if (role.id === assistant.role) option.selected = true;
+          roleSelect.appendChild(option);
+        }
+        const toolsInput = el("input");
+        toolsInput.placeholder = "الأدوات: chat,image,publish";
+        toolsInput.value = (assistant.tools || ["chat"]).join(",");
+        const modelInput = el("input");
+        modelInput.placeholder = "الموديل";
+        modelInput.value = assistant.model || "";
+        const save = el("button", "ghost small", "احفظ");
+        save.addEventListener("click", async () => {
+          await api.sidecarCall("/assistants/update", "POST", {
+            id: assistant.id, role: roleSelect.value, model: modelInput.value,
+            tools: toolsInput.value.split(",").map((item) => item.trim()).filter(Boolean),
+          });
+          save.textContent = "اتحفظ";
+          setTimeout(() => { save.textContent = "احفظ"; }, 1500);
+        });
+        row.append(roleSelect, toolsInput, modelInput, save);
+        asstBody.appendChild(row);
+      }
+    };
+    drawAssistants();
+
     const drawTasks = (items) => {
       taskList.innerHTML = "";
       if (!items || !items.length) { taskList.appendChild(el("p", "empty", "مفيش مهام لسه")); return; }
@@ -197,6 +243,19 @@
           line.appendChild(resume);
         }
         if (task.resultPath) line.appendChild(el("span", "chip small ok", "في المكتبة"));
+        const show = el("button", "link", "السجل");
+        show.addEventListener("click", () => {
+          transcriptBox.innerHTML = "";
+          transcriptBox.appendChild(el("strong", "", "تبادل المساعدين — " + task.command.slice(0, 60)));
+          const events = task.transcript || [];
+          if (!events.length) transcriptBox.appendChild(el("p", "empty", "مفيش تبادل مسجل"));
+          for (const event of events) {
+            const row = el("div", "log-line");
+            row.textContent = event.at + " · " + event.from + " → " + event.to + " · " + event.kind + " · " + (event.text || "").slice(0, 90);
+            transcriptBox.appendChild(row);
+          }
+        });
+        line.appendChild(show);
         taskList.appendChild(line);
       }
     };
