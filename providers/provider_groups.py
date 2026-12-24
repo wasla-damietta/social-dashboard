@@ -53,6 +53,7 @@ GROUPS = [
         ("chutes", "Chutes AI", "CH", "#1F2937", "https://chutes.ai/"),
         ("cloudflare", "Cloudflare Workers AI", "CF", "#F38020", "https://dash.cloudflare.com/"),
         ("huggingface", "Hugging Face", "HF", "#FFD21E", "https://huggingface.co/settings/tokens"),
+        ("muse", "Meta Model API (Muse)", "MU", "#0866FF", "https://dev.meta.ai/products/meta-model-api"),
         ("bfl", "Black Forest Labs (Flux)", "BF", "#111827", "https://api.bfl.ai/"),
         ("ideogram", "Ideogram", "ID", "#7C3AED", "https://ideogram.ai/"),
         ("recraft", "Recraft", "RC", "#0EA5E9", "https://www.recraft.ai/"),
