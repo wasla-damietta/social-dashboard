@@ -20,6 +20,139 @@
     node._timer = setTimeout(() => node.remove(), 6000);
   }
 
+  /* نافذة بيانات المنصة: الحقول + (لفيسبوك) مساعد بيجيب رمز الصفحة ومعرّفها
+     من Graph API برمز مستخدم واحد، والخطوات مكتوبة جوّه التطبيق. */
+  function credsDialog(host, item) {
+    const overlay = el("div", "share-overlay");
+    const box = el("div", "share-box creds-box");
+
+    const head = el("div", "share-head");
+    head.appendChild(el("strong", "", "بيانات " + item.name));
+    const close = el("button", "mini", "✕");
+    head.appendChild(close);
+    box.appendChild(head);
+    const isFacebook = item.key === "facebook";
+    if (item.help && !isFacebook) box.appendChild(el("p", "hint", item.help));
+    let pageSelect = null;
+    let userTokenInput = null;
+
+    if (isFacebook) {
+      const steps = el("ol", "guide-steps-list");
+      for (const text of [
+        "اضغط «افتح Graph API Explorer» — هيتفتح جوّه التطبيق، وسجّل دخولك بنفسك.",
+        "من فوق اختار تطبيقك، وفي Permissions ضيف pages_show_list و pages_manage_posts، وبعدها Generate Access Token ووافق.",
+        "انسخ الرمز اللي ظهر، وارجع هنا والصقه في الخانة تحت.",
+        "اضغط «هات صفحاتي» → اختار الصفحة → التطبيق هيحفظ رمز الصفحة ومعرّفها لوحده.",
+      ]) steps.appendChild(el("li", "", text));
+      box.appendChild(steps);
+
+      const openExplorer = el("button", "ghost small", "افتح Graph API Explorer");
+      openExplorer.addEventListener("click", () => {
+        window.SCOpenUrl && window.SCOpenUrl("https://developers.facebook.com/tools/explorer/");
+      });
+      box.appendChild(openExplorer);
+
+      userTokenInput = el("input");
+      userTokenInput.className = "field";
+      userTokenInput.placeholder = "الصق رمز المستخدم (User Access Token) هنا";
+      box.appendChild(userTokenInput);
+
+      const fetchRow = el("div", "add-row");
+      const fetchPages = el("button", "primary small", "هات صفحاتي");
+      const fetchState = el("span", "hint", "");
+      fetchRow.appendChild(fetchPages);
+      fetchRow.appendChild(fetchState);
+      box.appendChild(fetchRow);
+
+      pageSelect = el("select");
+      pageSelect.className = "field";
+      pageSelect.hidden = true;
+      box.appendChild(pageSelect);
+
+      fetchPages.addEventListener("click", async () => {
+        const token = (userTokenInput.value || "").trim();
+        if (!token) { fetchState.textContent = "الصق الرمز الأول"; return; }
+        fetchPages.disabled = true;
+        fetchState.textContent = "بجيب الصفحات…";
+        const result = await api.sidecarCall("/publish/facebook/pages", "POST", { userToken: token });
+        fetchPages.disabled = false;
+        if (!result.ok) {
+          fetchState.textContent = result.message || "مش قادر أجيب الصفحات";
+          pageSelect.hidden = true;
+          return;
+        }
+        pageSelect.innerHTML = "";
+        for (const page of result.pages) {
+          const option = el("option", "", page.name + " · " + page.id);
+          option.value = page.id;
+          option.dataset.token = page.token || "";
+          pageSelect.appendChild(option);
+        }
+        pageSelect.hidden = false;
+        fetchState.textContent = result.pages.length + " صفحة — اختار واحدة";
+      });
+    }
+
+    const inputs = {};
+    for (const field of item.fields) {
+      const wrap = el("label", "creds-field");
+      wrap.appendChild(el("span", "muted small", field.label));
+      const input = el("input");
+      input.className = "field";
+      if (field.secret) input.type = "password";
+      input.placeholder = field.label;
+      wrap.appendChild(input);
+      inputs[field.name] = input;
+      box.appendChild(wrap);
+    }
+
+    const actions = el("div", "home-actions");
+    const save = el("button", "primary small", "حفظ على الجهاز");
+    save.addEventListener("click", async () => {
+      const values = {};
+      for (const [name, input] of Object.entries(inputs)) values[name] = (input.value || "").trim();
+      if (isFacebook && pageSelect && !pageSelect.hidden && pageSelect.value) {
+        const chosen = pageSelect.options[pageSelect.selectedIndex];
+        values.page = pageSelect.value;
+        if (chosen && chosen.dataset.token) values.token = chosen.dataset.token;
+      }
+      save.disabled = true;
+      const data = await api.sidecarCall("/publishers/creds", "POST", { key: item.key, values });
+      save.disabled = false;
+      if (data.ok) {
+        overlay.remove();
+        toast(host, "اتحفظت بيانات " + item.name + " على جهازك");
+        render(host);
+      } else {
+        toast(host, data.message || "فشل الحفظ", true);
+      }
+    });
+    const cancel = el("button", "ghost small", "إلغاء");
+    cancel.addEventListener("click", () => overlay.remove());
+    const clear = el("button", "mini danger", "امسح المحفوظ");
+    clear.addEventListener("click", async () => {
+      if (!confirm("هيتمسح كل اللي محفوظ للمنصة دي على جهازك. أكمّل؟")) return;
+      const values = {};
+      for (const name of Object.keys(inputs)) values[name] = "";
+      if (pageSelect) values.page = "";
+      await api.sidecarCall("/publishers/creds", "POST", { key: item.key, values });
+      overlay.remove();
+      toast(host, "اتمسحت بيانات " + item.name);
+      render(host);
+    });
+    actions.appendChild(save);
+    actions.appendChild(cancel);
+    actions.appendChild(clear);
+    box.appendChild(actions);
+
+    close.addEventListener("click", () => overlay.remove());
+    overlay.addEventListener("click", (event) => {
+      if (event.target === overlay) overlay.remove();
+    });
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+  }
+
   async function render(host) {
     host.innerHTML = "";
     const posts = await api.sidecarCall("/posts", "GET");
@@ -129,17 +262,9 @@
 
     configBtn.addEventListener("click", async () => {
       const item = publishers.find((row) => row.key === publisherSelect.value);
-      if (!item) return;
+      if (!item) { toast(host, "اختار منصة الأول", true); return; }
       if (!item.fields.length) { toast(host, "المنصة دي مش محتاجة بيانات — بتفتح صفحة النشر", false); return; }
-      const values = {};
-      for (const field of item.fields) {
-        const answer = window.prompt(field.label, "");
-        if (answer === null) return;
-        values[field.name] = answer;
-      }
-      const data = await api.sidecarCall("/publishers/creds", "POST", { key: item.key, values });
-      if (data.ok) { toast(host, "اتحفظت بيانات المنصة على جهازك"); render(host); }
-      else toast(host, data.message || "فشل الحفظ", true);
+      credsDialog(host, item);
     });
 
     publishBtn.addEventListener("click", async () => {
