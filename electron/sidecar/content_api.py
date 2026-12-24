@@ -35,7 +35,35 @@ def _rows():
     rows = []
     for key, creds in accounts.items():
         numbers = saved.get(key) or {}
+        platform = _base(key)
+        fetcher = stats_engine.FETCHERS.get(platform)
+        spec = stats_engine.FIELDS.get(platform) or []
+        have = creds or {}
+        missing = [label for name, label in spec
+                   if name in stats_engine.SECRET_FIELDS and not (have.get(name) or "").strip()]
+        if not fetcher:
+            state = "unsupported"
+            reason = ("المنصة دي مفيش لها قراءة رسمية للأرقام، فمش بنجيبها. "
+                      "اللي بتكتبه بنفسك هو اللي بيظهر.")
+        elif missing:
+            state = "missing"
+            reason = "محتاج: " + " · ".join(missing)
+        elif numbers.get("error"):
+            state = "error"
+            reason = numbers.get("error")
+        elif numbers.get("followers") is None and numbers.get("views") is None:
+            state = "empty"
+            reason = "لسه ما اتقريتش — اضغط «حدّث الأرقام من المنصات»."
+        else:
+            state = "ok"
+            reason = ""
         rows.append({
+            "state": state,
+            "reason": reason,
+            "fields": [{"name": name, "label": label, "secret": name in stats_engine.SECRET_FIELDS}
+                       for name, label in spec],
+            "help": stats_engine.HELP.get(platform, ""),
+            "canRead": bool(fetcher),
             "key": key,
             "platform": _base(key),
             "name": (creds or {}).get("name") or (creds or {}).get("label") or key,
