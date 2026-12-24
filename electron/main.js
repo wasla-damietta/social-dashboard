@@ -1,5 +1,5 @@
 // Social Counter — واجهة Electron. المتصفح الداخلي كروم حقيقي (WebContentsView).
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, shell, dialog } = require("electron");
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, dialog } = require("electron");
 const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const path = require("node:path");
@@ -93,10 +93,9 @@ ipcMain.handle("dialog:pickFile", async () => {
   return result.canceled || !result.filePaths.length ? "" : result.filePaths[0];
 });
 
-ipcMain.handle("shell:openPath", async (_e, target) => {
-  if (!target) return "";
-  return shell.openPath(target);
-});
+/* مفيش فتح برّه التطبيق خلاص: أي ملف أو مجلد بيتعرض في العارض الداخلي
+   (sidecar /files/read و /files/list). لو حد نادى المسار القديم بيرجع رسالة واضحة. */
+ipcMain.handle("shell:openPath", async () => "");
 
 function bookmarksPath() {
   return path.join(app.getPath("userData"), "bookmarks.json");
@@ -217,6 +216,46 @@ ipcMain.handle("browser:identity", async () => {
   }
 });
 
+
+/* تنفيذ خطوة في المتصفح الداخلي (ضغط زر/قراءة) — نفس الصفحة اللي قدام المستخدم،
+   مفيش نافذة تانية ولا متصفح برّه. */
+ipcMain.handle("browser:eval", async (_e, script) => {
+  if (!view) return { ok: false, message: "المتصفح الداخلي مش مفتوح" };
+  try {
+    const result = await view.webContents.executeJavaScript(String(script || ""), true);
+    return { ok: true, result };
+  } catch (error) {
+    return { ok: false, message: error.message };
+  }
+});
+
+/* التقاط مفتاح من الصفحة اللي فاتحة في المتصفح الداخلي (بعد ما المستخدم يعمل المفتاح بنفسه).
+   مش بيسجّل دخول ولا بيملأ نماذج — بيقرا نص الصفحة بس. */
+ipcMain.handle("browser:capture", async () => {
+  if (!view) return { ok: false, message: "المتصفح الداخلي مش مفتوح" };
+  try {
+    const found = await view.webContents.executeJavaScript(`(() => {
+      const parts = [];
+      if (document.body) parts.push(document.body.innerText || "");
+      for (const node of document.querySelectorAll("input, textarea, code, pre, span, div")) {
+        const value = node.value || node.textContent || "";
+        if (value && value.length < 400) parts.push(value);
+      }
+      const blob = parts.join("\n");
+      const hits = new Set();
+      const labelled = blob.matchAll(/(?:MODEL_API_KEY|api[ _-]?key|secret|token)\s*[:=]\s*["']?([A-Za-z0-9_\-\.]{20,})/gi);
+      for (const match of labelled) hits.add(match[1]);
+      if (!hits.size) {
+        const loose = blob.match(/\b(?=[A-Za-z0-9_\-]{32,}\b)(?=[^\s]*[0-9])(?=[^\s]*[A-Za-z])[A-Za-z0-9_\-]{32,}\b/g) || [];
+        for (const hit of loose.slice(0, 5)) hits.add(hit);
+      }
+      return { url: location.href, title: document.title, keys: [...hits].slice(0, 5) };
+    })()`, true);
+    return { ok: true, ...found };
+  } catch (error) {
+    return { ok: false, message: error.message };
+  }
+});
 
 ipcMain.on("browser:show", (_event, visible, box) => {
   if (visible && !view) createBrowserView();
