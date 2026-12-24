@@ -591,19 +591,21 @@ button.small { height: 30px; padding: 0 var(--s3); font-size: var(--fs-label); f
 
 /* ---------- المدير العام ---------- */
 .hub-map {
-  flex: none; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 190px minmax(0, 1fr);
-  gap: var(--s4); background: radial-gradient(circle at 50% 45%, rgba(46, 123, 255, 0.16), transparent 62%);
+  flex: none; position: relative; display: flex; flex-direction: column;
+  gap: var(--s3); background: radial-gradient(circle at 50% 45%, rgba(46, 123, 255, 0.16), transparent 62%);
   border: 1px solid var(--line); border-radius: var(--radius); padding: var(--s4); overflow: hidden;
 }
 .hub-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .hub-line { fill: none; stroke: rgba(46, 123, 255, 0.45); stroke-width: 1.4; }
 .hub-line.asst { stroke: rgba(139, 44, 245, 0.55); }
 .hub-col { display: flex; flex-direction: column; gap: 6px; position: relative; z-index: 1;
-  max-height: 600px; overflow-y: auto; padding-inline-end: 4px;
+  max-height: 520px; overflow-y: auto; padding-inline-end: 4px;
   scrollbar-width: none; -ms-overflow-style: none; }
 .hub-col::-webkit-scrollbar { width: 0; height: 0; }
-.hub-col-prov { align-items: flex-start; }
-.hub-col-asst { align-items: flex-end; }
+.hub-top { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; position: relative; z-index: 1; }
+.hub-mid { display: grid; grid-template-columns: minmax(0, 1fr) 190px minmax(0, 1fr); gap: var(--s4); align-items: start; }
+.hub-col-prov:first-child { align-items: flex-end; }
+.hub-col-prov:last-child { align-items: flex-start; }
 .hub-centre { display: flex; align-items: center; justify-content: center; position: relative; z-index: 1; }
 .hub-core {
   width: 150px; height: 150px; border-radius: 50%; display: flex; flex-direction: column;
@@ -642,7 +644,7 @@ button.small { height: 30px; padding: 0 var(--s3); font-size: var(--fs-label); f
 .log-line { direction: ltr; text-align: left; font-size: 11px; color: #C9D4FF; margin: 0;
   font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 1180px) {
-  .hub-map { grid-template-columns: 1fr; }
+  .hub-mid { grid-template-columns: 1fr; }
   .hub-centre { order: -1; margin-bottom: var(--s3); }
   .hub-lines { display: none; }
   .hub-col-prov, .hub-col-asst { align-items: stretch; }

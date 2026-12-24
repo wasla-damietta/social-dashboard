@@ -16,6 +16,11 @@
     return { cls: "off", text: "محتاج مفتاح" };
   }
 
+  function verticalCurve(x1, y1, x2, y2) {
+    const mid = (y1 + y2) / 2;
+    return "M " + x1 + " " + y1 + " C " + x1 + " " + mid + ", " + x2 + " " + mid + ", " + x2 + " " + y2;
+  }
+
   function curve(x1, y1, x2, y2) {
     const mid = (x1 + x2) / 2;
     return "M " + x1 + " " + y1 + " C " + mid + " " + y1 + ", " + mid + " " + y2 + ", " + x2 + " " + y2;
@@ -54,14 +59,17 @@
     svg.setAttribute("class", "hub-lines");
     map.appendChild(svg);
 
+    const top = el("div", "hub-top");
+    const mid = el("div", "hub-mid");
     const left = el("div", "hub-col hub-col-prov");
-    const right = el("div", "hub-col hub-col-asst");
+    const right = el("div", "hub-col hub-col-prov");
     const centre = el("div", "hub-centre");
     const core = el("div", "hub-core");
     core.appendChild(el("strong", "", "المدير العام"));
     core.appendChild(el("span", "small", "المزوّدين والمساعدين"));
     centre.appendChild(core);
-    map.append(left, centre, right);
+    mid.append(left, centre, right);
+    map.append(top, mid);
 
     const nodes = [];
     host.appendChild(map);
@@ -76,13 +84,23 @@
       const cy = box.height / 2;
       svg.setAttribute("viewBox", "0 0 " + box.width + " " + box.height);
       svg.innerHTML = "";
+      const coreBox = core.getBoundingClientRect();
+      const coreTop = coreBox.top - box.top;
+      const coreBottom = coreBox.bottom - box.top;
+      const coreMid = coreTop + coreBox.height / 2;
       for (const entry of nodes) {
         const rect = entry.node.getBoundingClientRect();
-        const x = (entry.side === "left" ? rect.right : rect.left) - box.left;
-        const y = rect.top - box.top + rect.height / 2;
         const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        path.setAttribute("d", curve(x, y, entry.side === "left" ? cx - 46 : cx + 46, cy));
-        path.setAttribute("class", "hub-line " + entry.node.className.split(" ")[1]);
+        if (entry.side === "top") {
+          const x = rect.left - box.left + rect.width / 2;
+          const y = rect.bottom - box.top;
+          path.setAttribute("d", verticalCurve(x, y, cx, coreTop));
+        } else {
+          const x = (entry.side === "left" ? rect.right : rect.left) - box.left;
+          const y = rect.top - box.top + rect.height / 2;
+          path.setAttribute("d", curve(x, y, entry.side === "left" ? cx - 46 : cx + 46, coreMid));
+        }
+        path.setAttribute("class", "hub-line " + (entry.node.className.indexOf("asst") !== -1 ? "asst" : "prov"));
         svg.appendChild(path);
       }
     };
@@ -289,7 +307,8 @@
     const ready = provItems.filter((item) => (item.keys || []).length).length;
     loading.remove();
 
-    for (const item of provItems) {
+    const half = Math.ceil(provItems.length / 2);
+    provItems.forEach((item, index) => {
       const state = stateOf(item);
       const node = el("button", "hub-node prov");
       const mark = el("span", "hub-mark", item.mark || item.name.slice(0, 2).toUpperCase());
@@ -298,9 +317,10 @@
       node.appendChild(el("span", "hub-name", item.name));
       node.appendChild(el("span", "hub-state " + state.cls, state.text));
       node.addEventListener("click", () => openProvider(item));
-      left.appendChild(node);
-      nodes.push({ node, side: "left" });
-    }
+      const side = index < half ? "right" : "left";
+      (side === "right" ? right : left).appendChild(node);
+      nodes.push({ node, side });
+    });
     for (const item of asstItems) {
       const node = el("button", "hub-node asst");
       node.appendChild(el("span", "hub-mark asst", "✧"));
@@ -310,8 +330,8 @@
         if (window.SCOpenAssistant) window.SCOpenAssistant(item.id);
         else document.querySelector('#nav button[data-id="agents"]')?.click();
       });
-      right.appendChild(node);
-      nodes.push({ node, side: "right" });
+      top.appendChild(node);
+      nodes.push({ node, side: "top" });
     }
     requestAnimationFrame(draw);
     setTimeout(draw, 150);
