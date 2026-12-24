@@ -79,7 +79,16 @@
     const box = el("div", "social-card");
 
     const top = el("div", "social-top");
-    top.appendChild(el("strong", "social-name", name));
+    const who = el("div", "social-id");
+    /* نفس أيقونة فهرس المنصات: مربع بلون المنصة وحروفها الأولى. */
+    const badge = el("span", "social-badge", info.letters || name.slice(0, 2));
+    if (info.color) {
+      badge.style.background = info.color;
+      badge.style.borderColor = info.color;
+    }
+    who.appendChild(badge);
+    who.appendChild(el("strong", "social-name", name));
+    top.appendChild(who);
     top.appendChild(el("span", "chip small" + (info.connected ? " ok" : ""),
       info.connected ? "مربوط" : "ربط حساب"));
     box.appendChild(top);
@@ -89,7 +98,9 @@
     box.appendChild(chips);
 
     if (info.connected && (info.names || []).length) {
-      box.appendChild(el("span", "muted small", info.names.join(" · ")));
+      const names = el("span", "muted small");
+      names.appendChild(el("span", "ltr", info.names.join(" · ")));
+      box.appendChild(names);
     }
 
     const actions = el("div", "social-actions");
@@ -180,25 +191,27 @@
     head.appendChild(titles);
     host.appendChild(head);
 
-    /* حالة الربط من نفس مخزن الحسابات اللي صفحة المحتوى والتقارير بتقرا منه. */
+    /* الأيقونة (لون + حروف) وحالة الربط من فهرس المنصات نفسه — نفس مصدر صفحة المزوّدين. */
     const state = new Map();
-    let accounts = [];
+    let index = [];
     try {
-      const reports = await api.sidecarCall("/reports", "GET");
-      accounts = (reports && reports.rows) || [];
+      const platforms = await api.sidecarCall("/platforms", "GET");
+      index = (platforms && platforms.items) || [];
     } catch (error) {
-      toast(host, "مش قادر أقرا حالة الربط: " + error.message, true);
+      toast(host, "مش قادر أقرا فهرس المنصات: " + error.message, true);
     }
-    for (const row of accounts) {
-      const key = (row.platform || "").toLowerCase();
-      const entry = state.get(key) || { connected: false, names: [] };
-      entry.connected = true;
-      if (row.name) entry.names.push(row.name);
-      state.set(key, entry);
+    for (const row of index) {
+      state.set((row.key || "").toLowerCase(), {
+        connected: Boolean(row.linked),
+        names: row.handles || [],
+        color: row.color || "",
+        letters: row.letters || "",
+        login: row.login || LOGIN[(row.key || "").toLowerCase()] || "",
+      });
     }
     for (const [key] of GLOBAL.concat(REGIONAL, OTHERS)) {
       const entry = state.get(key) || { connected: false, names: [] };
-      entry.login = LOGIN[key] || "";
+      if (!entry.login) entry.login = LOGIN[key] || "";
       state.set(key, entry);
     }
 
