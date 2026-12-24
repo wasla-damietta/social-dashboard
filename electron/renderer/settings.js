@@ -286,6 +286,31 @@
     host.appendChild(accountsCard.box);
 
     /* ---------- التشخيص ---------- */
+    /* التحديثات: الفحص التلقائي مقفول، والتحديث يدوي من صفحة الإصدارات. */
+    const updCard = card("التحديثات",
+      "الفحص التلقائي مقفول. بنزّل النسخة الجديدة بإيدينا من صفحة الإصدارات، وبياناتك بتفضل زي ما هي.");
+    const updInfo = await (api.updateReleases ? api.updateReleases().catch(() => null) : Promise.resolve(null));
+    const versionLine = el("p", "hint", "إنت على الإصدار " + ((updInfo && updInfo.version) || "؟"));
+    updCard.body.appendChild(versionLine);
+    const updActions = el("div", "add-row");
+    const releases = el("button", "primary", "افتح صفحة الإصدارات");
+    releases.addEventListener("click", () => {
+      const url = (updInfo && updInfo.url) || "https://github.com/wasla-damietta/social-dashboard/releases";
+      window.SCOpenUrl && window.SCOpenUrl(url);
+    });
+    const copyLink = el("button", "mini", "انسخ اللينك");
+    copyLink.addEventListener("click", async () => {
+      const url = (updInfo && updInfo.url) || "https://github.com/wasla-damietta/social-dashboard/releases";
+      try { await navigator.clipboard.writeText(url); toast(host, "اتنسخ لينك الإصدارات"); }
+      catch (error) { toast(host, "مش قادر أنسخ: " + error.message, true); }
+    });
+    updActions.appendChild(releases);
+    updActions.appendChild(copyLink);
+    updCard.body.appendChild(updActions);
+    updCard.body.appendChild(el("p", "hint",
+      "قبل أي تحديث بيدوي: خد نسخة احتياطية من نفس الشاشة (قسم النسخ الاحتياطي)."));
+    host.appendChild(updCard.box);
+
     const diagCard = card("التشخيص", "آخر سطور من app.log + تقرير جاهز للنسخ.");
     const diag = await call("/diagnostics");
     const pre = el("pre", "log");
