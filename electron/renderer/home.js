@@ -158,7 +158,7 @@
     const banner = el("div", "home-status");
     banner.appendChild(el("span", "check", "✓"));
     const bannerText = el("div", "home-status-text");
-    const summary = !linked.length ? "اربط حسابك الأول من المزوّدين"
+    const summary = !linked.length ? "اربط حسابك الأول من «ربط حساب جديد»"
       : "الأرقام متزامنة · " + linked.length + " منصات";
     bannerText.appendChild(el("strong", "", summary));
     bannerText.appendChild(el("span", "muted", "آخر تحديث: " + lastUpdate(rows)));
@@ -174,8 +174,12 @@
       circles.appendChild(circle);
     }
     const addCircle = el("button", "circle-add", "＋");
-    addCircle.addEventListener("click", () => document.querySelector('#nav button[data-id="providers"]')?.click());
+    addCircle.title = "ربط حساب جديد";
+    addCircle.addEventListener("click", () => window.SCNewAccount(host, () => render(host)));
     circles.appendChild(addCircle);
+    const addLink = el("button", "link", "ربط حساب جديد");
+    addLink.addEventListener("click", () => window.SCNewAccount(host, () => render(host)));
+    circles.appendChild(addLink);
     body.appendChild(circles);
 
     /* 6. كروت المؤشرات — المشاهدات، المتابعين، الإعجابات، التعليقات */
@@ -209,8 +213,12 @@
       detailTools.appendChild(toggle);
     }
     const addBtn = el("button", "circle-add small", "＋");
-    addBtn.addEventListener("click", () => document.querySelector('#nav button[data-id="providers"]')?.click());
+    addBtn.title = "ربط حساب جديد";
+    addBtn.addEventListener("click", () => window.SCNewAccount(host, () => render(host)));
     detailTools.appendChild(addBtn);
+    const addText = el("button", "link", "ربط حساب جديد");
+    addText.addEventListener("click", () => window.SCNewAccount(host, () => render(host)));
+    detailTools.appendChild(addText);
     detail.head.appendChild(detailTools);
     const shown = host.dataset.homeAll === "1" ? rows : rows.slice(0, 6);
     if (!shown.length) detail.body.appendChild(el("p", "empty", "مفيش حسابات مربوطة في البروفايل ده."));
