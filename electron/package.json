@@ -1,6 +1,6 @@
 {
   "name": "socialcounter-desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Social Counter — واجهة Electron مع محرك بايثون محلي",
   "main": "main.js",
   "private": true,
@@ -14,9 +14,39 @@
   "build": {
     "appId": "app.socialcounter.desktop",
     "productName": "Social Counter",
-    "files": ["main.js", "preload.js", "renderer/**", "bookmarks.json"],
-    "extraResources": [{"from": "sidecar-dist", "to": "sidecar"}],
-    "win": {"target": ["nsis", "portable"]},
-    "nsis": {"oneClick": false, "allowToChangeInstallationDirectory": true}
+    "files": [
+      "main.js",
+      "preload.js",
+      "updater.js",
+      "renderer/**",
+      "bookmarks.json"
+    ],
+    "extraResources": [
+      {
+        "from": "sidecar-dist",
+        "to": "sidecar"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "wasla-damietta",
+        "repo": "social-dashboard",
+        "releaseType": "prerelease"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
   }
 }
