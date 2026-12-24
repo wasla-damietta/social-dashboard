@@ -231,10 +231,43 @@ window.SCOpenUrl = async (url) => {
   await open(url);
 };
 
+/* مفيش فتح في متصفح خارجي: الدخول بيحصل جوه التطبيق. الشريط ده بيظهر لما
+   الصفحة تكون صفحة دخول/موافقة، وبيقول للمستخدم يعمل إيه لو المنصة رفضت. */
+const authBar = document.getElementById("browser-auth-bar");
+const authBarText = document.getElementById("browser-auth-text");
+let authBarUrl = "";
+function showAuthBar(payload) {
+  if (!authBar) return;
+  if (payload && payload.clear) { authBar.hidden = true; return; }
+  authBarUrl = (payload && payload.url) || "";
+  const who = (payload && payload.label) || "المنصة";
+  if (authBarText) {
+    authBarText.textContent = "صفحة دخول " + who + ". لو ظهرت رسالة إن المتصفح مش آمن: "
+      + "سجّل دخولك في متصفحك بنفسك، وارجع بالمفتاح أو الكود والصقه في خانة المفتاح هنا.";
+  }
+  authBar.hidden = false;
+}
+function hideAuthBar() { if (authBar) authBar.hidden = true; }
+if (authBar) {
+  const openBtn = document.getElementById("browser-auth-copy");
+  const closeBtn = document.getElementById("browser-auth-close");
+  if (openBtn) openBtn.addEventListener("click", async () => {
+    if (!authBarUrl) return;
+    try { await navigator.clipboard.writeText(authBarUrl); openBtn.textContent = "اتنسخ"; }
+    catch (error) { openBtn.textContent = "مش قادر أنسخ"; }
+  });
+  if (closeBtn) closeBtn.addEventListener("click", hideAuthBar);
+}
+if (window.api && window.api.onBrowserAuth) {
+  window.api.onBrowserAuth((payload) => { showAuthBar(payload); });
+}
+
 async function open(url) {
   if (!/^https?:\/\//i.test(url)) url = "https://" + url;
   urlInput.value = url;
-  await window.api.openInBrowser(url);
+  const result = await window.api.openInBrowser(url);
+  if (result && result.external) { showAuthBar(result); return; }
+  hideAuthBar();
 }
 
 async function refreshBookmarks() {
