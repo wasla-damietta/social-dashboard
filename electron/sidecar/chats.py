@@ -63,11 +63,21 @@ def _new_id(prefix):
 
 
 # ---------- المساعدين ----------
+ROLE_BY_ID = {"general": "manager", "writer": "writer", "coder": "programmer",
+              "analyst": "researcher", "reviewer": "reviewer", "publisher": "publisher"}
+
+
 def assistants():
     data = _read(ASSISTANTS, {})
     items = data.get("items") or DEFAULT_ASSISTANTS
+    for item in items:  # المساعدين القدامى بياخدوا دور وأدوات افتراضية
+        item.setdefault("role", ROLE_BY_ID.get(item.get("id"), "writer"))
+        item.setdefault("tools", ["chat"])
+        item.setdefault("model", "")
     active = data.get("active") or (items[0]["id"] if items else "general")
-    return {"ok": True, "items": items, "active": active}
+    return {"ok": True, "items": items, "active": active,
+            "roles": [{"id": key, "name": value[0], "about": value[1]}
+                      for key, value in ROLE_LIBRARY.items()]}
 
 
 def set_assistant(payload):
@@ -193,3 +203,33 @@ def append(chat_id, role, content, meta=None):
         _write(CHATS, data)
         return chat
     return None
+
+
+DEFAULT_TOOLS = ["chat"]
+
+
+def update_assistant(payload):
+    """تعديل دور المساعد وأدواته وموديله وشخصيته."""
+    wanted = (payload.get("id") or "").strip()
+    data = _read(ASSISTANTS, {})
+    items = data.get("items") or list(DEFAULT_ASSISTANTS)
+    found = None
+    for item in items:
+        if item.get("id") == wanted:
+            found = item
+            break
+    if not found:
+        return {"ok": False, "message": "المساعد مش موجود"}
+    if payload.get("name"):
+        found["name"] = str(payload["name"])[:60]
+    if payload.get("role") in ROLE_LIBRARY:
+        found["role"] = payload["role"]
+    if payload.get("model") is not None:
+        found["model"] = str(payload["model"])[:80]
+    if isinstance(payload.get("tools"), list):
+        found["tools"] = [str(tool)[:30] for tool in payload["tools"]]
+    if payload.get("system") is not None:
+        found["system"] = str(payload["system"])[:2000]
+    data["items"] = items
+    _write(ASSISTANTS, data)
+    return {"ok": True, "assistant": found, "items": items}
