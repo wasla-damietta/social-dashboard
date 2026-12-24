@@ -73,6 +73,139 @@
     box._timer = setTimeout(() => box.remove(), 4200);
   }
 
+  /* قراءة حالة صفحة المنصة في المتصفح الداخلي: شاشة دخول؟ كود تحقق؟ دخل خلاص؟
+     المدير بيقرا الصفحة بس — كلمة السر وأكواد التحقق مالهاش لمسة. */
+  const DETECT = `(() => {
+    const pw = document.querySelector('input[type=password]');
+    const fields = [...document.querySelectorAll('input')];
+    const otp = fields.some((f) => /one-time-code|otp|verification|code/i.test(
+      (f.autocomplete || '') + ' ' + (f.name || '') + ' ' + (f.id || '')));
+    const url = location.href;
+    const loginish = /login|signin|sign-in|\\/auth|accounts\\./i.test(url);
+    return { url, title: document.title || '', hasPassword: Boolean(pw),
+             hasOtp: otp, loginish, loggedIn: !pw && !otp && !loginish };
+  })()`;
+
+  function guideBox(host, entry, info) {
+    const [key, name] = entry;
+    const overlay = el("div", "share-overlay");
+    const box = el("div", "share-box guide-box");
+
+    const head = el("div", "share-head");
+    head.appendChild(el("strong", "", "ربط " + name + " بمساعدة مدير التحكم"));
+    const close = el("button", "mini", "✕");
+    head.appendChild(close);
+    box.appendChild(head);
+
+    box.appendChild(el("p", "hint", "المدير بيفتح الصفحة جوّه التطبيق وبيقرا حالتها ويقولك خطوتك. "
+      + "كلمة السر وأكواد التحقق إنت اللي بتكتبها، مفيش أي قراءة أو كتابة لها."));
+
+    const stateLine = el("p", "guide-state", "لسه ما فتحناش الصفحة");
+    box.appendChild(stateLine);
+
+    const steps = el("ol", "guide-steps-list");
+    for (const text of [
+      "اضغط «افتح الصفحة» فبتتفتح جوّه التطبيق في تبويب المتصفح.",
+      "سجّل دخولك بنفسك (اسم المستخدم وكلمة السر منك).",
+      "لو طلب كود تحقق، اكتبه إنت كمان.",
+      "ارجع هنا: المدير هيقولك إذا كان الدخول تم، وبعدها «علّمها مربوط».",
+    ]) steps.appendChild(el("li", "", text));
+    box.appendChild(steps);
+
+    const actions = el("div", "home-actions");
+    const openBtn = el("button", "primary small", "افتح الصفحة");
+    const checkBtn = el("button", "ghost small", "اتأكد من الدخول");
+    const markBtn = el("button", "ghost small", "علّمها مربوط");
+    const unmarkBtn = el("button", "mini danger", "شيل الربط");
+    markBtn.disabled = true;
+    unmarkBtn.hidden = !info.connected;
+    actions.appendChild(openBtn);
+    actions.appendChild(checkBtn);
+    actions.appendChild(markBtn);
+    actions.appendChild(unmarkBtn);
+    box.appendChild(actions);
+
+    let timer = null;
+    let last = null;
+
+    function stop() {
+      if (timer) clearInterval(timer);
+      timer = null;
+    }
+
+    function apply(result) {
+      if (!result || result.ok === false) {
+        stateLine.textContent = "المتصفح الداخلي مش مفتوح على الصفحة، اضغط «افتح الصفحة» الأول.";
+        markBtn.disabled = true;
+        return;
+      }
+      last = result.result || {};
+      if (last.hasPassword) {
+        stateLine.textContent = "الصفحة بتطلب دخول دلوقتي (" + (last.title || last.url) + ")، اكتب بياناتك إنت.";
+        markBtn.disabled = true;
+      } else if (last.hasOtp) {
+        stateLine.textContent = "فيه خانة كود تحقق، اكتب الكود إنت وبعدها «اتأكد من الدخول».";
+        markBtn.disabled = true;
+      } else if (last.loggedIn) {
+        stateLine.textContent = "شكل الصفحة يقول إن الدخول تم ✅، راجع بعينك وبعدها «علّمها مربوط».";
+        markBtn.disabled = false;
+      } else {
+        stateLine.textContent = "الصفحة فتحت بس مش واضح إن الدخول تم، كمّل خطواتك وبعدها «اتأكد من الدخول».";
+        markBtn.disabled = true;
+      }
+    }
+
+    async function check() {
+      const result = await window.api.evalInBrowser(DETECT);
+      apply(result);
+      return result;
+    }
+
+    openBtn.addEventListener("click", async () => {
+      if (!info.login) {
+        stateLine.textContent = "مفيش صفحة دخول معروفة للمنصة دي، افتحها من تبويب المتصفح وارجع.";
+        return;
+      }
+      await window.SCOpenUrl(info.login);
+      document.querySelector('#nav button[data-id="browser"]')?.click();
+      stop();
+      timer = setInterval(check, 3000);
+      stateLine.textContent = "الصفحة اتفتحت في تبويب المتصفح، سجّل دخولك وارجع هنا.";
+    });
+
+    checkBtn.addEventListener("click", check);
+
+    markBtn.addEventListener("click", async () => {
+      const result = await window.api.sidecarCall("/link/session", "POST", {
+        platform: key, url: (last && last.url) || info.login || "",
+        handle: (last && last.title) || "",
+      });
+      if (result && result.ok) {
+        stop();
+        overlay.remove();
+        toast(host, "تم تعليم " + name + " كمربوطة، هتلاقيها «مربوط» في الكروت");
+        render(host);
+      } else {
+        stateLine.textContent = (result && result.message) || "مش قادر أسجّل الربط";
+      }
+    });
+
+    unmarkBtn.addEventListener("click", async () => {
+      await window.api.sidecarCall("/link/session/clear", "POST", { platform: key });
+      stop();
+      overlay.remove();
+      render(host);
+    });
+
+    close.addEventListener("click", () => { stop(); overlay.remove(); });
+    overlay.addEventListener("click", (event) => {
+      if (event.target === overlay) { stop(); overlay.remove(); }
+    });
+
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+  }
+
   function card(host, entry, state) {
     const [key, name, tags] = entry;
     const info = state.get(key) || {};
@@ -105,15 +238,8 @@
 
     const actions = el("div", "social-actions");
     const connect = el("button", info.connected ? "mini" : "mini primary",
-      info.connected ? "افتح المنصة" : "ربط");
-    connect.addEventListener("click", async () => {
-      if (!info.login) {
-        toast(host, "مفيش صفحة دخول معروفة لـ" + name + " — دوّر عليها من المتصفح جوه التطبيق", true);
-        return;
-      }
-      await window.SCOpenUrl(info.login);
-      toast(host, "فتحت صفحة " + name + " جوّه التطبيق — سجّل دخولك بنفسك وأنا مش بدخل بحسابك");
-    });
+      info.connected ? "إدارة الربط" : "ربط بمساعدة المدير");
+    connect.addEventListener("click", () => guideBox(host, entry, info));
     actions.appendChild(connect);
     box.appendChild(actions);
     return box;
@@ -208,6 +334,18 @@
         letters: row.letters || "",
         login: row.login || LOGIN[(row.key || "").toLowerCase()] || "",
       });
+    }
+    try {
+      const sessions = await api.sidecarCall("/link/sessions", "GET");
+      for (const [key, value] of Object.entries((sessions && sessions.links) || {})) {
+        const entry = state.get(key) || { connected: false, names: [] };
+        entry.connected = true;
+        entry.session = value;
+        if (value && value.handle && !entry.names.length) entry.names = [value.handle];
+        state.set(key, entry);
+      }
+    } catch (error) {
+      /* حالة جلسات الربط مش حرجة */
     }
     for (const [key] of GLOBAL.concat(REGIONAL, OTHERS)) {
       const entry = state.get(key) || { connected: false, names: [] };
