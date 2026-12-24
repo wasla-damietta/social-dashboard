@@ -152,6 +152,12 @@ def _run_tool(tool, prompt):
         if not result.get("ok"):
             raise RuntimeError(result.get("message") or "توليد الصورة فشل")
         return "صورة اتولدت واتحفظت في المكتبة: " + str(result.get("path") or result.get("file") or "")
+    if tool == "video":
+        import studio_api  # noqa: PLC0415
+        result = studio_api.generate({"prompt": prompt, "kind": "video"})
+        if not result.get("ok"):
+            raise RuntimeError(result.get("message") or "توليد الفيديو فشل")
+        return "فيديو اتولد واتحفظ في المكتبة: " + str(result.get("path") or result.get("file") or "")
     if tool == "publish":
         return "مسودة نشر جاهزة — النشر الفعلي بيحتاج موافقتك من شاشة النشر"
     raise RuntimeError("الأداة دي مش مدعومة في التنفيذ التلقائي")
