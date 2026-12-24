@@ -202,8 +202,9 @@
       state.set(key, entry);
     }
 
-    const connected = [...state.values()].filter((item) => item.connected).length;
-    const total = GLOBAL.length + REGIONAL.length + OTHERS.length;
+    const socialKeys = GLOBAL.concat(REGIONAL, OTHERS).map((entry) => entry[0]);
+    const connected = socialKeys.filter((key) => (state.get(key) || {}).connected).length;
+    const total = socialKeys.length;
     const bar = el("div", "home-actions");
     bar.appendChild(el("span", "hint", connected + " مربوط من " + total + " منصة"));
     const toggle = el("button", "ghost small", "دليل الربط الكامل");
