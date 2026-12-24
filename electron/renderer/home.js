@@ -87,6 +87,9 @@
     const body = el("div", "home-body");
     const chat = el("div", "home-chat");
     chat.id = "home-chat-slot";
+    /* حالة إخفاء الشات محفوظة في المتصفح، فتفضل زي ما المستخدم سابها. */
+    const chatHidden = localStorage.getItem("homeChatHidden") === "1";
+    layout.classList.toggle("chat-hidden", chatHidden);
     layout.appendChild(body);
     layout.appendChild(chat);
     host.appendChild(layout);
@@ -152,6 +155,15 @@
       }
     });
     head.appendChild(refresh);
+    const chatToggle = el("button", "ghost", chatHidden ? "افتح الشات" : "إخفاء الشات");
+    chatToggle.title = "إظهار/إخفاء شات الصفحة الرئيسية";
+    chatToggle.addEventListener("click", () => {
+      const hide = !layout.classList.contains("chat-hidden");
+      layout.classList.toggle("chat-hidden", hide);
+      localStorage.setItem("homeChatHidden", hide ? "1" : "0");
+      chatToggle.textContent = hide ? "افتح الشات" : "إخفاء الشات";
+    });
+    head.appendChild(chatToggle);
     body.appendChild(head);
 
     /* 4. بانر الحالة */
