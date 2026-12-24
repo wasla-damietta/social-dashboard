@@ -50,28 +50,96 @@
     kindRow.appendChild(sizeSelect);
     body.appendChild(kindRow);
 
-    const providerSelect = el("select");
-    const auto = el("option", "", "تلقائي");
-    auto.value = "";
-    providerSelect.appendChild(auto);
-    const fillProviders = (kind) => {
-      while (providerSelect.options.length > 1) providerSelect.remove(1);
-      for (const name of caps[kind] || []) {
-        const option = el("option", "", name);
-        option.value = name;
-        providerSelect.appendChild(option);
+    /* المزوّدين المتصلين: نفس المفاتيح المحفوظة في شاشة المزوّدين — والتوليد تلقائي
+       لو مفيش اختيار، فمفيش قائمة بتقف في طريق الوصف */
+    let pinned = "";
+    const strip = el("div", "studio-providers");
+    const renderStrip = () => {
+      strip.innerHTML = "";
+      strip.appendChild(el("span", "path-label", "المزوّدين المتصلين"));
+      const autoChip = el("button", "chip user" + (pinned ? "" : " on"), "تلقائي");
+      autoChip.addEventListener("click", () => { pinned = ""; renderStrip(); });
+      strip.appendChild(autoChip);
+      const kind = kindSelect.value;
+      for (const row of caps.providers || []) {
+        if (!(row[kind] || []).length || !row.ready) continue;
+        const chip = el("button", "chip user" + (pinned === row.key ? " on" : ""),
+          row.name + (row.connected ? "" : " · مجاني"));
+        chip.addEventListener("click", () => { pinned = row.key; renderStrip(); });
+        strip.appendChild(chip);
       }
+      const add = el("button", "link", "أضف مزوّد");
+      add.addEventListener("click", () => document.querySelector('#nav button[data-id="providers"]')?.click());
+      strip.appendChild(add);
     };
-    fillProviders("image");
-    kindSelect.addEventListener("change", () => fillProviders(kindSelect.value));
-    kindRow.appendChild(el("span", "path-label", "المزوّد"));
-    kindRow.appendChild(providerSelect);
+    renderStrip();
+    kindSelect.addEventListener("change", () => { pinned = ""; renderStrip(); });
+    body.appendChild(strip);
 
     const prompt = el("textarea");
     prompt.className = "field";
     prompt.rows = 4;
     prompt.placeholder = "مثال: قبة الصخرة وقت الغروب، ألوان دافئة، تصوير واقعي";
     body.appendChild(prompt);
+
+    /* النسختان: عربي وإنجليزي — بيتكتبوا تلقائي من نفس السطر، وكل واحدة قابلة للتعديل */
+    const pair = el("div", "prompt-pair");
+    const arCard = el("div", "prompt-pane");
+    arCard.appendChild(el("div", "prompt-label", "العربية — اللي بتقراها وتعدّلها"));
+    const arBox = el("textarea");
+    arBox.className = "field prompt-edit";
+    arBox.rows = 3;
+    arBox.placeholder = "النسخة العربية هتظهر هنا";
+    arCard.appendChild(arBox);
+    const enCard = el("div", "prompt-pane");
+    enCard.appendChild(el("div", "prompt-label", "English — بيتبعت للمزوّدين اللي مش بتفهم عربي"));
+    const enBox = el("textarea");
+    enBox.className = "field prompt-edit ltr";
+    enBox.rows = 3;
+    enBox.placeholder = "English version appears here";
+    enCard.appendChild(enBox);
+    pair.append(arCard, enCard);
+    body.appendChild(pair);
+    const pairState = el("span", "hint", "");
+    body.appendChild(pairState);
+
+    let arValue = "";
+    let enValue = "";
+    let editingAr = false;
+    let timer = null;
+    let seq = 0;
+    const sync = async (source) => {
+      const text = (source === "ar" ? arBox.value : prompt.value).trim();
+      if (text.length < 3) { pairState.textContent = ""; return; }
+      const mine = ++seq;
+      pairState.textContent = "بيكتب النسختين…";
+      try {
+        const data = await api.sidecarCall("/studio/translate", "POST", { text });
+        if (mine !== seq) return;
+        if (!data.ok) { pairState.textContent = data.message || "تعذّر تجهيز النسختين"; return; }
+        arValue = data.ar || text;
+        enValue = data.en || text;
+        if (!editingAr) arBox.value = arValue;
+        enBox.value = enValue;
+        pairState.textContent = data.fallback
+          ? "المساعد مش متاح — عدّل النسختين بنفسك"
+          : "جاهز: العربية والإنجليزية";
+      } catch (error) {
+        if (mine === seq) pairState.textContent = "تعذّر تجهيز النسختين: " + error.message;
+      }
+    };
+    prompt.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => sync("input"), 1100);
+    });
+    arBox.addEventListener("input", () => {
+      editingAr = true;
+      arValue = arBox.value;
+      clearTimeout(timer);
+      timer = setTimeout(() => sync("ar"), 1100);
+    });
+    arBox.addEventListener("blur", () => { editingAr = false; });
+    enBox.addEventListener("input", () => { enValue = enBox.value; });
 
     const actions = el("div", "add-row");
     const go = el("button", "primary", "ولّد");
@@ -93,6 +161,10 @@
     info.appendChild(infoBody);
     host.appendChild(info);
 
+    if (caps.last && caps.last.path) {
+      await preview(host, Object.assign({ bytes: 0, seconds: 0 }, caps.last));
+    }
+
     go.addEventListener("click", async () => {
       if (!prompt.value.trim()) { toast(host, "اكتب وصف الأول", true); return; }
       go.disabled = true;
@@ -100,11 +172,13 @@
       try {
         const data = await api.sidecarCall("/studio/generate", "POST", {
           kind: kindSelect.value, prompt: prompt.value, size: sizeSelect.value,
-          provider: providerSelect.value,
+          provider: pinned, promptAr: arBox.value || arValue, promptEn: enBox.value || enValue,
         });
         if (data.ok) {
-          state.textContent = "اتحفظ: " + data.title + " · " + data.provider + " · " + data.seconds + " ثانية";
+          state.textContent = "اتحفظ: " + data.title + " · " + data.provider + " · " + data.model +
+            " · " + data.seconds + " ثانية · " + (data.arabicOk ? "اتبعت العربي" : "اتبعت الإنجليزي");
           toast(host, "المخرج اتحفظ في المكتبة");
+          await preview(host, data);
         } else {
           state.textContent = "";
           toast(host, "المحرك رفض: " + (data.message || "سبب غير معروف"), true);
@@ -114,6 +188,37 @@
       }
       go.disabled = false;
     });
+  }
+
+  async function preview(host, data) {
+    let box = host.querySelector(".studio-preview");
+    if (!box) {
+      box = el("div", "card studio-preview");
+      host.appendChild(box);
+    }
+    box.innerHTML = "";
+    const head = el("div", "card-head");
+    head.appendChild(el("h3", "", "آخر مخرج"));
+    head.appendChild(el("span", "muted small", data.provider + " · " + data.model + " · " + data.bytes + " بايت"));
+    box.appendChild(head);
+    const body = el("div", "card-body");
+    if (data.kind === "image") {
+      const file = await api.sidecarCall("/files/read?path=" + encodeURIComponent(data.path), "GET");
+      if (file.ok && file.kind === "image") {
+        const image = el("img", "studio-image");
+        image.src = file.dataUrl;
+        body.appendChild(image);
+      } else {
+        body.appendChild(el("p", "hint", file.message || "مش قادر أعرض الصورة"));
+      }
+    } else {
+      body.appendChild(el("p", "hint", "الفيديو اتحفظ في المكتبة — بيتعرض من هناك جوّه التطبيق."));
+    }
+    const open = el("button", "ghost small", "افتح في المكتبة");
+    open.addEventListener("click", () => document.querySelector('#nav button[data-id="media"]')?.click());
+    body.appendChild(open);
+    box.appendChild(body);
+    box.scrollIntoView({ block: "center" });
   }
 
   window.SCSections = window.SCSections || {};
