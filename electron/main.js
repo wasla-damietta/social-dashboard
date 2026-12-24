@@ -1,5 +1,7 @@
 // Social Counter — واجهة Electron. المتصفح الداخلي كروم حقيقي (WebContentsView).
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, dialog, clipboard, nativeImage, shell } = require("electron");
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, dialog, clipboard, nativeImage, shell, session } = require("electron");
+/* من غير أي علامة أتمتة: ده اللي بيخلي جوجل تقول "browser or app may not be secure" */
+app.commandLine.appendSwitch("disable-blink-features", "AutomationControlled");
 const updater = require("./updater");
 const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
@@ -156,9 +158,83 @@ const UA_PLATFORM = {
 }[process.platform] || "X11; Linux x86_64";
 const BROWSER_UA = "Mozilla/5.0 (" + UA_PLATFORM + ") AppleWebKit/537.36 (KHTML, like Gecko) "
   + "Chrome/" + (process.versions.chrome || "130.0.0.0") + " Safari/537.36";
+/* كل الطلبات اللي بتطلع من التطبيق (بما فيها نافذة الواجهة) بتقدّم نفسها كروم عادي */
+app.userAgentFallback = BROWSER_UA;
+
+/* ── تسجيل الدخول وOAuth: بيتم في متصفح النظام، مش جوه التطبيق ──
+   جوجل وميتا بيرفضوا الدخول من أي متصفح مدمج ("This browser or app may not be
+   secure")، وتغيير الـUser-Agent لوحده مش بيكفي. فبنحوّل أي صفحة دخول/موافقة
+   لمتصفح النظام، والمتصفح الداخلي بيعرض شريط يوضّح إن الدخول بيحصل برّه. */
+const AUTH_RULES = [
+  [/(^|\.)accounts\.google\.com$/i, "google"],
+  [/(^|\.)accounts\.youtube\.com$/i, "google"],
+  [/(^|\.)appleid\.apple\.com$/i, "apple"],
+  [/(^|\.)facebook\.com$/i, "meta", /(login|oauth|dialog|checkpoint|recover)/i],
+  [/(^|\.)instagram\.com$/i, "meta", /(accounts\/login|oauth|accounts\/emailsignup|challenge)/i],
+  [/(^|\.)threads\.(net|com)$/i, "meta", /(login|oauth)/i],
+  [/(^|\.)tiktok\.com$/i, "tiktok", /(login|oauth|auth|passport)/i],
+  [/(^|\.)(twitter|x)\.com$/i, "x", /(login|oauth|i\/flow|i\/oauth)/i],
+  [/(^|\.)linkedin\.com$/i, "linkedin", /(login|oauth|uas\/login|checkpoint)/i],
+  [/(^|\.)reddit\.com$/i, "reddit", /(login|oauth)/i],
+];
+
+const AUTH_LABELS = {
+  google: "جوجل", meta: "فيسبوك/إنستجرام", apple: "آبل", tiktok: "تيك توك",
+  x: "إكس (تويتر)", linkedin: "لينكدإن", reddit: "ريديت",
+};
+
+function authProvider(raw) {
+  let parsed;
+  try { parsed = new URL(String(raw || "")); } catch { return ""; }
+  if (!/^https?:$/.test(parsed.protocol)) return "";
+  const host = parsed.hostname.toLowerCase();
+  const path = (parsed.pathname || "/").toLowerCase() + (parsed.search || "").toLowerCase();
+  for (const [hostRe, provider, pathRe] of AUTH_RULES) {
+    if (!hostRe.test(host)) continue;
+    if (pathRe && !pathRe.test(path)) continue;
+    return provider;
+  }
+  return "";
+}
+
+/* مفيش فتح في متصفح النظام خالص: الدخول بيحصل جوه التطبيق، ولو جوجل رفضت
+   الواجهة بتعرض رسالة واضحة وخانة لصق للمفتاح/الكود. */
+function notifyAuthPage(url, provider) {
+  const who = provider || authProvider(url);
+  if (win && !win.isDestroyed()) {
+    win.webContents.send("browser:auth", { url, provider: who, label: AUTH_LABELS[who] || "المنصة" });
+  }
+}
+
+/* جوجل وميتا بترفض المتصفحات المدمجة. بنشيل كل علامة بتقول إن ده Electron أو
+   متصفح مُدار: UA كامل لكروم عادي، client hints بتقول Chrome، ومن غير أي
+   AutomationControlled. الجلسة مستقلة عن defaultSession. */
+const CHROME_MAJOR = String(process.versions.chrome || "130.0.0.0").split(".")[0];
+const CH_UA_PLATFORM = { win32: "Windows", darwin: "macOS", linux: "Linux" }[process.platform] || "Linux";
+const CH_UA = '"Google Chrome";v="' + CHROME_MAJOR + '", "Chromium";v="' + CHROME_MAJOR
+  + '", "Not_A Brand";v="24"';
+
+function browserSession() {
+  const ses = session.fromPartition("persist:main");
+  if (!ses.__scConfigured) {
+    ses.__scConfigured = true;
+    ses.setUserAgent(BROWSER_UA);
+    ses.webRequest.onBeforeSendHeaders((details, callback) => {
+      const headers = Object.assign({}, details.requestHeaders || {});
+      headers["User-Agent"] = BROWSER_UA;
+      headers["sec-ch-ua"] = CH_UA;
+      headers["sec-ch-ua-mobile"] = "?0";
+      headers["sec-ch-ua-platform"] = '"' + CH_UA_PLATFORM + '"';
+      delete headers["X-Requested-With"];
+      callback({ requestHeaders: headers });
+    });
+  }
+  return ses;
+}
 
 function createBrowserView() {
   if (view) return view;
+  browserSession();
   view = new WebContentsView({
     webPreferences: { sandbox: true, contextIsolation: true, partition: "persist:main" },
   });
@@ -193,6 +269,15 @@ function createBrowserView() {
     view.webContents.loadURL(url);
     return { action: "deny" };
   });
+  /* صفحة دخول/موافقة: بنسيبها تفتح جوه التطبيق، وبس بنبلّغ الواجهة تعرض
+     الإرشاد وخانة اللصق لو المنصة رفضت الدخول من جوه التطبيق. */
+  const authNote = (_event, url, _inPlace, isMainFrame) => {
+    if (isMainFrame === false) return;
+    const provider = authProvider(url);
+    if (provider) { notifyAuthPage(url, provider); return; }
+    if (win && !win.isDestroyed()) win.webContents.send("browser:auth", { clear: true });
+  };
+  view.webContents.on("did-start-navigation", authNote);
   if (win) win.contentView.addChildView(view);  // لازم يتضاف للنافذة وإلا مش بيترسم
   return view;
 }
@@ -257,9 +342,11 @@ ipcMain.handle("bookmarks:rename", (_event, url, name) => {
 });
 
 ipcMain.handle("browser:open", (_event, url) => {
+  const provider = authProvider(url);
   if (!view) createBrowserView();
   view.webContents.loadURL(url);
-  return view.webContents.getURL() || url;
+  if (provider) notifyAuthPage(url, provider);
+  return { ok: true, external: false, url: view.webContents.getURL() || url };
 });
 
 ipcMain.handle("browser:current", () => (view ? view.webContents.getURL() : ""));
