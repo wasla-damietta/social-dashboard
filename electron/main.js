@@ -147,10 +147,47 @@ function saveBookmarks(items) {
   }
 }
 
+/* المتصفح الداخلي بيتقدّم لمواقع كروم عادي، مش Electron: كتير من المواقع
+   (Cloudflare وغيرها) بترجّع صفحات ناقصة أو غريبة لما تشوف توكين Electron. */
+const UA_PLATFORM = {
+  win32: "Windows NT 10.0; Win64; x64",
+  darwin: "Macintosh; Intel Mac OS X 10_15_7",
+  linux: "X11; Linux x86_64",
+}[process.platform] || "X11; Linux x86_64";
+const BROWSER_UA = "Mozilla/5.0 (" + UA_PLATFORM + ") AppleWebKit/537.36 (KHTML, like Gecko) "
+  + "Chrome/" + (process.versions.chrome || "130.0.0.0") + " Safari/537.36";
+
 function createBrowserView() {
   if (view) return view;
   view = new WebContentsView({
     webPreferences: { sandbox: true, contextIsolation: true, partition: "persist:main" },
+  });
+  view.webContents.setUserAgent(BROWSER_UA);
+  /* لو الصفحة اللي وصلناها مش HTML (CSS أو JS أو JSON)، مش بنعرضها كصفحة:
+     بنبعت نصها للتطبيق يعرضه في عارض نصي مفهوم. */
+  view.webContents.on("did-finish-load", async () => {
+    try {
+      const info = await view.webContents.executeJavaScript(
+        "({ type: document.contentType || '', url: location.href })", true);
+      const type = String((info && info.type) || "").toLowerCase();
+      if (!type || type.includes("html")) return;
+      const text = await view.webContents.executeJavaScript(
+        "(document.body ? document.body.innerText : (document.documentElement ? document.documentElement.textContent : '')) || ''", true);
+      layoutBrowser(false);
+      if (win && !win.isDestroyed()) {
+        win.webContents.send("browser:document", { url: (info && info.url) || "", type,
+          text: String(text || "").slice(0, 200000) });
+      }
+    } catch (error) {
+      // فحص نوع المستند مش حرج
+    }
+  });
+  view.webContents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
+    if (!isMainFrame) return;
+    if (win && !win.isDestroyed()) {
+      win.webContents.send("browser:document", { url: url || "", type: "failed",
+        text: description + " (" + code + ")" });
+    }
   });
   view.webContents.setWindowOpenHandler(({ url }) => {
     view.webContents.loadURL(url);
