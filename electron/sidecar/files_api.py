@@ -1,0 +1,81 @@
+"""فتح الملفات والمجلدات جوّه التطبيق — مفيش فتح بمتصفح أو برنامج برّه.
+
+كل المسارات محصورة في مجلد بيانات التطبيق، وأي مسار برّاه بيترفض برسالة واضحة.
+"""
+import base64
+import mimetypes
+import os
+
+from providers import store
+
+TEXT_EXT = {".md", ".txt", ".json", ".log", ".csv", ".py", ".js", ".html", ".css", ".xml",
+            ".yml", ".yaml", ".ini", ".cfg"}
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+MAX_BYTES = 6 * 1024 * 1024
+
+
+def root():
+    return os.path.abspath(store.folder())
+
+
+def _safe(path):
+    target = os.path.abspath(os.path.expanduser(path or root()))
+    base = root()
+    if target == base or target.startswith(base + os.sep):
+        return target
+    raise ValueError("المسار ده برّه مجلد التطبيق — مش مسموح فتحه من هنا")
+
+
+def listing(payload=None):
+    """قائمة ملفات مجلد جوّه التطبيق (بدل ما نفتحه في مستكشف الملفات)."""
+    wanted = (payload or {}).get("path") or root()
+    try:
+        folder = _safe(wanted)
+    except ValueError as error:
+        return {"ok": False, "message": str(error)}
+    if not os.path.isdir(folder):
+        return {"ok": False, "message": "المجلد مش موجود"}
+    items = []
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError as error:
+        return {"ok": False, "message": "مش قادر أقرا المجلد: " + error.strerror}
+    for name in names:
+        full = os.path.join(folder, name)
+        try:
+            is_dir = os.path.isdir(full)
+            size = 0 if is_dir else os.path.getsize(full)
+        except OSError:
+            continue
+        items.append({"name": name, "path": full, "dir": is_dir, "size": size})
+    items.sort(key=lambda item: (not item["dir"], item["name"]))
+    return {"ok": True, "path": folder, "root": root(), "parent": os.path.dirname(folder),
+            "items": items}
+
+
+def read(payload):
+    """محتوى ملف للعرض جوّه التطبيق: نص، أو صورة base64."""
+    try:
+        target = _safe((payload or {}).get("path") or "")
+    except ValueError as error:
+        return {"ok": False, "message": str(error)}
+    if not os.path.isfile(target):
+        return {"ok": False, "message": "الملف مش موجود"}
+    ext = os.path.splitext(target)[1].lower()
+    size = os.path.getsize(target)
+    name = os.path.basename(target)
+    if ext in IMAGE_EXT:
+        if size > MAX_BYTES:
+            return {"ok": False, "message": "الصورة كبيرة للعرض هنا (%d كيلوبايت)" % (size // 1024)}
+        with open(target, "rb") as handle:
+            blob = base64.b64encode(handle.read()).decode("ascii")
+        mime = mimetypes.guess_type(target)[0] or "image/png"
+        return {"ok": True, "kind": "image", "name": name, "size": size,
+                "dataUrl": "data:" + mime + ";base64," + blob}
+    try:
+        with open(target, "r", encoding="utf-8", errors="replace") as handle:
+            body = handle.read(400000)
+    except OSError as error:
+        return {"ok": False, "message": "مش قادر أقرا الملف: " + error.strerror}
+    return {"ok": True, "kind": "text", "name": name, "size": size,
+            "body": body, "truncated": size > 400000}
