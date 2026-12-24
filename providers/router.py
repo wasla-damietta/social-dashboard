@@ -9,6 +9,8 @@ class Result:
         self.model = model
         self.key_label = (entry or {}).get("label") or "مفتاح"
         self.tried = tried
+        self.cost = None      # تكلفة حقيقية بالدولار لو المزوّد بيرجّع usage
+        self.usage = None
 
     @property
     def note(self):
@@ -18,7 +20,9 @@ class Result:
 class Router:
     """يرتّب المرشّحين: المثبّت أولاً، ثم الأرخص، ثم تفضيل المستخدم، ثم بقية السجل."""
 
-    def __init__(self, registry, keys, pinned=None, preferred=None, free_text=False):
+    def __init__(self, registry, keys, pinned=None, preferred=None, free_text=False,
+                 picks=None):
+        self.picks = picks or {}      # موديل مختار لكل مزوّد من شاشة المزوّدين
         self.free_text = free_text
         self.registry = registry or {}
         self.keys = keys or {}
@@ -29,7 +33,7 @@ class Router:
         fixed = self.pinned.get(task) or self.pinned.get("*")
         groups = []
         for key, provider in self.registry.items():
-            model = provider.default_model(kind)
+            model = self.picks.get(key) or provider.default_model(kind)
             if not model:
                 continue
             entries = [e for e in (self.keys.get(key) or []) if (e.get("key") or "").strip()]
@@ -58,9 +62,14 @@ class Router:
             raise ProviderError("لا يوجد مزوّد جاهز لهذه المهمة: أضف مفتاحاً من «مزوّدي الذكاء»",
                                 "none")
         for provider, model, entry in candidates:
+            provider.last = {}
             try:
-                return Result(call(provider, model, {"key": entry["key"]}, entry),
-                              provider, model, entry, tried)
+                result = Result(call(provider, model, {"key": entry["key"]}, entry),
+                                provider, model, entry, tried)
+                last = getattr(provider, "last", {}) or {}
+                result.cost = last.get("cost")
+                result.usage = last.get("usage")
+                return result
             except ProviderError as error:
                 tried.append((provider.name, model, str(error), error.cause))
                 if not error.try_next:
