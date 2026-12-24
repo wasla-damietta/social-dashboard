@@ -400,7 +400,7 @@ ipcMain.handle("update:status", () => ({ ...updateState, version: app.getVersion
 
 ipcMain.handle("update:releases", () => ({
   ok: true,
-  version: app.getVersion(),
+  version: versionInfo().version,
   url: updater.RELEASES_PAGE,
   autoCheck: false,
   note: "الفحص التلقائي مقفول. نزّل النسخة الجديدة من صفحة الإصدارات.",
@@ -486,8 +486,32 @@ process.on("exit", stopSidecar);
 process.on("SIGINT", () => { stopSidecar(); app.quit(); });
 process.on("SIGTERM", () => { stopSidecar(); app.quit(); });
 
-ipcMain.handle("app:version", () => ({ version: app.getVersion(),
-  packaged: app.isPackaged, electron: process.versions.electron }));
+/* رقم الإصدار: بنقراه من package.json اللي جوه الحزمة نفسها، وبنرجّع
+   app.getVersion() كمان للمقارنة. لو الاتنين اختلفوا، اللي بيتعرض هو
+   رقم الحزمة (اللي هو نفس رقم الريليز)، ورقم إلكترون يبقى في التشخيص بس. */
+function packageVersion() {
+  try {
+    const raw = fs.readFileSync(path.join(app.getAppPath(), "package.json"), "utf8");
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.version) return String(parsed.version);
+  } catch (error) {
+    // لو الملف مش مقروء بنرجع لرقم إلكترون
+  }
+  return "";
+}
+
+function versionInfo() {
+  const fromPackage = packageVersion();
+  return {
+    version: fromPackage || app.getVersion(),
+    getVersion: app.getVersion(),
+    packageVersion: fromPackage,
+    packaged: app.isPackaged,
+    electron: process.versions.electron,
+  };
+}
+
+ipcMain.handle("app:version", () => versionInfo());
 
 ipcMain.handle("sidecar:status", () => ({
   running: Boolean(sidecar && sidecar.port),
