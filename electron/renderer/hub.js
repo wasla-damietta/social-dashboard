@@ -110,6 +110,67 @@
     bottom.appendChild(statsCard);
     host.appendChild(bottom);
 
+    /* الذاكرة المشتركة ومساحة العمل */
+    const memoryCard = el("div", "card");
+    const memHead = el("div", "card-head");
+    memHead.appendChild(el("h3", "", "الذاكرة المشتركة ومساحة العمل"));
+    memoryCard.appendChild(memHead);
+    const memBody = el("div", "card-body");
+    const memRow = el("div", "row");
+    const memSearch = el("input");
+    memSearch.placeholder = "دوّر في الذاكرة…";
+    const projectName = el("input");
+    projectName.placeholder = "اسم مشروع جديد";
+    const projectAdd = el("button", "ghost small", "أضف مشروع");
+    memRow.append(memSearch, projectName, projectAdd);
+    memBody.appendChild(memRow);
+    const memList = el("div", "task-list");
+    const fileList = el("div", "task-list");
+    memBody.append(memList, fileList);
+    memoryCard.appendChild(memBody);
+    host.appendChild(memoryCard);
+
+    const drawMemory = async (query) => {
+      const [found, workspace] = await Promise.all([
+        api.sidecarCall("/memory/search", "POST", { q: query || "" }),
+        api.sidecarCall("/projects", "GET"),
+      ]);
+      memList.innerHTML = "";
+      const notes = found.items || [];
+      if (!notes.length) memList.appendChild(el("p", "empty", "الذاكرة فاضية — أي مهمة تخلص بتتحفظ هنا"));
+      for (const note of notes.slice(0, 6)) {
+        const line = el("div", "task-line");
+        line.appendChild(el("span", "chip small", note.kind || "note"));
+        line.appendChild(el("span", "t", note.title || (note.body || "").slice(0, 60)));
+        line.appendChild(el("span", "muted small", note.created_at || ""));
+        memList.appendChild(line);
+      }
+      fileList.innerHTML = "";
+      for (const file of (workspace.files || []).slice(0, 5)) {
+        const line = el("div", "task-line");
+        line.appendChild(el("span", "chip small ok", "ملف"));
+        line.appendChild(el("span", "t", file.title || file.path));
+        line.appendChild(el("span", "muted small", file.project_id || "بدون مشروع"));
+        fileList.appendChild(line);
+      }
+      for (const project of (workspace.items || []).slice(0, 4)) {
+        const line = el("div", "task-line");
+        line.appendChild(el("span", "chip small", "مشروع"));
+        line.appendChild(el("span", "t", project.name));
+        line.appendChild(el("span", "muted small", project.created_at || ""));
+        fileList.appendChild(line);
+      }
+    };
+    memSearch.addEventListener("input", () => drawMemory(memSearch.value));
+    projectAdd.addEventListener("click", async () => {
+      const name = (projectName.value || "").trim();
+      if (!name) return;
+      await api.sidecarCall("/projects/add", "POST", { name });
+      projectName.value = "";
+      drawMemory(memSearch.value);
+    });
+    drawMemory("");
+
     const drawTasks = (items) => {
       taskList.innerHTML = "";
       if (!items || !items.length) { taskList.appendChild(el("p", "empty", "مفيش مهام لسه")); return; }
