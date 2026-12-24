@@ -896,3 +896,7 @@ button.small { height: 30px; padding: 0 var(--s3); font-size: var(--fs-label); f
 }
 .browser-doc-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
 .browser-doc .log { max-height: 50vh; overflow: auto; direction: ltr; text-align: left; }
+
+/* ---------- نافذة بيانات المنصة ---------- */
+.creds-box { width: min(620px, 100%); }
+.creds-field { display: flex; flex-direction: column; gap: 4px; }
