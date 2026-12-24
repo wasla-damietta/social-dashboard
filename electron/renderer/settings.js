@@ -132,6 +132,21 @@
     pathCard.body.appendChild(openData);
     host.appendChild(pathCard.box);
 
+    /* ---------- التشغيل المحلي مع الويندوز ---------- */
+    const startupCard = card("التشغيل المحلي",
+      "اختصار واحد (أيقونة التطبيق) بيشغّل التطبيق والمحرك مع بعض، ولما تقفله بيقفل الاتنين. مفيش سيرفر ولا دومين.");
+    const sidecar = await api.sidecarStatus();
+    const engineRow = el("div", "path-row");
+    engineRow.appendChild(el("span", "path-label", "حالة المحرك"));
+    engineRow.appendChild(el("span", "chip small " + (sidecar.running ? "ok" : "bad"),
+      sidecar.running ? "شغال محلياً" : "واقف"));
+    engineRow.appendChild(el("span", "muted small", sidecar.note || ""));
+    startupCard.body.appendChild(engineRow);
+
+    startupCard.body.appendChild(el("p", "hint",
+      "مفيش تشغيل تلقائي مع ويندوز: إنت اللي بتفتح التطبيق، وهو بيقوم بالمحرك معاه، ولما تقفله بيقفل المحرك كمان — الاتنين مع بعض."));
+    host.appendChild(startupCard.box);
+
     /* ---------- النسخ الاحتياطي ---------- */
     const backupCard = card("النسخ الاحتياطي", "ملف zip واحد فيه البيانات وملفات الميديا. المفاتيح مش بتتحفظ جوه النسخة.");
     const backups = await call("/backups");
