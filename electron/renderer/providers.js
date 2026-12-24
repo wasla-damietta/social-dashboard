@@ -234,7 +234,8 @@
     const actions = el("div", "home-actions");
     const add = el("button", "primary small", item.keys && item.keys.length ? "مفتاح جديد" : "أضف مفتاح");
     add.addEventListener("click", async () => {
-      const value = window.prompt("الصق مفتاح " + item.name + " (أي كلام معاه بيتشال تلقائياً)");
+      const value = await window.SCAsk("الصق مفتاح " + item.name,
+        { secret: true, hint: "أي كلام مع المفتاح بيتشال تلقائيًا. المفتاح بيتخزن مشفّر على جهازك." });
       if (!value) return;
       const result = await api.addKey({ provider: item.key, value });
       if (result.ok) { toast(host, "اتحفظ: " + result.shape); render(host); }
@@ -289,16 +290,82 @@
     host.appendChild(box);
   }
 
-  async function addCompatible(host) {
-    const name = window.prompt("اسم المزوّد المتوافق");
-    if (!name) return;
-    const base = window.prompt("رابط الـ API (https://…)");
-    if (!base) return;
-    const value = window.prompt("المفتاح (تقدر تسيبه فاضي وتحطه بعدين)") || "";
-    const result = await api.sidecarCall("/providers/add-compatible", "POST",
-      { name, base, key: value });
-    if (result.ok) { toast(host, "اتضاف المزوّد"); render(host); }
-    else toast(host, result.message || "مش قادر أضيف", true);
+  /* إضافة مزوّد: نافذة فيها الاسم والنوع والرابط والمفتاح والموديل الافتراضي. */
+  function addCompatible(host) {
+    const overlay = el("div", "share-overlay");
+    const box = el("div", "share-box creds-box");
+
+    const head = el("div", "share-head");
+    head.appendChild(el("strong", "", "إضافة مزوّد"));
+    const close = el("button", "mini", "✕");
+    head.appendChild(close);
+    box.appendChild(head);
+    box.appendChild(el("p", "hint", "مزوّد متوافق مع OpenAI: بتحط رابط الـAPI ومفتاحه، "
+      + "وبيظهر في القايمة كأنه مزوّد عادي."));
+
+    function field(label, placeholder, secret) {
+      const wrap = el("label", "creds-field");
+      wrap.appendChild(el("span", "muted small", label));
+      const input = el("input");
+      input.className = "field";
+      if (secret) input.type = "password";
+      input.placeholder = placeholder || label;
+      wrap.appendChild(input);
+      return { wrap, input };
+    }
+
+    const nameField = field("اسم المزوّد", "مثلاً: My Gateway");
+    const baseField = field("رابط الـ API", "https://api.example.com/v1");
+    const modelField = field("الموديل الافتراضي (اختياري)", "gpt-4o-mini");
+    const keyField = field("المفتاح (اختياري — تقدر تحطه بعدين)", "sk-…", true);
+    const kindWrap = el("label", "creds-field");
+    kindWrap.appendChild(el("span", "muted small", "النوع"));
+    const kind = el("select");
+    kind.className = "field";
+    for (const [value, label] of [["text", "نص"], ["image", "صور"], ["video", "فيديو"], ["audio", "صوت"]]) {
+      const option = el("option", "", label);
+      option.value = value;
+      kind.appendChild(option);
+    }
+    kindWrap.appendChild(kind);
+
+    for (const item of [nameField, baseField, modelField, keyField]) box.appendChild(item.wrap);
+    box.appendChild(kindWrap);
+
+    const actions = el("div", "home-actions");
+    const save = el("button", "primary small", "أضف");
+    const cancel = el("button", "ghost small", "إلغاء");
+    actions.appendChild(save);
+    actions.appendChild(cancel);
+    box.appendChild(actions);
+
+    function done() { overlay.remove(); }
+    close.addEventListener("click", done);
+    cancel.addEventListener("click", done);
+    overlay.addEventListener("click", (event) => { if (event.target === overlay) done(); });
+
+    save.addEventListener("click", async () => {
+      const name = (nameField.input.value || "").trim();
+      const base = (baseField.input.value || "").trim();
+      if (!name) { toast(host, "اكتب اسم المزوّد", true); nameField.input.focus(); return; }
+      if (!/^https:\/\//i.test(base)) { toast(host, "رابط الـ API لازم يبدأ بـ https://", true); return; }
+      save.disabled = true;
+      const result = await api.sidecarCall("/providers/add-compatible", "POST", {
+        name, base, key: (keyField.input.value || "").trim(),
+        kind: kind.value, model: (modelField.input.value || "").trim(),
+      });
+      save.disabled = false;
+      if (result && result.ok) {
+        done();
+        toast(host, "اتضاف " + name + " — هتلاقيه في القايمة");
+        render(host);
+      } else {
+        toast(host, (result && result.message) || "مش قادر أضيف", true);
+      }
+    });
+
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
   }
 
   /* فتح كارت مزوّد بالاسم من أي مكان في التطبيق (زي اختصار Muse في القايمة). */
