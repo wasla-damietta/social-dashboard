@@ -24,12 +24,84 @@ def media_folder():
 
 
 def capabilities(_payload=None):
-    image = [name for name, provider in PROVIDERS.items() if provider.default_model(IMAGE)]
-    video = [name for name, provider in PROVIDERS.items() if provider.default_model(VIDEO)]
-    return {"ok": True, "image": image, "video": video, "audio": [],
+    """نفس مفاتيح شاشة المزوّدين بالظبط: المتصل هو المتاح في الاستوديو."""
+    saved = keys()
+    rows = []
+    for key, provider in PROVIDERS.items():
+        entries = saved.get(key) or []
+        connected = bool([entry for entry in entries if (entry.get("key") or "").strip()])
+        free = provider.ready([])
+        rows.append({"key": key, "name": provider.name,
+                     "connected": connected, "free": free, "ready": connected or free,
+                     "image": [model.id for model in provider.models_of(IMAGE)],
+                     "video": [model.id for model in provider.models_of(VIDEO)],
+                     "imageDefault": provider.default_model(IMAGE),
+                     "videoDefault": provider.default_model(VIDEO)})
+    image = [row["name"] for row in rows if row["image"] and row["ready"]]
+    video = [row["name"] for row in rows if row["video"] and row["ready"]]
+    last = None
+    try:
+        items = store.load_media() or []
+        if items:
+            newest = sorted(items, key=lambda item: str(item.get("title") or ""))[-1]
+            last = {"title": newest.get("title"), "path": newest.get("path"),
+                    "kind": newest.get("kind") or "image",
+                    "provider": newest.get("provider") or "",
+                    "model": newest.get("model") or "",
+                    "prompt": newest.get("prompt") or ""}
+    except Exception:  # noqa: BLE001 - آخر مخرج مش حرج
+        last = None
+    return {"ok": True, "image": image, "video": video, "audio": [], "last": last,
+            "providers": rows,
             "sizes": [{"key": key, "label": label, "width": w, "height": h}
                       for key, label, w, h in SIZES],
             "note": "الصوت مش متاح: مفيش مزوّد صوت متوصّل في المحرك دلوقتي."}
+
+
+_CACHE = {}
+
+
+def _text_router():
+    return Router(PROVIDERS, keys(), free_text=True)
+
+
+def translate(payload):
+    """نسختين للوصف: عربي وإنجليزي — مساعد بيكتبهم من نفس السطر اللي المستخدم كتبه.
+
+    بنستخدم نفس محرك المزوّدين، والرد مطلوب JSON صريح. لو الموديل مش متاح
+    أو رد مش JSON، بنرجع النص الأصلي في لغته ونسخة إنجليزية مبدئية.
+    """
+    text = (payload.get("text") or "").strip()
+    if not text:
+        return {"ok": False, "message": "اكتب الوصف الأول"}
+    if len(text) > 600:
+        text = text[:600]
+    cached = _CACHE.get(text)
+    if cached:
+        return {"ok": True, **cached, "cached": True}
+    system = ("أنت مساعد ترجمة. ردّك JSON فقط بالشكل "
+              '{"ar": "...", "en": "..."} — نفس الوصف بالعربي وبالإنجليزي، '
+              "بدون شرح ولا علامات كود، وخلي الوصف مناسب لتوليد صورة أو فيديو.")
+    try:
+        result = _text_router().text(system, [("user", text)])
+        raw = (result.value or "").strip()
+        body = raw[raw.find("{"): raw.rfind("}") + 1] if "{" in raw else ""
+        import json as _json
+        parsed = _json.loads(body) if body else {}
+        arabic = (parsed.get("ar") or "").strip()
+        english = (parsed.get("en") or "").strip()
+        if not arabic and not english:
+            raise ValueError("رد مش JSON")
+        out = {"ar": arabic or text, "en": english or text,
+               "provider": result.provider.name, "model": result.model}
+        _CACHE[text] = out
+        return {"ok": True, **out}
+    except Exception as error:  # noqa: BLE001 - الترجمة مش حرجة للتوليد
+        app_log.log("studio.translate.error", error=str(error)[:120])
+        guess_ar = text if any("\u0600" <= ch <= "\u06FF" for ch in text) else ""
+        return {"ok": True, "ar": guess_ar or text, "en": text if not guess_ar else "",
+                "provider": "", "model": "", "fallback": True,
+                "note": "المساعد مش متاح دلوقتي — بنى النسخة الإنجليزية مطلوبة"}
 
 
 def generate(payload):
@@ -39,11 +111,23 @@ def generate(payload):
         return {"ok": False, "message": "اكتب وصف الأول"}
     if kind not in ("image", "video"):
         return {"ok": False, "message": "النوع ده مش متاح في المحرك"}
+    prompt_ar = (payload.get("promptAr") or "").strip()
+    prompt_en = (payload.get("promptEn") or "").strip()
     size_key = (payload.get("size") or "square").strip()
     chosen = next((item for item in SIZES if item[0] == size_key), SIZES[0])
     provider = (payload.get("provider") or "").strip()
+    from server import picks as picks_fn  # noqa: PLC0415 - تفادي دورة الاستيراد
     router = Router(PROVIDERS, keys(), pinned=({"*": provider} if provider else None),
-                    free_text=True)
+                    free_text=True, picks=picks_fn())
+    # مزوّد بيفهم عربي؟ ياخد العربي. غير كده ياخد الإنجليزي (ولو مفيش، العربي زي ما هو).
+    planned = router.plan(VIDEO if kind == "video" else IMAGE)
+    target = planned[0][0] if planned else None
+    arabic_ok = bool(getattr(target, "accepts_arabic", False))
+    if arabic_ok and prompt_ar:
+        sent_prompt = prompt_ar
+    else:
+        sent_prompt = prompt_en or prompt_ar or prompt
+    prompt = sent_prompt
     started = time.time()
     try:
         if kind == "video":
@@ -56,19 +140,21 @@ def generate(payload):
         return {"ok": False, "message": message}
     media = getattr(result, "value", result)
     payload_bytes = getattr(media, "data", b"") or b""
-    extension = getattr(media, "extension", "png") or "png"
+    extension = (getattr(media, "extension", "png") or "png").lstrip(".") or "png"
     stamp = time.strftime("%Y%m%d-%H%M%S")
     name = "%s-%s.%s" % (kind, stamp, extension)
     path = os.path.join(media_folder(), name)
     with open(path, "wb") as handle:
         handle.write(payload_bytes)
     entry = {"title": name, "kind": kind, "path": path, "provider": result.provider.name,
-             "model": result.model, "prompt": prompt[:400], "size": chosen[1]}
+             "model": result.model, "prompt": sent_prompt[:400], "size": chosen[1],
+             "arabicOk": arabic_ok}
     store.add_media(entry)
     app_log.log("studio.save", kind=kind, provider=result.provider.name,
                 seconds=round(time.time() - started, 1))
     return {"ok": True, "path": path, "title": name, "kind": kind,
             "provider": result.provider.name, "model": result.model,
+            "sentPrompt": sent_prompt, "arabicOk": arabic_ok,
             "bytes": len(payload_bytes),
             "seconds": round(time.time() - started, 1),
             "capped": getattr(media, "capped", "") or ""}
