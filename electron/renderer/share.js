@@ -39,6 +39,18 @@
     }
 
     const grid = el("div", "share-grid");
+    /* مساعد النشر: بيكتب الوصف تلقائي ويستأذن قبل النشر */
+    if (item.kind !== "video") {
+      const assistantCard = el("button", "share-option");
+      assistantCard.appendChild(el("strong", "", "مساعد النشر"));
+      assistantCard.appendChild(el("span", "muted small", "يكتب الوصف تلقائي ويستأذن قبل النشر"));
+      assistantCard.addEventListener("click", () => {
+        window.SCPublishShare = { media: item.path || "", label: item.title || file || "" };
+        overlay.remove();
+        document.querySelector('#nav button[data-id="assistantPublish"]')?.click();
+      });
+      grid.appendChild(assistantCard);
+    }
     for (const publisher of publishers) {
       const card = el("button", "share-option");
       card.appendChild(el("strong", "", publisher.name));
