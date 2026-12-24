@@ -14,6 +14,7 @@ import app_log
 from providers import PROVIDERS, store
 from providers.router import Router
 
+import memory as memory_store
 import settings_api
 
 ROLES = {
@@ -124,6 +125,28 @@ def _plan(router, command):
             {"role": "writer", "task": "اكتب النتيجة النهائية المنظمة عن: " + command}], "fallback"
 
 
+def _can_read(role, project_id):
+    """صلاحية القراءة لكل مساعد على المشروع — الافتراضي مسموح لو مفيش سطر."""
+    if not project_id:
+        return True
+    for row in memory_store.perms()["items"]:
+        if row.get("assistant_id") == role and row.get("project_id") == project_id:
+            return bool(row.get("can_read"))
+    return True
+
+
+def _project_context(role, project_id):
+    """مقتطفات من ذاكرة المشروع — بس لو المساعد مسموح له يقرأ."""
+    if not project_id or not _can_read(role, project_id):
+        return ""
+    found = memory_store.search({"q": ""})["items"]
+    notes = [item for item in found if item.get("project_id") == project_id][:5]
+    if not notes:
+        return ""
+    return "\n".join("[" + (item.get("title") or "ذكرى") + "] " + (item.get("body") or "")[:600]
+                     for item in notes)
+
+
 def _progress(task):
     steps = task.get("steps") or []
     done = sum(1 for step in steps if step.get("status") == "done")
@@ -173,6 +196,9 @@ def run(task_id):
             step["status"] = "running"
             _save(data)
             prompt = step["task"]
+            shared = _project_context(step.get("role"), task.get("project_id") or "")
+            if shared:
+                prompt += "\n\nذاكرة المشروع المتاحة لك:\n" + shared[:3000]
             if context:
                 prompt += "\n\nنتائج الخطوات السابقة:\n" + context[:4000]
             step["attempts"] = int(step.get("attempts") or 0) + 1
@@ -207,6 +233,17 @@ def run(task_id):
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("\n".join(lines))
         task["resultPath"] = path
+        try:  # ربط الناتج بالذاكرة المشتركة وبمشروع المهمة
+            with open(path, encoding="utf-8") as handle:
+                body = handle.read()
+            memory_store.add_memory({"kind": "task", "title": task["command"][:120],
+                                     "body": body[:8000], "task_id": task_id,
+                                     "project_id": task.get("project_id") or ""})
+            memory_store.link_file({"path": path, "task_id": task_id,
+                                    "project_id": task.get("project_id") or "",
+                                    "title": task["command"][:120]})
+        except Exception as error:  # noqa: BLE001 - الربط مش حرج لنجاح المهمة
+            app_log.log("orchestrator.linkError", task=task_id, error=str(error)[:120])
         task["status"] = "done"
         _progress(task)
         task["finishedAt"] = time.strftime("%Y-%m-%d %H:%M")
@@ -225,6 +262,7 @@ def start(payload):
         return {"ok": False, "message": "اكتب الأمر الأول"}
     data = _snapshot()
     task = {"id": "task-" + uuid.uuid4().hex[:10], "command": command[:500],
+            "project_id": (payload.get("project_id") or "").strip(),
             "status": "queued", "createdAt": time.strftime("%Y-%m-%d %H:%M"),
             "steps": [], "resultPath": "", "error": ""}
     task["progress"] = {"done": 0, "total": 0}
