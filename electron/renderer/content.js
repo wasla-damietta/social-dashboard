@@ -85,8 +85,76 @@
         if (row.incomeManual) incomeCell.appendChild(el("span", "manual-tag", "يدوي"));
         line.appendChild(incomeCell);
         line.appendChild(el("span", "muted", row.updated || "—"));
+        /* حالة قراءة الأرقام: شغال / ناقص بيانات / خطأ / مش متاح رسميًا */
+        const statusCell = el("span", "read-state");
+        const labels = { ok: "شغال", missing: "ناقص بيانات", error: "خطأ",
+                         unsupported: "مش متاح", empty: "لسه ما اتقريتش" };
+        statusCell.appendChild(el("span", "chip small " + (row.state === "ok" ? "ok" : "warn"),
+          labels[row.state] || row.state || "—"));
+        if (row.reason) statusCell.appendChild(el("span", "hint small", row.reason));
+        if (row.state !== "ok" && (row.fields || []).length) {
+          const set = el("button", "mini", "حط البيانات");
+          set.addEventListener("click", () => openFields(row));
+          statusCell.appendChild(set);
+        }
+        if (row.help) {
+          const where = el("button", "mini", "مكان التوكن");
+          where.addEventListener("click", () => window.SCOpenUrl(row.help));
+          statusCell.appendChild(where);
+        }
+        line.appendChild(statusCell);
         table.appendChild(line);
       }
+    }
+
+    /* نافذة حقول القراءة (توكن/اسم المستخدم) على الحساب نفسه */
+    function openFields(row) {
+      const overlay = el("div", "share-overlay");
+      const box = el("div", "share-box");
+      const head = el("div", "share-head");
+      head.appendChild(el("strong", "", "بيانات قراءة أرقام " + row.platform));
+      const close = el("button", "mini", "✕");
+      close.addEventListener("click", () => overlay.remove());
+      head.appendChild(close);
+      box.appendChild(head);
+      if (row.reason) box.appendChild(el("p", "hint", row.reason));
+      const inputs = {};
+      for (const spec of row.fields || []) {
+        box.appendChild(el("span", "muted small", spec.label));
+        const input = el("input");
+        input.className = "field";
+        input.placeholder = spec.label;
+        input.type = spec.secret ? "password" : "text";
+        inputs[spec.name] = input;
+        box.appendChild(input);
+      }
+      const actions = el("div", "home-actions");
+      const save = el("button", "primary small", "احفظ وجرّب القراءة");
+      save.addEventListener("click", async () => {
+        const fields = {};
+        for (const [name, input] of Object.entries(inputs)) {
+          if (input.value.trim()) fields[name] = input.value.trim();
+        }
+        if (!Object.keys(fields).length) { toast(host, "اكتب البيانات الأول", true); return; }
+        const saved = await api.sidecarCall("/accounts/fields", "POST", { key: row.key, fields });
+        if (!saved.ok) { toast(host, saved.message || "مش قادر أحفظ", true); return; }
+        overlay.remove();
+        state.textContent = "بقرا من المنصات…";
+        const data = await api.sidecarCall("/reports/refresh", "POST", {});
+        paint(data);
+        const failed = (data.results || []).filter((item) => !item.ok);
+        state.textContent = failed.length
+          ? "اتحفظت، بس القراءة لسه فاشلة في " + failed.length + " حساب"
+          : "اتحفظت والقراءة نجحت";
+      });
+      const cancel = el("button", "ghost small", "إلغاء");
+      cancel.addEventListener("click", () => overlay.remove());
+      actions.appendChild(save);
+      actions.appendChild(cancel);
+      box.appendChild(actions);
+      overlay.appendChild(box);
+      overlay.addEventListener("click", (event) => { if (event.target === overlay) overlay.remove(); });
+      document.body.appendChild(overlay);
     }
 
     refresh.addEventListener("click", async () => {
