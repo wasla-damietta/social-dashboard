@@ -145,6 +145,12 @@ nav button.new-group::before {
   color: #ffd479; font-size: 13px;
 }
 .auth-bar span { flex: 1 1 260px; }
+/* خلية «حالة القراءة» في جدول تقارير المنصات */
+.read-state {
+  grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin-top: 4px; padding-top: 6px; border-top: 1px dashed var(--line-soft);
+}
+.read-state .hint { flex: 1 1 280px; line-height: 1.4; }
 .url-row input {
   flex: 1; height: 38px; border-radius: var(--radius-sm); border: 1px solid var(--line);
   background: var(--surface); color: var(--text); padding: 0 var(--s3);
