@@ -117,8 +117,9 @@
         const line = el("div", "task-line");
         line.appendChild(el("span", "st " + task.status, task.status));
         line.appendChild(el("span", "t", task.command));
+        const progress = task.progress || {};
         line.appendChild(el("span", "muted small",
-          (task.steps || []).filter((step) => step.status === "done").length + "/" + (task.steps || []).length));
+          (progress.done || 0) + "/" + (progress.total || (task.steps || []).length)));
         if (task.status === "running" || task.status === "queued") {
           const stop = el("button", "link", "إيقاف");
           stop.addEventListener("click", async () => {
@@ -126,6 +127,13 @@
             refreshTasks();
           });
           line.appendChild(stop);
+        } else if (["stopped", "failed", "interrupted"].indexOf(task.status) !== -1) {
+          const resume = el("button", "link", "استئناف");
+          resume.addEventListener("click", async () => {
+            await api.sidecarCall("/tasks/resume", "POST", { id: task.id });
+            refreshTasks();
+          });
+          line.appendChild(resume);
         }
         if (task.resultPath) line.appendChild(el("span", "chip small ok", "في المكتبة"));
         taskList.appendChild(line);
@@ -135,6 +143,7 @@
       const data = await api.sidecarCall("/tasks", "GET");
       drawTasks(data.items || []);
       const busy = (data.items || []).some((task) => task.status === "running" || task.status === "queued");
+      if (busy) runBtn.textContent = "شغالة…";
       if (busy) setTimeout(refreshTasks, 4000);
     };
     runBtn.addEventListener("click", async () => {
