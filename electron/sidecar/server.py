@@ -29,6 +29,7 @@ import tools_api  # noqa: E402
 import plugins_api  # noqa: E402
 import platforms_api  # noqa: E402
 import orchestrator  # noqa: E402
+import memory  # noqa: E402
 
 TOKEN = os.environ.get("SIDECAR_TOKEN") or ""
 PORT = int(os.environ.get("SIDECAR_PORT") or 0)
@@ -266,6 +267,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(studio_api.capabilities())
         if path == "/accounts":
             return self._send(accounts_api.list_accounts())
+        if path == "/memory":
+            return self._send(memory.search({"q": ""}))
+        if path == "/projects":
+            return self._send(memory.projects())
+        if path == "/perms":
+            return self._send(memory.perms())
         if path == "/tasks":
             return self._send(orchestrator.list_tasks())
         if path == "/platforms":
@@ -318,7 +325,12 @@ class Handler(BaseHTTPRequestHandler):
                   "/providers/drop-compatible": drop_compatible,
                   "/orchestrate": orchestrator.start,
                   "/tasks/stop": orchestrator.stop,
-                  "/tasks/resume": orchestrator.resume}
+                  "/tasks/resume": orchestrator.resume,
+                  "/memory/add": memory.add_memory,
+                  "/memory/search": memory.search,
+                  "/projects/add": memory.add_project,
+                  "/projects/link": memory.link_file,
+                  "/perms/set": memory.set_perm}
         handler = routes.get(path)
         if not handler:
             return self._send({"ok": False, "message": "مش موجود"}, 404)
