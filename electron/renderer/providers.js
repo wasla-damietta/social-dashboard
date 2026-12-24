@@ -74,7 +74,7 @@
         info.appendChild(el("strong", "", item.name));
         const hasKeys = (item.keys || []).length;
         const status = el("span", "prov-status" + (hasKeys ? " on" : ""));
-        status.textContent = hasKeys ? "✓ " + item.kind + " · مفتاح محفوظ" : "غير مربوط · " + item.kind;
+        status.textContent = hasKeys ? "✓ متصل · " + item.kind : "غير مربوط · " + item.kind;
         info.appendChild(status);
         tile.appendChild(info);
         tile.addEventListener("click", () => openTile(host, item));
@@ -95,6 +95,16 @@
     }
   }
 
+  function priceLine(model) {
+    const prices = model.prices;
+    if (prices && prices.input !== undefined) {
+      return "دخل $" + prices.input + " · كاش $" + prices.cached + " · خرج $" + prices.output + " / مليون توكن";
+    }
+    if (model.cost === 0) return "مجاني";
+    if (typeof model.cost === "number") return "$" + model.cost + " للطلب";
+    return "السعر مش معلن";
+  }
+
   function openTile(host, item) {
     const box = el("div", "card prov-detail");
     const head = el("div", "card-head");
@@ -107,6 +117,9 @@
     if (item.line) body.appendChild(el("p", "small", item.line));
     const meta = el("div", "row");
     meta.appendChild(el("span", "muted small", item.kind + " · " + item.badge));
+    if ((item.keys || []).length) {
+      meta.appendChild(el("span", "chip small ok", "متصل"));
+    }
     if (item.site) {
       const open = el("button", "link", "افتح موقع المزوّد");
       open.addEventListener("click", () => window.SCOpenUrl && window.SCOpenUrl(item.site));
@@ -119,6 +132,39 @@
       row.appendChild(el("span", "chip small ok", "محفوظ"));
       body.appendChild(row);
     }
+    if (item.key === "muse") {
+      body.appendChild(el("p", "hint",
+        "Muse خدمة مدفوعة بالاستخدام (pay-as-you-go): لازم وسيلة دفع على حساب ميتا قبل أول نداء، " +
+        "وكل طلب بيتحاسب بسعر الموديل اللي بيشتغل."));
+      const flow = el("div", "key-flow");
+      flow.appendChild(el("span", "path-label", "مفتاح Muse:"));
+      const make = el("button", "primary small", "اعمل مفتاح");
+      make.addEventListener("click", () => {
+        window.SCOpenUrl && window.SCOpenUrl("https://dev.meta.ai/api/auth/login");
+        toast(host, "فتحت صفحة Model API جوّه التطبيق — سجّل دخولك بنفسك واعمل المفتاح من API keys");
+      });
+      flow.appendChild(make);
+      const grab = el("button", "ghost small", "التقط المفتاح من الصفحة");
+      grab.addEventListener("click", async () => {
+        grab.disabled = true;
+        grab.textContent = "بقرا الصفحة…";
+        const found = await api.captureKey();
+        grab.disabled = false;
+        grab.textContent = "التقط المفتاح من الصفحة";
+        if (!found.ok) { toast(host, found.message || "مش قادر أقرا الصفحة", true); return; }
+        if (!(found.keys || []).length) {
+          toast(host, "مفيش مفتاح ظاهر في الصفحة — انسخه والصقه من «أضف مفتاح»", true);
+          return;
+        }
+        const value = found.keys[0];
+        const saved = await api.addKey({ provider: "muse", value, label: "Muse" });
+        if (saved.ok) { toast(host, "المفتاح اتخزن مشفّر: " + saved.shape); render(host); }
+        else toast(host, saved.message || "مش قادر أخزن المفتاح", true);
+      });
+      flow.appendChild(grab);
+      body.appendChild(flow);
+    }
+
     const actions = el("div", "home-actions");
     const add = el("button", "primary small", item.keys && item.keys.length ? "مفتاح جديد" : "أضف مفتاح");
     add.addEventListener("click", async () => {
@@ -140,6 +186,37 @@
       actions.appendChild(test);
     }
     body.appendChild(actions);
+
+    /* الموديلات والأسعار: كل موديل بسعره الحقيقي، والمختار بيتحدد هنا */
+    (async () => {
+      try {
+        const data = await api.sidecarCall("/providers/models", "GET");
+        const mine = (data.items || []).find((row) => row.key === item.key);
+        if (!mine || !(mine.models || []).length) return;
+        const block = el("div", "models-block");
+        block.appendChild(el("strong", "small", "الموديلات والأسعار"));
+        for (const model of mine.models) {
+          const row = el("div", "model-row" + (mine.picked === model.id ? " picked" : ""));
+          row.appendChild(el("span", "model-name", model.label));
+          row.appendChild(el("span", "chip small", model.kind));
+          row.appendChild(el("span", "model-price", priceLine(model)));
+          const pick = el("button", "link", mine.picked === model.id ? "المختار" : "اختار");
+          if (mine.picked === model.id) pick.disabled = true;
+          pick.addEventListener("click", async () => {
+            const res = await api.sidecarCall("/providers/model", "POST",
+              { provider: item.key, model: model.id });
+            if (res.ok) { toast(host, "الموديل اتظبط: " + model.label); openTile(host, item); }
+            else toast(host, res.message || "مش قادر أختار الموديل", true);
+          });
+          row.appendChild(pick);
+          block.appendChild(row);
+          if (model.note) block.appendChild(el("p", "hint", model.note));
+        }
+        body.appendChild(block);
+      } catch (error) {
+        body.appendChild(el("p", "hint", "تعذّر تحميل الموديلات: " + error.message));
+      }
+    })();
     box.appendChild(body);
     const existing = host.querySelector(".prov-detail");
     if (existing) existing.remove();
