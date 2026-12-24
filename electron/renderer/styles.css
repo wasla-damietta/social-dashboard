@@ -900,3 +900,15 @@ button.small { height: 30px; padding: 0 var(--s3); font-size: var(--fs-label); f
 /* ---------- نافذة بيانات المنصة ---------- */
 .creds-box { width: min(620px, 100%); }
 .creds-field { display: flex; flex-direction: column; gap: 4px; }
+
+/* ---------- ربط حساب جديد ---------- */
+.acct-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--s2); }
+.acct-tile {
+  display: flex; align-items: center; gap: var(--s2); text-align: start; font: inherit; color: inherit;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  padding: var(--s2) var(--s3); cursor: pointer; transition: border-color var(--t), background var(--t);
+}
+.acct-tile:hover { border-color: var(--accent); background: var(--surface-2); }
+.acct-tile strong { font-size: 13px; font-weight: 600; }
+.creds-extra { display: flex; flex-direction: column; gap: var(--s2); }
+.home-circles .link { font-size: 12px; }
