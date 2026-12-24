@@ -180,8 +180,19 @@
             gState.textContent = (started && started.message) || "مش قادر أبدأ الربط";
             return;
           }
-          gState.textContent = "اتفتحت صفحة جوجل — وافق على الصلاحية، وبعدها ارجع واضغط «خلصت الموافقة»";
-          window.SCOpenUrl && window.SCOpenUrl(started.authUrl);
+          /* مفيش فتح خارجي: الرابط بيظهر في الشاشة مع زرار نسخ */
+          gState.textContent = "صفحة الموافقة على جوجل جاهزة. لو المتصفح الداخلي رفض الدخول: "
+            + "افتح الرابط ده في متصفحك بنفسك، وافق، وبعدها ارجع واضغط «خلصت الموافقة».";
+          if (!gWrap.querySelector(".google-auth-url")) {
+            const linkBox = el("p", "hint ltr google-auth-url", started.authUrl);
+            const copyBtn = el("button", "mini", "انسخ رابط الموافقة");
+            copyBtn.addEventListener("click", async () => {
+              try { await navigator.clipboard.writeText(started.authUrl); copyBtn.textContent = "اتنسخ"; }
+              catch (error) { copyBtn.textContent = "مش قادر أنسخ"; }
+            });
+            gWrap.insertBefore(linkBox, gState);
+            gWrap.insertBefore(copyBtn, gState);
+          }
         });
 
         finishLink.addEventListener("click", async () => {
