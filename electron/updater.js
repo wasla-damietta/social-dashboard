@@ -165,7 +165,18 @@ function selftest() {
   return pass;
 }
 
-module.exports = { verifyData, backupData, restoreData, selftest };
+/* صفحة الريلز — لينك «نزّل النسخة السابقة». التاجات اسمها electron-N ومش مشتقة من
+   رقم النسخة، فبنوجّهه لصفحة الريلز نفسها ومعاها رقم النسخة اللي كان عليها. */
+const RELEASES_PAGE = "https://github.com/wasla-damietta/social-dashboard/releases";
+
+function previousRelease(fromVersion) {
+  // من النسخة 0.1.1 وفوق التاجات بقت v<version>، فاللينك بقى مباشر للنسخة اللي كان عليها
+  const version = String(fromVersion || "").trim();
+  const direct = version ? "https://github.com/wasla-damietta/social-dashboard/releases/tag/v" + version : "";
+  return { url: direct || RELEASES_PAGE, version, direct: Boolean(direct) };
+}
+
+module.exports = { verifyData, backupData, restoreData, selftest, previousRelease, RELEASES_PAGE };
 
 if (require.main === module) {
   const ok = selftest();
