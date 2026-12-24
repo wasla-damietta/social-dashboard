@@ -311,6 +311,23 @@
     refreshHelp();
   }
 
+  /* فتح نافذة بيانات منصة نشر من أي مكان في التطبيق (زي «ربط حساب جديد»). */
+  window.SCPublisherCreds = async function (key, host) {
+    let items = publishers;
+    if (!items || !items.length) {
+      try {
+        const data = await api.sidecarCall("/publishers", "GET");
+        items = (data && data.items) || [];
+      } catch (error) {
+        items = [];
+      }
+    }
+    const item = items.find((row) => row.key === key);
+    if (!item) return false;
+    credsDialog(host || document.body, item);
+    return true;
+  };
+
   window.SCSections = window.SCSections || {};
   window.SCSections.publish = function (host) {
     render(host).catch((error) => {
