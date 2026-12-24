@@ -213,6 +213,67 @@
       previewBox.appendChild(card);
     });
 
+    /* ── يوتيوب: رفع فيديو Unlisted من التطبيق ── */
+    const ytCard = el("div", "card");
+    const ytHead = el("div", "card-head");
+    ytHead.appendChild(el("h3", "", "يوتيوب — رفع Unlisted"));
+    ytCard.appendChild(ytHead);
+    const ytBody = el("div", "card-body");
+    const ytVideo = el("select");
+    ytVideo.className = "field";
+    ytVideo.appendChild(el("option", "", "اختار فيديو من المعرض"));
+    ytVideo.firstChild.value = "";
+    try {
+      const gallery = await api.sidecarCall("/gallery", "GET");
+      for (const item of (gallery.items || [])) {
+        if (item.kind !== "video" || !item.valid) continue;
+        const option = el("option", "", item.title);
+        option.value = item.path;
+        ytVideo.appendChild(option);
+      }
+    } catch (error) { /* المعرض مش متاح */ }
+    ytBody.appendChild(ytVideo);
+    const ytTitle = el("input");
+    ytTitle.className = "field";
+    ytTitle.placeholder = "عنوان الفيديو على يوتيوب";
+    ytBody.appendChild(ytTitle);
+    const ytRow = el("div", "add-row");
+    const ytLink = el("button", "ghost small", "اربط يوتيوب للرفع");
+    const ytDone = el("button", "ghost small", "خلصت الموافقة");
+    const ytGo = el("button", "primary small", "ارفع على يوتيوب (Unlisted)");
+    ytRow.appendChild(ytLink); ytRow.appendChild(ytDone); ytRow.appendChild(ytGo);
+    ytBody.appendChild(ytRow);
+    const ytState = el("p", "hint", "");
+    ytBody.appendChild(ytState);
+    ytCard.appendChild(ytBody);
+    host.appendChild(ytCard);
+
+    ytLink.addEventListener("click", async () => {
+      const started = await api.sidecarCall("/youtube/upload/start", "POST", {});
+      if (!started || started.ok === false) { ytState.textContent = (started && started.message) || "مش قادر أبدأ"; return; }
+      ytState.textContent = "اتفتحت صفحة موافقة جوجل — وافق وبعدها اضغط «خلصت الموافقة»";
+      window.SCOpenUrl && window.SCOpenUrl(started.authUrl);
+    });
+    ytDone.addEventListener("click", async () => {
+      ytState.textContent = "بتأكد من جوجل…";
+      const done = await api.sidecarCall("/youtube/upload/finish", "POST", {});
+      ytState.textContent = done && done.ok ? "يوتيوب مربوط للرفع ✓" : ((done && done.message) || "الموافقة مكملتش");
+    });
+    ytGo.addEventListener("click", async () => {
+      if (!ytVideo.value) { ytState.textContent = "اختار فيديو الأول"; return; }
+      ytGo.disabled = true;
+      ytState.textContent = "بنرفع على يوتيوب…";
+      const result = await api.sidecarCall("/youtube/upload/go", "POST",
+        { media: ytVideo.value, title: ytTitle.value || caption.value.slice(0, 80) || "فيديو",
+          caption: caption.value, privacy: "unlisted" });
+      ytGo.disabled = false;
+      if (!result || result.ok === false) {
+        ytState.textContent = (result && result.message) || "الرفع فشل";
+        return;
+      }
+      ytState.textContent = "اترفع Unlisted ✓ " + (result.url || "");
+    });
+
     box.appendChild(body);
 
     /* جاي من «شير لمساعد النشر»؟ نختار الصورة ونكتب الوصف على طول */
