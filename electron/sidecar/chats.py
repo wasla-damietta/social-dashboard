@@ -12,6 +12,15 @@ from providers import store
 CHATS = "chats.json"
 ASSISTANTS = "assistants.json"
 
+ROLE_LIBRARY = {
+    "manager": ("AI MANAGER", "يدير الفريق ويقسّم المهام ويتابع التنفيذ"),
+    "researcher": ("AI RESEARCHER", "باحث يجمع الحقائق والنقاط المهمة"),
+    "writer": ("AI WRITER", "كاتب يصيغ المحتوى النهائي"),
+    "reviewer": ("AI REVIEWER", "مراجع يتحقق من الدقة والوضوح"),
+    "programmer": ("AI PROGRAMMER", "مبرمج يكتب ويصلّح الكود"),
+    "publisher": ("AI PUBLISHER", "يجهّز المحتوى للنشر"),
+}
+
 DEFAULT_ASSISTANTS = [
     {"id": "general", "name": "مساعد عام",
      "system": "أنت مساعد مصري موجز وواضح. تجاوب بالعامية المصرية لما يكون مناسب."},

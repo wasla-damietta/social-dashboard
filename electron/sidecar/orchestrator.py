@@ -25,6 +25,13 @@ ROLES = {
 }
 
 _STOP = set()
+
+# حدود صارمة لكل مهمة — أي حد بيتخطاه يوقف المهمة فورًا
+LIMITS = {
+    "attempts_per_step": 2,      # محاولات لكل خطوة
+    "calls_per_task": 6,         # أقصى عدد نداءات للمزوّد في المهمة
+    "seconds_per_task": 600,     # أقصى زمن للمهمة
+}
 _QUEUE = None
 _WORKER = None
 _LOCK = threading.Lock()
@@ -164,6 +171,9 @@ def run(task_id):
     router = _router()
     task["status"] = "running"
     task["startedAt"] = task.get("startedAt") or time.strftime("%Y-%m-%d %H:%M")
+    task["calls"] = int(task.get("calls") or 0)
+    task.setdefault("transcript", [])
+    deadline = time.time() + LIMITS["seconds_per_task"]
     task["error"] = ""
     _save(data)
     try:
@@ -201,7 +211,22 @@ def run(task_id):
                 prompt += "\n\nذاكرة المشروع المتاحة لك:\n" + shared[:3000]
             if context:
                 prompt += "\n\nنتائج الخطوات السابقة:\n" + context[:4000]
+            if task["calls"] >= LIMITS["calls_per_task"] or time.time() > deadline:
+                task["status"] = "stopped"
+                task["error"] = "اتخطى حد المهمة (نداءات أو وقت) واتوقفت"
+                task.setdefault("errors", []).append({
+                    "step": index, "role": step.get("role"), "at": time.strftime("%Y-%m-%d %H:%M"),
+                    "attempts": step.get("attempts"), "message": task["error"]})
+                _progress(task)
+                _save(data)
+                app_log.log("orchestrator.limit", task=task_id, calls=task["calls"])
+                return
             step["attempts"] = int(step.get("attempts") or 0) + 1
+            task["calls"] += 1
+            task["transcript"].append({"at": time.strftime("%H:%M:%S"), "from": "manager",
+                                       "to": step.get("role"), "kind": "handoff",
+                                       "text": (step.get("task") or "")[:400]})
+            _save(data)
             try:
                 text, provider = _ask(router, f"أنت {name}. {persona}", prompt)
                 step["output"] = text
@@ -209,6 +234,9 @@ def run(task_id):
                 step["status"] = "done"
                 step.pop("error", None)
                 context += f"\n[{name}] {text}\n"
+                task["transcript"].append({"at": time.strftime("%H:%M:%S"), "from": step.get("role"),
+                                           "to": "manager", "kind": "result",
+                                           "text": (text or "")[:400]})
             except Exception as error:  # noqa: BLE001 - الخطوة تفشل والمهمة تتحفظ
                 step["status"] = "failed"
                 step["error"] = str(error) or type(error).__name__
