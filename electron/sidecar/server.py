@@ -7,7 +7,7 @@ import json
 import os
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 if getattr(sys, "frozen", False):  # نسخة PyInstaller: الموديولات متضمنة جواها
     ROOT = os.path.dirname(sys.executable)
@@ -19,6 +19,7 @@ from providers import PROVIDERS, TEXT  # noqa: E402
 from providers import catalog, probe, provider_groups, store  # noqa: E402
 from providers.base import clean_key, key_shape  # noqa: E402
 import app_log  # noqa: E402
+import files_api
 import settings_api  # noqa: E402
 import chats  # noqa: E402
 import content_api  # noqa: E402
@@ -29,7 +30,8 @@ import tools_api  # noqa: E402
 import plugins_api  # noqa: E402
 import platforms_api  # noqa: E402
 import orchestrator  # noqa: E402
-import memory  # noqa: E402
+import memory
+import meta_api  # noqa: E402
 import control_api  # noqa: E402
 
 TOKEN = os.environ.get("SIDECAR_TOKEN") or ""
@@ -43,6 +45,51 @@ def keys():
 
 def save(keys_map):
     store.save(keys_map)
+
+
+def picks():
+    """الموديل المختار لكل مزوّد من شاشة المزوّدين (data.json → model_picks)."""
+    data = store.load_snapshot()
+    rows = data.get("model_picks") if isinstance(data, dict) else None
+    return {str(k): str(v) for k, v in (rows or {}).items() if k and v}
+
+
+def set_pick(payload):
+    key = (payload.get("provider") or "").strip()
+    model = (payload.get("model") or "").strip()
+    provider = PROVIDERS.get(key)
+    if not provider:
+        return {"ok": False, "message": "المزوّد ده مش بيتنفّذ من هنا لسه"}
+    ids = [item.id for item in provider.models]
+    if model and model not in ids:
+        return {"ok": False, "message": "الموديل مش موجود عند المزوّد ده"}
+    data = store.load_snapshot()
+    if not isinstance(data, dict):
+        data = {}
+    rows = data.get("model_picks") if isinstance(data.get("model_picks"), dict) else {}
+    if model:
+        rows[key] = model
+    else:
+        rows.pop(key, None)
+    data["model_picks"] = rows
+    store.save_snapshot(data)
+    app_log.log("provider.model", provider=key, model=model)
+    return {"ok": True, "picks": rows}
+
+
+def provider_models(_payload=None):
+    """موديلات كل مزوّد بيتنفّذ فعلاً، بأسعارها، والمختار منها."""
+    chosen = picks()
+    out = []
+    for key, provider in PROVIDERS.items():
+        rows = []
+        for model in provider.models:
+            rows.append({"id": model.id, "label": model.label, "kind": model.kind,
+                         "cost": model.cost, "note": model.note,
+                         "prices": getattr(model, "prices", None)})
+        out.append({"key": key, "name": provider.name, "site": getattr(provider, "site", ""),
+                    "picked": chosen.get(key) or "", "models": rows})
+    return {"ok": True, "items": out}
 
 
 def _catalog_map():
@@ -160,11 +207,11 @@ def chat(payload):
     try:
         router = Router(PROVIDERS, keys(),
                         pinned=({"*": provider} if provider else None),
-                        free_text=True)
+                        free_text=True, picks=picks())
         result = router.text(system, turns)
         app_log.log("chat.reply", provider=result.provider.name, chars=len(result.value or ""))
         answer = {"ok": True, "reply": result.value, "provider": result.provider.name,
-                  "model": result.model, "note": result.note}
+                  "model": result.model, "note": result.note, "cost": result.cost}
         if chat_id:
             answer["chat"] = chats.append(chat_id, "assistant", result.value,
                                           {"provider": result.provider.name, "model": result.model})
@@ -242,6 +289,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/health":
             return self._send({"ok": True, "providers": len(PROVIDERS),
                                "keys": sum(len(v or []) for v in keys().values())})
+        if path == "/providers/models":
+            return self._send(provider_models())
         if path == "/providers":
             return self._send({"ok": True, "items": provider_payload()})
         if path == "/settings":
@@ -276,8 +325,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(memory.projects())
         if path == "/perms":
             return self._send(memory.perms())
+        if path == "/files/list":
+            query = parse_qs(urlparse(self.path).query)
+            return self._send(files_api.listing({"path": (query.get("path") or [""])[0]}))
+        if path == "/files/read":
+            query = parse_qs(urlparse(self.path).query)
+            return self._send(files_api.read({"path": (query.get("path") or [""])[0]}))
         if path == "/tasks":
             return self._send(orchestrator.list_tasks())
+        if path == "/meta/test":
+            return self._send(meta_api.test())
+        if path == "/meta":
+            return self._send(meta_api.catalog())
         if path == "/platforms":
             return self._send(platforms_api.listing())
         if path == "/tools":
@@ -318,6 +377,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/publishers/creds": publish_api.save_creds,
                   "/publish": publish_api.publish,
                   "/studio/generate": studio_api.generate,
+                  "/studio/translate": studio_api.translate,
                   "/accounts/list": accounts_api.list_accounts,
                   "/accounts/add": accounts_api.add_account,
                   "/accounts/delete": accounts_api.delete_account,
@@ -325,8 +385,11 @@ class Handler(BaseHTTPRequestHandler):
                   "/plugins/toggle": plugins_api.toggle,
                   "/plugins/add": plugins_api.add,
                   "/plugins/delete": plugins_api.delete,
+                  "/providers/model": set_pick,
                   "/providers/add-compatible": add_compatible,
                   "/providers/drop-compatible": drop_compatible,
+                  "/meta/run": meta_api.run,
+                  "/meta/creds": meta_api.save_creds,
                   "/orchestrate": orchestrator.start,
                   "/tasks/stop": orchestrator.stop,
                   "/tasks/resume": orchestrator.resume,
