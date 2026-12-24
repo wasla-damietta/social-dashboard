@@ -129,12 +129,13 @@ class Media:
 class Model:
     """موديل واحد عند مزوّد: معرّفه ونوعه وتكلفته التقريبية بالدولار للطلب."""
 
-    def __init__(self, id, label="", kind=TEXT, cost=None, note=""):
+    def __init__(self, id, label="", kind=TEXT, cost=None, note="", prices=None):
         self.id = id
         self.label = label or id
         self.kind = kind
         self.cost = cost          # None = غير معروفة
         self.note = note
+        self.prices = prices      # {"input":..,"cached":..,"output":..} لكل مليون توكن
 
 
 class Provider:
@@ -144,6 +145,11 @@ class Provider:
     sizes = []            # [(الاسم، العرض، الارتفاع)] لمزوّدي الصور والفيديو
     help = ""
     site = ""
+    accepts_arabic = False   # بياخد وصف عربي زي ما هو؟ (مجرب فعلاً في التطبيق)
+
+    def __init__(self):
+        # آخر تكلفة حقيقية رجّعها المزوّد (لو بيعرف يحسبها من usage)
+        self.last = {}
 
     def kinds(self):
         return list(dict.fromkeys(m.kind for m in self.models))
