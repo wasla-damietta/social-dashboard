@@ -398,6 +398,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/publish": publish_api.publish,
                   "/publish/facebook/pages": publish_api.facebook_pages,
                   "/gallery/clean": gallery_api.clean,
+                  "/assistant/publish/caption": publish_assistant.caption,
                   "/assistant/publish/preview": publish_assistant.preview,
                   "/assistant/publish/create": publish_assistant.create,
                   "/assistant/publish/go": publish_assistant.publish,
