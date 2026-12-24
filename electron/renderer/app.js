@@ -28,6 +28,7 @@ const publishPanel = document.getElementById("publish-panel");
 const studioPanel = document.getElementById("studio-panel");
 const mediaPanel = document.getElementById("media-panel");
 const gamesPanel = document.getElementById("games-panel");
+const homePanel = document.getElementById("home-panel");
 const messagesBox = document.getElementById("messages");
 const chatInput = document.getElementById("chat-input");
 const chatSend = document.getElementById("chat-send");
@@ -81,6 +82,7 @@ async function select(id) {
   const isStudio = id === "studio";
   const isMedia = id === "media";
   const isGames = id === "games";
+  const isHome = id === "home";
   shell.hidden = !isBrowser;
   chatPanel.hidden = !isChat;
   providersPanel.hidden = !isProviders;
@@ -90,7 +92,8 @@ async function select(id) {
   studioPanel.hidden = !isStudio;
   mediaPanel.hidden = !isMedia;
   gamesPanel.hidden = !isGames;
-  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isStudio || isMedia || isGames;
+  homePanel.hidden = !isHome;
+  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isStudio || isMedia || isGames || isHome;
   const rect = shell.getBoundingClientRect();
   window.api.showBrowser(isBrowser, {
     left: Math.round(rect.left),
@@ -105,6 +108,7 @@ async function select(id) {
   if (isStudio) window.SCSections.studio(studioPanel);
   if (isMedia) window.SCSections.library(mediaPanel);
   if (isGames) window.SCSections.games(gamesPanel);
+  if (isHome) window.SCSections.home(homePanel);
   if (isBrowser) {
     if (!urlInput.value) urlInput.value = "https://example.com";
     requestAnimationFrame(() => {
