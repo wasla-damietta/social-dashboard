@@ -5,6 +5,7 @@
 """
 import hashlib
 import os
+import struct
 import time
 
 import httpx
@@ -51,6 +52,175 @@ def _error(body, fallback="ميتا رفضت الطلب"):
     }.get(code, "")
     message = error.get("message") or fallback
     return message + ((" · " + hint) if hint else "")
+
+
+# ── توليد الوصف: أول مزوّد شغال عنده مفتاح من شاشة «المزوّدين» ──
+CAPTION_SYSTEM = (
+    "أنت كاتب محتوى مصري شغال على صفحات فيسبوك. بتكتب كابشن بالعامية المصرية "
+    "من ٢ لـ٤ سطور، ودود ومباشر من غير مبالغة، وبعده ٥ لـ٨ هاشتاجات مناسبة. "
+    "بترجّع الكابشن النهائي بس، من غير أي شرح ولا علامات اقتباس."
+)
+
+
+def _exif_tags(raw):
+    """وسوم EXIF المفيدة من كتلة APP1 — من غير أي مكتبة خارجية."""
+    out = {}
+    try:
+        if not raw.startswith(b"Exif\x00\x00"):
+            return out
+        tiff = raw[6:]
+        if tiff[:2] == b"II":
+            endian = "<"
+        elif tiff[:2] == b"MM":
+            endian = ">"
+        else:
+            return out
+        offset = struct.unpack(endian + "I", tiff[4:8])[0]
+        count = struct.unpack(endian + "H", tiff[offset:offset + 2])[0]
+        pos = offset + 2
+        wanted = {0x010F: "ماركة الكاميرا", 0x0110: "موديل الكاميرا",
+                  0x0132: "تاريخ التصوير", 0x010E: "وصف مكتوب في الصورة",
+                  0x0131: "البرنامج"}
+        for _ in range(min(count, 64)):
+            entry = tiff[pos:pos + 12]
+            if len(entry) < 12:
+                break
+            tag, typ, num = struct.unpack(endian + "HHI", entry[:8])
+            value_off = struct.unpack(endian + "I", entry[8:12])[0]
+            if tag in wanted and typ == 2:
+                text = entry[8:8 + num] if num <= 4 else tiff[value_off:value_off + num]
+                text = text.split(b"\x00")[0].decode("utf-8", "ignore").strip()
+                if text:
+                    out[wanted[tag]] = text[:120]
+            pos += 12
+    except Exception:  # noqa: BLE001 - EXIF مش حرج
+        pass
+    return out
+
+
+def _jpeg_info(fh):
+    out = {}
+    fh.seek(2)
+    while True:
+        marker = fh.read(2)
+        if len(marker) < 2 or marker[0] != 0xFF:
+            break
+        code = marker[1]
+        if code in (0xD8, 0xD9):
+            continue
+        length_bytes = fh.read(2)
+        if len(length_bytes) < 2:
+            break
+        length = struct.unpack(">H", length_bytes)[0]
+        if code == 0xE1:
+            out.update(_exif_tags(fh.read(max(0, length - 2))))
+            continue
+        if code in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7,
+                    0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+            data = fh.read(max(0, length - 2))
+            if len(data) >= 5:
+                height, width = struct.unpack(">HH", data[1:5])
+                out["size"] = "%dx%d" % (width, height)
+            continue
+        fh.seek(max(0, length - 2), 1)
+    return out
+
+
+def _png_info(fh):
+    out = {}
+    try:
+        fh.seek(16)
+        data = fh.read(8)
+        if len(data) == 8:
+            width, height = struct.unpack(">II", data)
+            out["size"] = "%dx%d" % (width, height)
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def media_context(path):
+    """اسم الصورة ومقاسها وأي EXIF — سياق إضافي للمساعد."""
+    out = {}
+    if not path:
+        return out
+    try:
+        if not os.path.isfile(path):
+            return {"missing": True}
+        out["filename"] = os.path.basename(path)
+        out["bytes"] = os.path.getsize(path)
+        out["modified"] = time.strftime("%Y-%m-%d", time.localtime(os.path.getmtime(path)))
+        with open(path, "rb") as fh:
+            head = fh.read(2)
+            fh.seek(0)
+            if head == b"\xff\xd8":
+                out.update(_jpeg_info(fh))
+            elif head == b"\x89P":
+                out.update(_png_info(fh))
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def _picks():
+    data = _snapshot()
+    rows = data.get("model_picks") if isinstance(data, dict) else None
+    return {str(k): str(v) for k, v in (rows or {}).items() if k and v}
+
+
+def _with_timeout(work, seconds=30):
+    """المزوّد ممكن يعلّق — منسيبش الواجهة مستنية للأبد."""
+    import threading
+    box = {}
+
+    def run():
+        try:
+            box["value"] = work()
+        except Exception as error:  # noqa: BLE001
+            box["error"] = error
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(seconds)
+    if worker.is_alive():
+        raise TimeoutError("المزوّد اتأخر في الرد (أكتر من %d ثانية)" % seconds)
+    if "error" in box:
+        raise box["error"]
+    return box["value"]
+
+
+def caption(payload):
+    """كابشن مقترح للصورة — بأول مزوّد شغال عنده مفتاح."""
+    payload = payload or {}
+    media = (payload.get("media") or "").strip()
+    hint = (payload.get("hint") or "").strip()
+    context = media_context(media)
+    lines = ["اكتب كابشن منشور لصفحة فيسبوك."]
+    if context.get("filename"):
+        lines.append("الصورة: " + str(context.get("filename")))
+    if context.get("size"):
+        lines.append("مقاس الصورة: " + str(context.get("size")))
+    for key, value in (context.get("exif") or {}).items():
+        lines.append("%s: %s" % (key, value))
+    if hint:
+        lines.append("ملاحظة من صاحب الصفحة (التزم بيها): " + hint[:400])
+    lines.append("العامية المصرية، ٢-٤ سطور، وبعدهم ٥-٨ هاشتاجات.")
+    try:
+        from providers import PROVIDERS
+        from providers.router import Router
+        router = Router(PROVIDERS, store.load(), free_text=True, picks=_picks())
+        result = _with_timeout(
+            lambda: router.text(CAPTION_SYSTEM, [("user", "\n".join(lines))]), 30)
+        text = (result.value or "").strip()
+        if not text:
+            raise RuntimeError("المزوّد رجّع رد فاضي")
+        app_log.log("assistant.caption", provider=result.provider.name, chars=len(text))
+        return {"ok": True, "caption": text, "provider": result.provider.name,
+                "model": result.model, "context": context}
+    except Exception as error:  # noqa: BLE001 - السبب بيرجع للواجهة بالحرف
+        message = str(error) or type(error).__name__
+        app_log.log("assistant.caption.error", error=message[:160])
+        return {"ok": False, "needKey": True, "message": message}
 
 
 def status(_payload=None):
@@ -114,6 +284,7 @@ def create(payload):
                                           time.localtime(float(check["when"])))
                             if check["when"] else ""),
            "post_id": "", "permalink": "", "comment_id": "",
+           "caption_source": str(payload.get("captionSource") or "manual")[:16],
            "attempts": 0, "last_error": ""}
     rows.append(row)
     data["assistant_posts"] = rows[-300:]
