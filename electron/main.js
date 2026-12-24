@@ -352,15 +352,22 @@ function setupUpdater() {
   autoUpdater.on("error", (error) => {
     updateState.status = "error"; updateState.message = (error && error.message) || "خطأ تحديث"; sendUpdateState();
   });
-  if (app.isPackaged) {
-    setTimeout(() => autoUpdater.checkForUpdates().catch(() => {}), 30000);
-    setInterval(() => autoUpdater.checkForUpdates().catch(() => {}), 6 * 60 * 60 * 1000);
-  }
+  /* الفحص التلقائي مقفول عن قصد: مستودع واحد فيه ريلز الأندرويد بتاجات v34/v35،
+     وGitHub بيعتبر أحدث ريلز كامل هو "latest"، فالمحدّث كان بيدوّر على
+     v34/latest.yml ويجيب 404. التحديث بقى يدوي من الإعدادات ← صفحة الإصدارات. */
   return autoUpdater;
 }
 
 ipcMain.handle("update:status", () => ({ ...updateState, version: app.getVersion(),
   packaged: app.isPackaged, dataDir: dataDirPath() }));
+
+ipcMain.handle("update:releases", () => ({
+  ok: true,
+  version: app.getVersion(),
+  url: updater.RELEASES_PAGE,
+  autoCheck: false,
+  note: "الفحص التلقائي مقفول. نزّل النسخة الجديدة من صفحة الإصدارات.",
+}));
 
 ipcMain.handle("update:check", async () => {
   const autoUpdater = updaterModule();
