@@ -124,7 +124,7 @@
       if (!item.exists) card.appendChild(el("span", "warn", "الملف مش موجود على الجهاز"));
       const actions = el("div", "add-row");
       const open = el("button", "mini", "افتح");
-      open.addEventListener("click", () => api.openPath(item.path));
+      open.addEventListener("click", () => window.SCOpenFile(item.path));
       const del = el("button", "mini danger", "احذف");
       del.addEventListener("click", async () => {
         if (!confirm("تحذف العنصر من المكتبة؟ (الملف نفسه مش بيتحذف من الجهاز)")) return;
