@@ -131,6 +131,74 @@
       const urlField = field("لينك الحساب أو الصفحة (اختياري)", "https://…");
       if (mode === "manual") box.appendChild(urlField.wrap);
 
+      /* الربط بجوجل: OAuth Desktop (loopback) — بيخدم يوتيوب دلوقتي، وجاهز لدرايف/جيميل بعدين. */
+      if (platform.key === "youtube") {
+        const gWrap = el("div", "creds-extra");
+        gWrap.appendChild(el("strong", "", "الربط بجوجل (بيجيب القناة لوحده)"));
+        gWrap.appendChild(el("p", "hint", "محتاج Client ID و Client secret من Google Cloud Console، "
+          + "نوع OAuth client = Desktop app، ومع تفعيل YouTube Data API v3. "
+          + "جوجل بتسمح بالمسار ده لتطبيقات سطح المكتب من غير دومين."));
+        const openConsole = el("button", "ghost small", "افتح Google Cloud Console");
+        openConsole.addEventListener("click", () => {
+          window.SCOpenUrl && window.SCOpenUrl("https://console.cloud.google.com/apis/credentials");
+          toast(host, "اتفتحت صفحة بيانات الاعتماد جوّه التطبيق — اعمل OAuth client نوع Desktop");
+        });
+        gWrap.appendChild(openConsole);
+
+        const cid = field("Client ID", "…apps.googleusercontent.com");
+        const csecret = field("Client secret", "GOCSPX-…", true);
+        gWrap.appendChild(cid.wrap);
+        gWrap.appendChild(csecret.wrap);
+
+        const gActions = el("div", "home-actions");
+        const saveClient = el("button", "ghost small", "احفظ بيانات العميل");
+        const startLink = el("button", "primary small", "افتح صفحة موافقة جوجل");
+        const finishLink = el("button", "ghost small", "خلصت الموافقة");
+        gActions.appendChild(saveClient);
+        gActions.appendChild(startLink);
+        gActions.appendChild(finishLink);
+        gWrap.appendChild(gActions);
+        const gState = el("p", "hint", "");
+        gWrap.appendChild(gState);
+
+        saveClient.addEventListener("click", async () => {
+          const id = (cid.input.value || "").trim();
+          const secret = (csecret.input.value || "").trim();
+          if (!id || !secret) { gState.textContent = "اكتب Client ID و Client secret الاتنين"; return; }
+          const saved = await api.sidecarCall("/google/client", "POST", { id, secret });
+          gState.textContent = saved && saved.ok ? "اتحفظت بيانات العميل (مشفّرة على جهازك)" : "مش قادر أحفظ";
+        });
+
+        startLink.addEventListener("click", async () => {
+          const id = (cid.input.value || "").trim();
+          const secret = (csecret.input.value || "").trim();
+          if (id && secret) {
+            await api.sidecarCall("/google/client", "POST", { id, secret });
+          }
+          const started = await api.sidecarCall("/google/link/start", "POST", {});
+          if (!started || started.ok === false) {
+            gState.textContent = (started && started.message) || "مش قادر أبدأ الربط";
+            return;
+          }
+          gState.textContent = "اتفتحت صفحة جوجل — وافق على الصلاحية، وبعدها ارجع واضغط «خلصت الموافقة»";
+          window.SCOpenUrl && window.SCOpenUrl(started.authUrl);
+        });
+
+        finishLink.addEventListener("click", async () => {
+          gState.textContent = "بتأكد من جوجل…";
+          const done = await api.sidecarCall("/google/link/finish", "POST", {});
+          if (!done || done.ok === false) {
+            gState.textContent = (done && done.message) || "الربط مكملش";
+            return;
+          }
+          close();
+          toast(host, "اتربطت قناة «" + (done.channel || "يوتيوب") + "» بجوجل — هتلاقيها في عدّاد المنصات");
+          if (typeof done === "function") done();
+        });
+
+        box.insertBefore(gWrap, box.querySelector(".home-actions"));
+      }
+
       const publisherFields = {};
       const extra = el("div", "creds-extra");
       box.appendChild(extra);
