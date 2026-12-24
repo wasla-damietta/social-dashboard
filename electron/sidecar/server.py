@@ -157,7 +157,10 @@ def add_compatible(payload):
     rows = [row for row in (data.get("custom_providers") or []) if isinstance(row, dict)]
     key = "custom_" + "".join(ch for ch in name.lower() if ch.isalnum())[:20]
     rows = [row for row in rows if row.get("key") != key]
-    rows.append({"key": key, "name": name[:40], "base": base[:200]})
+    kind = (payload.get("kind") or "text").strip() or "text"
+    model = (payload.get("model") or "").strip()
+    rows.append({"key": key, "name": name[:40], "base": base[:200],
+                 "kind": kind, "model": model[:80]})
     data["custom_providers"] = rows
     store.save_snapshot(data)
     if key_value:
