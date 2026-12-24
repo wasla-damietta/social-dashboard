@@ -195,7 +195,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          ls electron/dist
+          test -f electron/dist/latest.yml || echo "WARNING: no latest.yml — auto-update metadata missing"
+          # نضيف بس الملفات اللي موجودة فعلاً — من غير ما نفشل البناء على glob فاضي
+          FILES="electron/dist/*.exe SocialCounter-electron-1.zip"
+          for extra in electron/dist/latest.yml electron/dist/*.blockmap; do
+            if [ -f "$extra" ]; then FILES="$FILES $extra"; fi
+          done
+          echo "release files: $FILES"
           gh release create "electron-${{ github.run_number }}" \
-            electron/dist/*.exe SocialCounter-electron-1.zip \
+            $FILES \
             --prerelease --title "Electron ${{ github.run_number }}" \
             --notes "نسخة Electron للويندوز: الواجهة جديدة والمحرك بايثون جواها، ومعاها فحص إن المحرك بيقوم وبيرد"
