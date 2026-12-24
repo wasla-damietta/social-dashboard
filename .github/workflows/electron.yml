@@ -204,7 +204,14 @@ jobs:
             [ -f "$blockmap" ] && FILES+=("$blockmap")
           done
           echo "release files: ${FILES[*]}"
-          gh release create "electron-${{ github.run_number }}" \
+          VERSION=$(node -p "require('./electron/package.json').version")
+          TAG="v$VERSION"
+          echo "release tag: $TAG (version $VERSION)"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "tag $TAG موجود بالفعل — هنستخدم v$VERSION-${{ github.run_number }}"
+            TAG="v$VERSION-${{ github.run_number }}"
+          fi
+          gh release create "$TAG" \
             "${FILES[@]}" \
-            --prerelease --title "Electron ${{ github.run_number }}" \
+            --prerelease --title "Electron ${{ github.run_number }} — v$VERSION" \
             --notes "نسخة Electron للويندوز: الواجهة جديدة والمحرك بايثون جواها، ومعاها فحص إن المحرك بيقوم وبيرد"
