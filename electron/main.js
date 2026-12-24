@@ -201,6 +201,22 @@ ipcMain.handle("browser:open", (_event, url) => {
 });
 
 ipcMain.handle("browser:current", () => (view ? view.webContents.getURL() : ""));
+ipcMain.handle("browser:identity", async () => {
+  if (!view) return { ok: false, message: "المتصفح الداخلي مش مفتوح" };
+  const currentUrl = view.webContents.getURL();
+  try {
+    const info = await view.webContents.executeJavaScript(`(() => {
+      const text = document.body ? document.body.innerText : "";
+      const email = (text.match(/[\w.+-]+@[\w-]+\.[\w.]{2,}/) || [""])[0];
+      return { url: location.href, title: document.title, email,
+               snippet: text.replace(/\s+/g, " ").slice(0, 300) };
+    })()`, true);
+    return { ok: true, ...info };
+  } catch (error) {
+    return { ok: false, message: error.message, url: currentUrl };
+  }
+});
+
 
 ipcMain.on("browser:show", (_event, visible, box) => {
   if (visible && !view) createBrowserView();

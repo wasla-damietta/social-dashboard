@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld("api", {
   renameBookmark: (url, name) => ipcRenderer.invoke("bookmarks:rename", url, name),
   openInBrowser: (url) => ipcRenderer.invoke("browser:open", url),
   currentUrl: () => ipcRenderer.invoke("browser:current"),
+  browserIdentity: () => ipcRenderer.invoke("browser:identity"),
   showBrowser: (visible, box) => ipcRenderer.send("browser:show", visible, box),
   health: () => ipcRenderer.invoke("sidecar:health"),
   providers: () => ipcRenderer.invoke("sidecar:providers"),
