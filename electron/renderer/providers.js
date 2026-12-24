@@ -301,6 +301,19 @@
     else toast(host, result.message || "مش قادر أضيف", true);
   }
 
+  /* فتح كارت مزوّد بالاسم من أي مكان في التطبيق (زي اختصار Muse في القايمة). */
+  window.SCShowProvider = function (needle) {
+    const panel = document.getElementById("providers-panel");
+    if (!panel) return false;
+    const tiles = [...panel.querySelectorAll(".prov-tile")];
+    const tile = tiles.find((node) => (node.textContent || "").includes(needle));
+    if (!tile) return false;
+    tile.click();
+    const detail = panel.querySelector(".prov-detail");
+    if (detail) detail.scrollIntoView({ block: "center" });
+    return true;
+  };
+
   window.SCSections = window.SCSections || {};
   window.SCSections.providers = function (host) {
     render(host).catch((error) => {
