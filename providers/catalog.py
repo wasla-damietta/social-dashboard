@@ -31,6 +31,8 @@ CATALOG = [
      "dash.cloudflare.com"),
     ("huggingface", "Hugging Face", TEXT, FREE, "آلاف الموديلات المجانية بمفتاح واحد",
      "huggingface.co/settings/tokens"),
+    ("muse", "Meta Model API (Muse)", TEXT, KEY, "موديلات ميتا الجديدة، متوافقة مع OpenAI SDK",
+     "dev.meta.ai/products/meta-model-api"),
 
     ("bfl", "Black Forest Labs (Flux)", IMAGE, PAID, "أقوى موديلات Flux للصور الواقعية",
      "api.bfl.ai"),
@@ -109,6 +111,7 @@ WEBSITES = {
     "cerebras": "https://cloud.cerebras.ai",            # ✓
     "cloudflare": "https://dash.cloudflare.com",        # ⚠ 403
     "huggingface": "https://huggingface.co/settings/tokens",  # ✓
+    "muse": "https://dev.meta.ai/products/meta-model-api",  # ✓
     "bfl": "https://api.bfl.ai",                        # ✓
     "ideogram": "https://ideogram.ai/api",              # ⚠ 403
     "recraft": "https://recraft.ai",                    # ✓
