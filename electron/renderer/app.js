@@ -7,6 +7,7 @@ const SECTIONS = [
   { id: "providers", label: "المزوّدين", icon: "⚿" },
   { id: "tools", label: "الأدوات", icon: "✦" },
   { id: "meta", label: "أدوات ميتا", icon: "Ⓜ" },
+  { id: "platforms", label: "الحسابات والمنصات", icon: "◎" },
   { id: "linking", label: "ربط المنصات", icon: "⛓" },
   { id: "plugins", label: "البلجينات", icon: "⧉" },
   { id: "content", label: "المحتوى والتقارير", icon: "▤" },
@@ -33,6 +34,7 @@ const settingsPanel = document.getElementById("settings-panel");
 const contentPanel = document.getElementById("content-panel");
 const publishPanel = document.getElementById("publish-panel");
 const assistantPublishPanel = document.getElementById("assistant-publish-panel");
+const platformsPanel = document.getElementById("platforms-panel");
 const studioPanel = document.getElementById("studio-panel");
 const mediaPanel = document.getElementById("media-panel");
 const gamesPanel = document.getElementById("games-panel");
@@ -138,6 +140,7 @@ async function select(id) {
   const isPlugins = id === "plugins";
   const isMeta = id === "meta";
   const isLinking = id === "linking";
+  const isPlatforms = id === "platforms";
   shell.hidden = !isBrowser;
   chatPanel.hidden = !isChat;
   providersPanel.hidden = !isProviders;
@@ -155,7 +158,8 @@ async function select(id) {
   pluginsPanel.hidden = !isPlugins;
   metaPanel.hidden = !isMeta;
   linkingPanel.hidden = !isLinking;
-  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isAssistantPublish || isStudio || isMedia || isGames || isHome || isTools || isPlugins || isHub || isControl || isMeta || isLinking;
+  platformsPanel.hidden = !isPlatforms;
+  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isAssistantPublish || isStudio || isMedia || isGames || isHome || isTools || isPlugins || isHub || isControl || isMeta || isLinking || isPlatforms;
   const rect = shell.getBoundingClientRect();
   window.api.showBrowser(isBrowser, {
     left: Math.round(rect.left),
@@ -173,6 +177,7 @@ async function select(id) {
   if (isContent) window.SCSections.content(contentPanel);
   if (isPublish) window.SCSections.publish(publishPanel);
   if (isAssistantPublish) window.SCSections.assistantPublish(assistantPublishPanel);
+  if (isPlatforms) window.SCSections.platforms(platformsPanel);
   if (isStudio) window.SCSections.studio(studioPanel);
   if (isMedia) window.SCSections.library(mediaPanel);
   if (isGames) window.SCSections.games(gamesPanel);
