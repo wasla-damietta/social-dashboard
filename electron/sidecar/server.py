@@ -25,6 +25,7 @@ import chats  # noqa: E402
 import content_api  # noqa: E402
 import publish_api  # noqa: E402
 import studio_api  # noqa: E402
+import gallery_api  # noqa: E402
 import accounts_api  # noqa: E402
 import tools_api  # noqa: E402
 import plugins_api  # noqa: E402
@@ -314,6 +315,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(publish_api.list_posts())
         if path == "/publishers":
             return self._send(publish_api.publishers())
+        if path == "/gallery":
+            return self._send(gallery_api.gallery())
         if path == "/studio":
             return self._send(studio_api.capabilities())
         if path == "/accounts":
@@ -379,6 +382,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/posts/delete": publish_api.delete_post,
                   "/publishers/creds": publish_api.save_creds,
                   "/publish": publish_api.publish,
+                  "/gallery/clean": gallery_api.clean,
                   "/studio/generate": studio_api.generate,
                   "/studio/translate": studio_api.translate,
                   "/accounts/list": accounts_api.list_accounts,
