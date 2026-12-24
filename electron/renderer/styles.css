@@ -402,6 +402,12 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 }
 .share-option:hover { border-color: var(--accent); background: var(--surface-2); }
 .share-media { display: flex; gap: var(--s2); }
+.guide-box { width: min(560px, 100%); }
+.guide-state {
+  margin: 0; padding: var(--s2) var(--s3); border-radius: var(--radius-sm);
+  border: 1px solid var(--line); background: var(--surface); font-size: 13px;
+}
+.guide-steps-list { margin: 0; padding-inline-start: var(--s4); display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 
 /* ---------- الإعدادات ---------- */
 #settings-panel { gap: var(--s4); }
