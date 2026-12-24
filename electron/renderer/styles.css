@@ -137,6 +137,14 @@ nav button.new-group::before {
 /* ---------- المتصفح ---------- */
 .browser-shell { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s4) var(--s6) 0; }
 .url-row { display: flex; gap: var(--s2); align-items: center; }
+/* شريط «الدخول بيتم في المتصفح الخارجي» جوه المتصفح الداخلي */
+.auth-bar {
+  display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap;
+  margin-top: var(--s2); padding: 8px 12px; border-radius: 12px;
+  background: rgba(255, 176, 32, 0.12); border: 1px solid rgba(255, 176, 32, 0.5);
+  color: #ffd479; font-size: 13px;
+}
+.auth-bar span { flex: 1 1 260px; }
 .url-row input {
   flex: 1; height: 38px; border-radius: var(--radius-sm); border: 1px solid var(--line);
   background: var(--surface); color: var(--text); padding: 0 var(--s3);
