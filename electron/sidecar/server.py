@@ -27,6 +27,7 @@ import publish_api  # noqa: E402
 import studio_api  # noqa: E402
 import gallery_api  # noqa: E402
 import link_api  # noqa: E402
+import google_link  # noqa: E402
 import accounts_api  # noqa: E402
 import tools_api  # noqa: E402
 import plugins_api  # noqa: E402
@@ -319,6 +320,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(publish_api.list_posts())
         if path == "/publishers":
             return self._send(publish_api.publishers())
+        if path == "/google/status":
+            return self._send(google_link.status())
         if path == "/link/sessions":
             return self._send(link_api.listing())
         if path == "/gallery":
@@ -390,6 +393,10 @@ class Handler(BaseHTTPRequestHandler):
                   "/publish": publish_api.publish,
                   "/publish/facebook/pages": publish_api.facebook_pages,
                   "/gallery/clean": gallery_api.clean,
+                  "/google/link/start": google_link.start,
+                  "/google/link/finish": google_link.finish,
+                  "/google/link/stop": google_link.stop,
+                  "/google/client": google_link.save_client,
                   "/link/session": link_api.mark,
                   "/link/session/clear": link_api.clear,
                   "/studio/generate": studio_api.generate,
