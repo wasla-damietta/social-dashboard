@@ -7,6 +7,7 @@ const SECTIONS = [
   { id: "providers", label: "المزوّدين", icon: "⚿" },
   { id: "tools", label: "الأدوات", icon: "✦" },
   { id: "meta", label: "أدوات ميتا", icon: "Ⓜ" },
+  { id: "linking", label: "ربط المنصات", icon: "⛓" },
   { id: "plugins", label: "البلجينات", icon: "⧉" },
   { id: "content", label: "المحتوى والتقارير", icon: "▤" },
   { id: "games", label: "الألعاب والبث", icon: "◈" },
@@ -39,6 +40,7 @@ const hubPanel = document.getElementById("hub-panel");
 const controlPanel = document.getElementById("control-panel");
 const pluginsPanel = document.getElementById("plugins-panel");
 const metaPanel = document.getElementById("meta-panel");
+const linkingPanel = document.getElementById("linking-panel");
 const chatShell = document.getElementById("chat-shell");
 const messagesBox = document.getElementById("messages");
 const chatInput = document.getElementById("chat-input");
@@ -117,6 +119,7 @@ async function select(id) {
   const isControl = id === "control";
   const isPlugins = id === "plugins";
   const isMeta = id === "meta";
+  const isLinking = id === "linking";
   shell.hidden = !isBrowser;
   chatPanel.hidden = !isChat;
   providersPanel.hidden = !isProviders;
@@ -132,7 +135,8 @@ async function select(id) {
   controlPanel.hidden = !isControl;
   pluginsPanel.hidden = !isPlugins;
   metaPanel.hidden = !isMeta;
-  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isStudio || isMedia || isGames || isHome || isTools || isPlugins || isHub || isControl || isMeta;
+  linkingPanel.hidden = !isLinking;
+  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isStudio || isMedia || isGames || isHome || isTools || isPlugins || isHub || isControl || isMeta || isLinking;
   const rect = shell.getBoundingClientRect();
   window.api.showBrowser(isBrowser, {
     left: Math.round(rect.left),
@@ -158,6 +162,7 @@ async function select(id) {
   if (isControl) window.SCSections.control(controlPanel);
   if (isPlugins) window.SCSections.plugins(pluginsPanel);
   if (isMeta) window.SCSections.meta(metaPanel);
+  if (isLinking) window.SCSections.linking(linkingPanel);
   if (isBrowser) {
     if (!urlInput.value) urlInput.value = "https://example.com";
     requestAnimationFrame(() => {
@@ -601,5 +606,15 @@ if (window.api && window.api.onUpdateState) window.api.onUpdateState(updateBanne
 if (window.api && window.api.updateStatus) {
   window.api.updateStatus().then((state) => {
     if (state && (state.status === "rolled-back" || state.status === "ready")) updateBanner(state);
+  }).catch(() => {});
+}
+
+/* رقم الإصدار الحقيقي في الفوتر — من app.getVersion() مش نص ثابت */
+if (window.api && window.api.appVersion) {
+  window.api.appVersion().then((info) => {
+    const slot = document.getElementById("app-version");
+    if (!slot || !info) return;
+    slot.textContent = "الإصدار " + (info.version || "?") + (info.packaged ? "" : " · تطوير");
+    slot.title = "Electron " + (info.electron || "");
   }).catch(() => {});
 }
