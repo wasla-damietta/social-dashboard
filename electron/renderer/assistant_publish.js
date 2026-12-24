@@ -69,6 +69,14 @@
     caption.placeholder = "اكتب الكابشن… (أو اطلب: انشر الصورة دي على صفحتي بالكابشن ده)";
     body.appendChild(caption);
 
+    /* توليد الوصف: اختياري — زرار، وبيشتغل تلقائي لما الصورة تيجي من «شير» */
+    let captionSource = "manual";
+    const genRow = el("div", "add-row");
+    const genBtn = el("button", "ghost small", "اكتب الوصف بالمساعد");
+    const genNote = el("span", "hint", "بيستخدم أول مزوّد شغال من «المزوّدين»");
+    genRow.appendChild(genBtn);
+    genRow.appendChild(genNote);
+
     const mediaRow = el("div", "add-row");
     const media = el("select");
     media.className = "field";
@@ -88,6 +96,35 @@
     mediaRow.appendChild(el("span", "muted small", "الصورة:"));
     mediaRow.appendChild(media);
     body.appendChild(mediaRow);
+    body.appendChild(genRow);  /* التوليد بعد اختيار الصورة */
+
+    async function generateCaption() {
+      genBtn.disabled = true;
+      genBtn.textContent = "بيكتب…";
+      genNote.className = "hint";
+      genNote.textContent = "بيكتب وصف مناسب للصورة…";
+      let result = null;
+      try {
+        result = await api.sidecarCall("/assistant/publish/caption", "POST",
+          { media: media.value, hint: caption.value.trim(), platform: "facebook" });
+      } catch (error) {
+        result = { ok: false, message: String(error) };
+      }
+      genBtn.disabled = false;
+      genBtn.textContent = "اكتب تاني";
+      if (!result || result.ok === false) {
+        genNote.className = "warn small";
+        genNote.textContent = "مفيش مزوّد شغال (" + ((result && result.message) || "مش معروف")
+          + ") — اكتب الوصف بنفسك، الوضع اليدوي شغال عادي.";
+        return;
+      }
+      caption.value = result.caption || "";
+      captionSource = "ai";
+      genNote.className = "hint";
+      genNote.textContent = "اتكتب بواسطة " + (result.provider || "المزوّد")
+        + " — عدّله قبل النشر، أو اضغط «اكتب تاني».";
+    }
+    genBtn.addEventListener("click", generateCaption);
 
     const comment = el("input");
     comment.className = "field";
@@ -115,7 +152,7 @@
       previewBox.innerHTML = "";
       const whenValue = when.value ? String(Math.floor(new Date(when.value).getTime() / 1000)) : "";
       const payload = { caption: caption.value, media: media.value, firstComment: comment.value,
-                        when: whenValue };
+                        when: whenValue, captionSource };
       const result = await api.sidecarCall("/assistant/publish/preview", "POST", payload);
       draft = payload;
       const card = el("div", "card");
@@ -170,6 +207,22 @@
     });
 
     box.appendChild(body);
+
+    /* جاي من «شير لمساعد النشر»؟ نختار الصورة ونكتب الوصف على طول */
+    const shared = window.SCPublishShare || null;
+    if (shared) {
+      window.SCPublishShare = null;
+      const match = shared.media
+        ? Array.prototype.find.call(media.options, (option) => option.value === shared.media)
+        : null;
+      if (match) {
+        media.value = shared.media;
+        generateCaption();
+      } else if (shared.media) {
+        genNote.className = "warn small";
+        genNote.textContent = "الصورة اللي اتشاركت مش موجودة في المعرض — اختارها من القايمة.";
+      }
+    }
     return box;
   }
 
