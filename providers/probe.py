@@ -41,6 +41,14 @@ def pollinations(creds):
     return (True, "الاتصال شغال" + (" والمفتاح مقبول" if headers else " — بلا مفتاح"))
 
 
+def _openai_compatible(url, who):
+    """مزوّد متوافق مع OpenAI: قائمة الموديلات بترجّع 200 لو المفتاح سليم، 401 لو غلط."""
+    def test(creds):
+        response = _get(url, {"authorization": "Bearer " + (creds.get("key") or "")})
+        return _count(response, "موديل", who)
+    return test
+
+
 def _count(response, word, who):
     code = response.status_code
     if code in (401, 403):
@@ -62,7 +70,11 @@ def _count(response, word, who):
 LAST = {}
 
 TESTS = {"gemini": gemini, "openai": openai, "anthropic": anthropic,
-         "pollinations": pollinations}
+         "pollinations": pollinations,
+         "groq": _openai_compatible("https://api.groq.com/openai/v1/models", "Groq"),
+         "mistral": _openai_compatible("https://api.mistral.ai/v1/models", "Mistral"),
+         "deepseek": _openai_compatible("https://api.deepseek.com/models", "DeepSeek"),
+         "openrouter": _openai_compatible("https://openrouter.ai/api/v1/models", "OpenRouter")}
 
 
 def run(provider_key, creds):
