@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld("api", {
   pickFile: () => ipcRenderer.invoke("dialog:pickFile"),
   openPath: (target) => ipcRenderer.invoke("shell:openPath", target),
   sidecarStatus: () => ipcRenderer.invoke("sidecar:status"),
+  appVersion: () => ipcRenderer.invoke("app:version"),
   updateStatus: () => ipcRenderer.invoke("update:status"),
   updateCheck: () => ipcRenderer.invoke("update:check"),
   updateInstall: () => ipcRenderer.invoke("update:install"),
