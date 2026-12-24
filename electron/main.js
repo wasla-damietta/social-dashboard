@@ -1,5 +1,5 @@
 // Social Counter — واجهة Electron. المتصفح الداخلي كروم حقيقي (WebContentsView).
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, dialog } = require("electron");
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, dialog, clipboard, nativeImage, shell } = require("electron");
 const updater = require("./updater");
 const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
@@ -97,6 +97,31 @@ ipcMain.handle("dialog:pickFile", async () => {
 /* مفيش فتح برّه التطبيق خلاص: أي ملف أو مجلد بيتعرض في العارض الداخلي
    (sidecar /files/read و /files/list). لو حد نادى المسار القديم بيرجع رسالة واضحة. */
 ipcMain.handle("shell:openPath", async () => "");
+
+/* المشاركة من المعرض: مسار في الحافظة، الصورة نفسها في الحافظة، أو إظهار الملف
+   في مجلده. مفيش فتح الملف ببرنامج برّه التطبيق. */
+ipcMain.handle("media:copyText", async (_event, value) => {
+  const text = String(value || "");
+  if (!text) return { ok: false, message: "مفيش نص أنسخه" };
+  clipboard.writeText(text);
+  return { ok: true, text };
+});
+
+ipcMain.handle("media:copyImage", async (_event, filePath) => {
+  const target = String(filePath || "");
+  if (!target || !fs.existsSync(target)) return { ok: false, message: "الملف مش موجود" };
+  const image = nativeImage.createFromPath(target);
+  if (image.isEmpty()) return { ok: false, message: "الصورة مش مقروءة" };
+  clipboard.writeImage(image);
+  return { ok: true, bytes: image.getSize() };
+});
+
+ipcMain.handle("media:showInFolder", async (_event, filePath) => {
+  const target = String(filePath || "");
+  if (!target || !fs.existsSync(target)) return { ok: false, message: "الملف مش موجود" };
+  shell.showItemInFolder(target);
+  return { ok: true };
+});
 
 function bookmarksPath() {
   return path.join(app.getPath("userData"), "bookmarks.json");
