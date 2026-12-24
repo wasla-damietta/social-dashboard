@@ -1,7 +1,7 @@
 // واجهة الهيكل: سايدبار + تبديل أقسام + شريط مفضلة للمتصفح الداخلي
 const SECTIONS = [
   { id: "home", label: "الرئيسية", icon: "⌂" },
-  { id: "agents", label: "المساعدين", icon: "☰" },
+  { id: "agents", label: "قائمة المحادثات", icon: "☰" },
   { id: "hub", label: "المدير العام", icon: "◉" },
   { id: "control", label: "لوحة التحكم", icon: "▤" },
   { id: "providers", label: "المزوّدين", icon: "⚿" },
@@ -263,7 +263,7 @@ ctx.addEventListener("click", async (event) => {
   if (!act || !ctxUrl) return;
   if (act === "remove") await window.api.removeBookmark(ctxUrl);
   if (act === "rename") {
-    const name = window.prompt("اسم المفضلة", "");
+    const name = await window.SCAsk("اسم المفضلة", { placeholder: "اسم المفضلة" });
     if (name) await window.api.renameBookmark(ctxUrl, name);
   }
   ctx.hidden = true;
@@ -437,9 +437,10 @@ assistantSelect.addEventListener("change", async () => {
   await window.api.sidecarCall("/assistants/set", "POST", { id: chatAssistant });
 });
 assistantAdd.addEventListener("click", async () => {
-  const name = window.prompt("اسم المساعد", "");
+  const name = await window.SCAsk("اسم المساعد", { placeholder: "مثلاً: مساعد التسويق" });
   if (!name) return;
-  const system = window.prompt("تعليماته (System prompt)", "أنت مساعد مصري موجز وواضح.") || "";
+  const system = (await window.SCAsk("تعليماته (System prompt)",
+    { multiline: true, value: "أنت مساعد مصري موجز وواضح." })) || "";
   const data = await window.api.sidecarCall("/assistants/add", "POST", { name, system });
   if (data.ok) await loadSelectors();
 });
