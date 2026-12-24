@@ -60,7 +60,14 @@
     layout.appendChild(side);
 
     const main = el("div", "publish-main");
-    const statusLine = el("p", "hint", "منشور جديد (مسودة)");
+    const share = window.SCShare || null;
+    const statusLine = el("p", "hint", share ? "مشاركة مخرج من الاستوديو — اختار المنصة وانشر"
+      : "منشور جديد (مسودة)");
+    if (share) {
+      const chip = el("div", "share-media");
+      chip.appendChild(el("span", "chip small", "الميديا: " + String(share.media).split(/[\\/]/).pop()));
+      main.appendChild(chip);
+    }
     const titleInput = el("input");
     titleInput.placeholder = "العنوان";
     titleInput.className = "field";
@@ -78,6 +85,7 @@
     textInput.rows = 6;
     textInput.placeholder = "النص أو فكرة الفيديو…";
     textInput.className = "field";
+    if (share) textInput.value = share.prompt || share.label || "";
 
     const actions = el("div", "add-row");
     const saveBtn = el("button", "primary", "حفظ المسودة");
@@ -145,9 +153,10 @@
       publishBtn.disabled = true;
       const data = await api.sidecarCall("/publish", "POST", {
         postId: currentId, publisher: publisherSelect.value,
-        text: textInput.value, media: "",
+        text: textInput.value, media: share ? share.media : "",
       });
       publishBtn.disabled = false;
+      if (data.ok) window.SCShare = null;
       if (data.ok && data.share) {
         toast(host, data.message || "اتفتحت صفحة النشر");
         await api.openInBrowser(data.share);
@@ -173,6 +182,7 @@
     main.appendChild(helpLine);
     layout.appendChild(main);
     host.appendChild(layout);
+    if (share && share.publisher) publisherSelect.value = share.publisher;
     refreshHelp();
   }
 
