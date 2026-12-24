@@ -385,6 +385,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/posts/delete": publish_api.delete_post,
                   "/publishers/creds": publish_api.save_creds,
                   "/publish": publish_api.publish,
+                  "/publish/facebook/pages": publish_api.facebook_pages,
                   "/gallery/clean": gallery_api.clean,
                   "/link/session": link_api.mark,
                   "/link/session/clear": link_api.clear,
