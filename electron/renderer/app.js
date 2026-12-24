@@ -13,6 +13,7 @@ const SECTIONS = [
   { id: "games", label: "الألعاب والبث", icon: "◈" },
   { id: "studio", label: "استوديو التوليد", icon: "✦" },
   { id: "publish", label: "بنشات النشر", icon: "➤" },
+  { id: "assistantPublish", label: "مساعد النشر", icon: "✎" },
   { id: "browser", label: "المتصفح", icon: "🌐" },
   { id: "media", label: "معرض الصور", icon: "▷" },
   { id: "settings", label: "الإعدادات", icon: "⚙" },
@@ -31,6 +32,7 @@ const providersPanel = document.getElementById("providers-panel");
 const settingsPanel = document.getElementById("settings-panel");
 const contentPanel = document.getElementById("content-panel");
 const publishPanel = document.getElementById("publish-panel");
+const assistantPublishPanel = document.getElementById("assistant-publish-panel");
 const studioPanel = document.getElementById("studio-panel");
 const mediaPanel = document.getElementById("media-panel");
 const gamesPanel = document.getElementById("games-panel");
@@ -125,6 +127,7 @@ async function select(id) {
   const isSettings = id === "settings";
   const isContent = id === "content";
   const isPublish = id === "publish";
+  const isAssistantPublish = id === "assistantPublish";
   const isStudio = id === "studio";
   const isMedia = id === "media";
   const isGames = id === "games";
@@ -141,6 +144,7 @@ async function select(id) {
   settingsPanel.hidden = !isSettings;
   contentPanel.hidden = !isContent;
   publishPanel.hidden = !isPublish;
+  assistantPublishPanel.hidden = !isAssistantPublish;
   studioPanel.hidden = !isStudio;
   mediaPanel.hidden = !isMedia;
   gamesPanel.hidden = !isGames;
@@ -151,7 +155,7 @@ async function select(id) {
   pluginsPanel.hidden = !isPlugins;
   metaPanel.hidden = !isMeta;
   linkingPanel.hidden = !isLinking;
-  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isStudio || isMedia || isGames || isHome || isTools || isPlugins || isHub || isControl || isMeta || isLinking;
+  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isAssistantPublish || isStudio || isMedia || isGames || isHome || isTools || isPlugins || isHub || isControl || isMeta || isLinking;
   const rect = shell.getBoundingClientRect();
   window.api.showBrowser(isBrowser, {
     left: Math.round(rect.left),
@@ -168,6 +172,7 @@ async function select(id) {
   if (isSettings) window.SCSections.settings(settingsPanel);
   if (isContent) window.SCSections.content(contentPanel);
   if (isPublish) window.SCSections.publish(publishPanel);
+  if (isAssistantPublish) window.SCSections.assistantPublish(assistantPublishPanel);
   if (isStudio) window.SCSections.studio(studioPanel);
   if (isMedia) window.SCSections.library(mediaPanel);
   if (isGames) window.SCSections.games(gamesPanel);
