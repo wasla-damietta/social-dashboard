@@ -214,9 +214,16 @@
     } else {
       body.appendChild(el("p", "hint", "الفيديو اتحفظ في المكتبة — بيتعرض من هناك جوّه التطبيق."));
     }
+    const actions = el("div", "add-row");
     const open = el("button", "ghost small", "افتح في المكتبة");
     open.addEventListener("click", () => document.querySelector('#nav button[data-id="media"]')?.click());
-    body.appendChild(open);
+    actions.appendChild(open);
+    const share = el("button", "primary small", "شير على منصة");
+    share.addEventListener("click", () => window.SCShareTo && window.SCShareTo({
+      path: data.path, title: data.title, kind: data.kind, prompt: data.prompt,
+    }));
+    actions.appendChild(share);
+    body.appendChild(actions);
     box.appendChild(body);
     box.scrollIntoView({ block: "center" });
   }
