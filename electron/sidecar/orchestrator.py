@@ -132,6 +132,31 @@ def _plan(router, command):
             {"role": "writer", "task": "اكتب النتيجة النهائية المنظمة عن: " + command}], "fallback"
 
 
+def _assistant_for(role):
+    """المساعد المسجّل بالدور ده: أدواته وموديله وشخصيته."""
+    try:
+        import chats  # noqa: PLC0415
+        for item in chats.assistants()["items"]:
+            if item.get("role") == role:
+                return item
+    except Exception:  # noqa: BLE001
+        pass
+    return {"role": role, "tools": ["chat"], "model": "", "system": ""}
+
+
+def _run_tool(tool, prompt):
+    """تنفيذ أداة حقيقية. الصور بتروح استوديو التوليد؛ النشر مش بيتم تلقائيًا."""
+    if tool == "image":
+        import studio_api  # noqa: PLC0415
+        result = studio_api.generate({"prompt": prompt, "kind": "image"})
+        if not result.get("ok"):
+            raise RuntimeError(result.get("message") or "توليد الصورة فشل")
+        return "صورة اتولدت واتحفظت في المكتبة: " + str(result.get("path") or result.get("file") or "")
+    if tool == "publish":
+        return "مسودة نشر جاهزة — النشر الفعلي بيحتاج موافقتك من شاشة النشر"
+    raise RuntimeError("الأداة دي مش مدعومة في التنفيذ التلقائي")
+
+
 def _can_read(role, project_id):
     """صلاحية القراءة لكل مساعد على المشروع — الافتراضي مسموح لو مفيش سطر."""
     if not project_id:
@@ -202,7 +227,24 @@ def run(task_id):
                 _save(data)
                 app_log.log("orchestrator.stopped", task=task_id, at=index)
                 return
+            assistant = _assistant_for(step.get("role"))
+            allowed = assistant.get("tools") or ["chat"]
+            wanted_tool = step.get("tool") or "chat"
+            if wanted_tool not in allowed:
+                step["status"] = "failed"
+                step["error"] = "الأداة «%s» مش مسموحة للمساعد %s" % (wanted_tool, step.get("role"))
+                task["status"] = "failed"
+                task["error"] = step["error"]
+                task.setdefault("errors", []).append({
+                    "step": index, "role": step.get("role"), "at": time.strftime("%Y-%m-%d %H:%M"),
+                    "attempts": step.get("attempts"), "message": step["error"]})
+                _progress(task)
+                _save(data)
+                app_log.log("orchestrator.toolDenied", role=step.get("role"), tool=wanted_tool)
+                return
             name, persona = ROLES.get(step["role"], ROLES["writer"])
+            if assistant.get("system"):
+                persona = assistant["system"]
             step["status"] = "running"
             _save(data)
             prompt = step["task"]
@@ -228,7 +270,11 @@ def run(task_id):
                                        "text": (step.get("task") or "")[:400]})
             _save(data)
             try:
-                text, provider = _ask(router, f"أنت {name}. {persona}", prompt)
+                if wanted_tool in ("image", "publish"):
+                    text = _run_tool(wanted_tool, prompt)
+                    provider = "tool:" + wanted_tool
+                else:
+                    text, provider = _ask(router, f"أنت {name}. {persona}", prompt)
                 step["output"] = text
                 step["provider"] = provider
                 step["status"] = "done"
