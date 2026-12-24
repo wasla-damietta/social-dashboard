@@ -24,7 +24,7 @@
     const openFolder = el("button", "ghost", "افتح مجلد المكتبة");
     openFolder.addEventListener("click", async () => {
       const settings = await api.sidecarCall("/settings", "GET");
-      api.openPath(settings.dataDir + "/media");
+      window.SCOpenFolder(settings.dataDir + "/media");
     });
     bar.appendChild(openFolder);
     bar.appendChild(el("span", "hint", (data.count || 0) + " عنصر في المكتبة"));
@@ -50,7 +50,7 @@
       if (!item.exists) card.appendChild(el("span", "warn", "الملف مش موجود على الجهاز"));
       const actions = el("div", "add-row");
       const open = el("button", "mini", "افتح");
-      open.addEventListener("click", () => api.openPath(item.path));
+      open.addEventListener("click", () => window.SCOpenFile(item.path));
       const del = el("button", "mini danger", "احذف من المكتبة");
       del.addEventListener("click", async () => {
         if (!confirm("تحذف العنصر من المكتبة؟ (الملف نفسه مش بيتحذف)")) return;
