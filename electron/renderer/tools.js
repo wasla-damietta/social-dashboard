@@ -28,7 +28,8 @@
     head.appendChild(el("span", "home-ico", "✦"));
     const titles = el("div", "home-titles");
     titles.appendChild(el("strong", "", "الأدوات"));
-    titles.appendChild(el("span", "muted", data.count + " أداة في " + (data.groups || []).length + " مجموعات"));
+    titles.appendChild(el("span", "muted",
+      data.count + " أداة · " + (data.withUrl || 0) + " برابط متحقق · " + (data.noUrl || 0) + " بدون رابط"));
     head.appendChild(titles);
     host.appendChild(head);
 
@@ -67,16 +68,17 @@
         const body = el("div", "card-body");
         for (const item of items) {
           const row = el("div", "tool-row");
+          row.appendChild(el("span", "tool-num", String(item.number)));
           const info = el("div", "tool-info");
-          const name = el("strong", "", item.name);
-          info.appendChild(name);
-          info.appendChild(el("span", "muted small", item.line || ""));
+          info.appendChild(el("strong", "", item.name));
           row.appendChild(info);
-          row.appendChild(el("span", badgeClass(item.badge) + " small", item.badge || ""));
-          if (item.note) row.appendChild(el("span", "chip small", item.note));
-          const open = el("button", "link", "افتح");
-          open.addEventListener("click", () => openUrl(item.url));
-          row.appendChild(open);
+          if (item.url) {
+            const open = el("button", "link", "افتح");
+            open.addEventListener("click", () => openUrl(item.url));
+            row.appendChild(open);
+          } else {
+            row.appendChild(el("span", "chip small warn", "بدون رابط"));
+          }
           body.appendChild(row);
         }
         card.appendChild(body);

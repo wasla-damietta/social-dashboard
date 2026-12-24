@@ -133,7 +133,7 @@ async function select(id) {
     loadSelectors().then(loadChatList).catch((error) => console.error(error));
   }
   if (isHome) { refreshHealth(); loadSelectors().then(loadChatList).catch((error) => console.error(error)); }
-  if (isProviders) renderProviders();
+  if (isProviders) window.SCSections.providers(providersPanel);
   if (isSettings) window.SCSections.settings(settingsPanel);
   if (isContent) window.SCSections.content(contentPanel);
   if (isPublish) window.SCSections.publish(publishPanel);
@@ -406,65 +406,6 @@ document.getElementById("placeholder-action").addEventListener("click", () => se
 /* ---------- المزوّدين ---------- */
 
 const BADGE_COLOR = { "مجاني": "#22E58A", "مفتاح": "#19D3FF", "مدفوع": "#FFB020" };
-
-async function renderProviders() {
-  providersBox.innerHTML = "<p class='hint'>بجيب القايمة من المحرك…</p>";
-  const data = await window.api.providers();
-  providersBox.innerHTML = "";
-  if (!data.ok) { providersBox.innerHTML = "<p class='hint'>تعذر قراءة المزوّدين</p>"; return; }
-  for (const item of data.items) {
-    const card = document.createElement("div");
-    card.className = "card";
-    const badge = document.createElement("span");
-    badge.className = "badge";
-    badge.textContent = item.badge;
-    badge.style.background = BADGE_COLOR[item.badge] || "#9AA6D8";
-    const title = document.createElement("h3");
-    title.textContent = item.name;
-    title.appendChild(badge);
-    const line = document.createElement("p");
-    line.textContent = item.line;
-    card.append(title, line);
-
-    const row = document.createElement("div");
-    row.className = "row";
-    if (item.keys.length) {
-      const shape = document.createElement("span");
-      shape.className = "shape";
-      shape.textContent = item.keys[item.keys.length - 1].shape;
-      row.appendChild(shape);
-    }
-    const add = document.createElement("button");
-    add.className = "ghost";
-    add.textContent = item.keys.length ? "مفتاح جديد" : "أضف مفتاح";
-    add.addEventListener("click", async () => {
-      const value = window.prompt("الصق مفتاح " + item.name + " (أي كلام معاه بيتشال تلقائياً)");
-      if (!value) return;
-      const result = await window.api.addKey({ provider: item.key, value });
-      window.alert(result.ok ? "اتحفظ: " + result.shape : result.message);
-      renderProviders();
-    });
-    row.appendChild(add);
-
-    if (item.testable && item.keys.length) {
-      const test = document.createElement("button");
-      test.className = "ghost";
-      test.textContent = "اختبر";
-      const out = document.createElement("div");
-      out.className = "test";
-      test.addEventListener("click", async () => {
-        out.textContent = "بختبر…";
-        const result = await window.api.testProvider({ provider: item.key });
-        out.textContent = (result.ok ? "✅ " : "⚠️ ") + result.message;
-      });
-      row.appendChild(test);
-      card.append(row, out);
-    } else {
-      card.appendChild(row);
-    }
-    providersBox.appendChild(card);
-  }
-}
 
 refreshHealth();
 setInterval(refreshHealth, 5000);  // المحرك ممكن ياخد ثانية يشتغل

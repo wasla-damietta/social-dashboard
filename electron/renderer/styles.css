@@ -558,3 +558,33 @@ textarea.spec {
 }
 button.danger { color: var(--danger); border-color: rgba(242, 84, 91, 0.35); }
 button.small { height: 30px; padding: 0 var(--s3); font-size: var(--fs-label); font-weight: 600; }
+
+.tool-num {
+  width: 28px; flex: 0 0 28px; text-align: center; color: var(--muted);
+  font-size: 11px; font-variant-numeric: tabular-nums;
+}
+
+/* ---------- المزوّدين ---------- */
+.prov-group { display: flex; flex-direction: column; gap: var(--s3); }
+.prov-bar { display: flex; align-items: center; gap: var(--s3); }
+.prov-label { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.prov-label strong { font-size: var(--fs-card); }
+.prov-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--s3); }
+.prov-tile {
+  display: flex; align-items: center; gap: var(--s3); text-align: start;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: var(--s3); cursor: pointer; font-family: inherit; color: var(--text);
+  transition: border-color var(--t), background var(--t), transform var(--t);
+}
+.prov-tile:hover { border-color: var(--accent); background: var(--surface-3); }
+.prov-tile:active { transform: translateY(1px); }
+.prov-mark {
+  width: 34px; height: 34px; flex: 0 0 34px; border-radius: 10px; color: #fff;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 700; letter-spacing: 0.5px;
+}
+.prov-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.prov-info strong { font-size: var(--fs-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prov-status { font-size: 11px; color: var(--muted); }
+.prov-status.on { color: var(--ok); }
+.prov-detail { border-color: var(--accent); }
