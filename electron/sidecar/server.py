@@ -24,6 +24,7 @@ import chats  # noqa: E402
 import content_api  # noqa: E402
 import publish_api  # noqa: E402
 import studio_api  # noqa: E402
+import accounts_api  # noqa: E402
 
 TOKEN = os.environ.get("SIDECAR_TOKEN") or ""
 PORT = int(os.environ.get("SIDECAR_PORT") or 0)
@@ -189,6 +190,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(publish_api.publishers())
         if path == "/studio":
             return self._send(studio_api.capabilities())
+        if path == "/accounts":
+            return self._send(accounts_api.list_accounts())
         return self._send({"ok": False, "message": "مش موجود"}, 404)
 
     def do_POST(self):  # noqa: N802
@@ -221,7 +224,11 @@ class Handler(BaseHTTPRequestHandler):
                   "/posts/delete": publish_api.delete_post,
                   "/publishers/creds": publish_api.save_creds,
                   "/publish": publish_api.publish,
-                  "/studio/generate": studio_api.generate}
+                  "/studio/generate": studio_api.generate,
+                  "/accounts/list": accounts_api.list_accounts,
+                  "/accounts/add": accounts_api.add_account,
+                  "/accounts/delete": accounts_api.delete_account,
+                  "/profiles/ensure": accounts_api.ensure_profile}
         handler = routes.get(path)
         if not handler:
             return self._send({"ok": False, "message": "مش موجود"}, 404)
@@ -234,6 +241,10 @@ def main():
     PORT = server.server_address[1]
     print(json.dumps({"port": PORT}), flush=True)  # الإلكترون بيقرا البورت من هنا
     app_log.log("sidecar.start", port=PORT)
+    try:  # بروفايل ADHAM موجود دايمًا (من غير ما نغيّر البروفايل النشط)
+        accounts_api.ensure_profile({"name": "ADHAM", "switch": False})
+    except Exception as error:  # noqa: BLE001 - مش حرج
+        app_log.log("profile.ensure.error", error=str(error)[:120])
     server.serve_forever()
 
 
