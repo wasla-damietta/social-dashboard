@@ -12,13 +12,47 @@ from providers import store
 CHATS = "chats.json"
 ASSISTANTS = "assistants.json"
 
+ASSISTANT_SEED = [
+    {"id": "manager", "name": "المدير", "role": "manager", "model": "auto", "tools": ["chat"],
+     "system": "أنت AI MANAGER. تدير الفريق وتقسّم المهام وتتابع التنفيذ وتجمع النتائج، وترد بالعربية بإيجاز."},
+    {"id": "researcher", "name": "الباحث", "role": "researcher", "model": "auto", "tools": ["chat"],
+     "system": "أنت AI RESEARCHER. تجمع الحقائق والمصادر وتلخّصها في نقاط دقيقة من غير حشو."},
+    {"id": "writer", "name": "الكاتب", "role": "writer", "model": "auto", "tools": ["chat"],
+     "system": "أنت AI WRITER. تكتب نصوص ومقالات ومنشورات عربية واضحة بجُمل قصيرة."},
+    {"id": "programmer", "name": "المبرمج", "role": "programmer", "model": "auto", "tools": ["chat"],
+     "system": "أنت AI PROGRAMMER. تكتب كود عملي وتصلّح الأخطاء وتشرح في سطرين."},
+    {"id": "designer", "name": "المصمم", "role": "designer", "model": "auto", "tools": ["chat", "image"],
+     "system": "أنت AI DESIGNER. تصف تكوين الصور والإضاءة والألوان، وتكتب برومبت إنجليزي جاهز لتوليد الصور."},
+    {"id": "video_producer", "name": "منتج الفيديو", "role": "video_producer", "model": "auto",
+     "tools": ["chat", "image", "video"],
+     "system": "أنت AI VIDEO PRODUCER. تخطط المشاهد والحركة والمدة، وتكتب برومبتات فيديو جاهزة."},
+    {"id": "voice_assistant", "name": "مساعد الصوت", "role": "voice_assistant", "model": "auto", "tools": ["chat"],
+     "system": "أنت AI VOICE ASSISTANT. تجهّز نصوص التعليق الصوتي وتضبط النبرة والسرعة والإيقاع."},
+    {"id": "analyst", "name": "المحلل", "role": "analyst", "model": "auto", "tools": ["chat"],
+     "system": "أنت AI ANALYST. تفكّك الأرقام وتطلع خلاصة عملية في نقاط."},
+    {"id": "reviewer", "name": "المراجع", "role": "reviewer", "model": "auto", "tools": ["chat"],
+     "system": "أنت AI REVIEWER. تتحقق من الدقة والوضوح واللغة وتشير للأخطاء بالتحديد."},
+    {"id": "publisher", "name": "الناشر", "role": "publisher", "model": "auto", "tools": ["chat", "publish"],
+     "system": "أنت AI PUBLISHER. تجهّز المنشور النهائي (عنوان، وصف، وسوم) وتقول إيه اللي محتاج موافقة قبل النشر."},
+    {"id": "automation", "name": "الأتمتة", "role": "automation", "model": "auto", "tools": ["chat"],
+     "system": "أنت AI AUTOMATION. تحوّل الطلبات المتكررة إلى خطوات قابلة للتشغيل وتحدد المشغّل والشرط."},
+    {"id": "memory_manager", "name": "مدير الذاكرة", "role": "memory_manager", "model": "auto", "tools": ["chat"],
+     "system": "أنت AI MEMORY MANAGER. تنظّم المعرفة والقرارات والملفات وتلخّصها بما يخدم المشروع."},
+]
+
 ROLE_LIBRARY = {
     "manager": ("AI MANAGER", "يدير الفريق ويقسّم المهام ويتابع التنفيذ"),
     "researcher": ("AI RESEARCHER", "باحث يجمع الحقائق والنقاط المهمة"),
     "writer": ("AI WRITER", "كاتب يصيغ المحتوى النهائي"),
-    "reviewer": ("AI REVIEWER", "مراجع يتحقق من الدقة والوضوح"),
     "programmer": ("AI PROGRAMMER", "مبرمج يكتب ويصلّح الكود"),
+    "designer": ("AI DESIGNER", "مصمم يكتب برومبتات الصور والتكوين"),
+    "video_producer": ("AI VIDEO PRODUCER", "يخطط المشاهد وبرومبتات الفيديو"),
+    "voice_assistant": ("AI VOICE ASSISTANT", "نص إلى صوت وتجهيز التعليق الصوتي"),
+    "analyst": ("AI ANALYST", "محلل بيانات وتقارير"),
+    "reviewer": ("AI REVIEWER", "مراجع يتحقق من الدقة والوضوح"),
     "publisher": ("AI PUBLISHER", "يجهّز المحتوى للنشر"),
+    "automation": ("AI AUTOMATION", "مهام متكررة وعمليات آلية"),
+    "memory_manager": ("AI MEMORY MANAGER", "يدير الذاكرة المشتركة والملفات"),
 }
 
 DEFAULT_ASSISTANTS = [
@@ -69,7 +103,36 @@ ROLE_BY_ID = {"general": "manager", "writer": "writer", "coder": "programmer",
 
 def assistants():
     data = _read(ASSISTANTS, {})
-    items = data.get("items") or DEFAULT_ASSISTANTS
+    stored = data.get("items")
+    if stored:
+        rename = {"general": "manager", "coder": "programmer"}  # الأربعة القدام ياخدوا الأدوار الجديدة
+        seen = {}
+        for item in stored:
+            item["id"] = rename.get(item.get("id"), item.get("id"))
+            if item["id"] not in seen:
+                seen[item["id"]] = item
+        stored = list(seen.values())
+        data["items"] = stored
+        by_id = {item.get("id"): item for item in stored}
+        for seed in ASSISTANT_SEED:  # المساعدين الجدد بيتضافوا والقدام بيتحدثوا
+            found = by_id.get(seed["id"])
+            if not found:
+                stored.append(dict(seed))
+                continue
+            for field in ("role", "tools", "model"):
+                if not found.get(field):
+                    found[field] = seed[field]
+            if found.get("id") == "analyst" and found.get("role") == "researcher":
+                found["role"] = "analyst"  # تصحيح دور قديم اتحفظ بالغلط
+            if not found.get("system"):
+                found["system"] = seed["system"]
+        data["items"] = stored
+        _write(ASSISTANTS, data)
+        items = stored
+    else:
+        items = [dict(seed) for seed in ASSISTANT_SEED]
+        data["items"] = items
+        _write(ASSISTANTS, data)
     for item in items:  # المساعدين القدامى بياخدوا دور وأدوات افتراضية
         item.setdefault("role", ROLE_BY_ID.get(item.get("id"), "writer"))
         item.setdefault("tools", ["chat"])
