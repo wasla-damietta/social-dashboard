@@ -588,3 +588,54 @@ button.small { height: 30px; padding: 0 var(--s3); font-size: var(--fs-label); f
 .prov-status { font-size: 11px; color: var(--muted); }
 .prov-status.on { color: var(--ok); }
 .prov-detail { border-color: var(--accent); }
+
+/* ---------- المدير العام ---------- */
+.hub-map {
+  flex: none; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 190px minmax(0, 1fr);
+  gap: var(--s4); background: radial-gradient(circle at 50% 45%, rgba(46, 123, 255, 0.16), transparent 62%);
+  border: 1px solid var(--line); border-radius: var(--radius); padding: var(--s4); overflow: hidden;
+}
+.hub-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.hub-line { fill: none; stroke: rgba(46, 123, 255, 0.45); stroke-width: 1.4; }
+.hub-line.asst { stroke: rgba(139, 44, 245, 0.55); }
+.hub-col { display: flex; flex-direction: column; gap: 6px; position: relative; z-index: 1;
+  max-height: 600px; overflow-y: auto; padding-inline-end: 4px; }
+.hub-col-prov { align-items: flex-start; }
+.hub-col-asst { align-items: flex-end; }
+.hub-centre { display: flex; align-items: center; justify-content: center; position: relative; z-index: 1; }
+.hub-core {
+  width: 150px; height: 150px; border-radius: 50%; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 4px; text-align: center;
+  background: radial-gradient(circle at 40% 35%, #1E3FA8, #0B1436 70%);
+  border: 2px solid rgba(46, 123, 255, 0.75);
+  box-shadow: 0 0 0 8px rgba(46, 123, 255, 0.08), 0 0 40px rgba(46, 123, 255, 0.35);
+}
+.hub-core strong { font-size: 15px; }
+.hub-core .small { font-size: 10.5px; color: var(--muted); }
+.hub-node {
+  display: inline-flex; align-items: center; gap: var(--s2); max-width: 100%;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 999px;
+  padding: 3px 10px 3px 4px; cursor: pointer; font-family: inherit; color: var(--text);
+  font-size: 12px; transition: border-color var(--t), background var(--t);
+}
+.hub-node:hover { border-color: var(--accent); background: var(--surface-2); }
+.hub-mark {
+  width: 22px; height: 22px; flex: 0 0 22px; border-radius: 50%; color: #fff;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 9.5px; font-weight: 700;
+}
+.hub-mark.asst { background: #8B2CF5; }
+.hub-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-state { font-size: 10px; color: var(--muted); flex: 0 0 auto; }
+.hub-state.on { color: var(--ok); }
+.hub-state.free { color: var(--accent); }
+.hub-bottom { display: grid; grid-template-columns: 1.6fr 1fr; gap: var(--s4); }
+.log-line { direction: ltr; text-align: left; font-size: 11px; color: #C9D4FF; margin: 0;
+  font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1180px) {
+  .hub-map { grid-template-columns: 1fr; }
+  .hub-centre { order: -1; margin-bottom: var(--s3); }
+  .hub-lines { display: none; }
+  .hub-col-prov, .hub-col-asst { align-items: stretch; }
+  .hub-node { border-radius: var(--radius-sm); justify-content: flex-start; }
+  .hub-bottom { grid-template-columns: 1fr; }
+}

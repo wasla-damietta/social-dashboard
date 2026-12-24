@@ -2,6 +2,7 @@
 const SECTIONS = [
   { id: "home", label: "الرئيسية", icon: "⌂" },
   { id: "agents", label: "المساعدين", icon: "☰" },
+  { id: "hub", label: "المدير العام", icon: "◉" },
   { id: "providers", label: "المزوّدين", icon: "⚿" },
   { id: "tools", label: "الأدوات", icon: "✦" },
   { id: "plugins", label: "البلجينات", icon: "⧉" },
@@ -32,6 +33,7 @@ const mediaPanel = document.getElementById("media-panel");
 const gamesPanel = document.getElementById("games-panel");
 const homePanel = document.getElementById("home-panel");
 const toolsPanel = document.getElementById("tools-panel");
+const hubPanel = document.getElementById("hub-panel");
 const pluginsPanel = document.getElementById("plugins-panel");
 const chatShell = document.getElementById("chat-shell");
 const messagesBox = document.getElementById("messages");
@@ -107,6 +109,7 @@ async function select(id) {
   const isGames = id === "games";
   const isHome = id === "home";
   const isTools = id === "tools";
+  const isHub = id === "hub";
   const isPlugins = id === "plugins";
   shell.hidden = !isBrowser;
   chatPanel.hidden = !isChat;
@@ -119,8 +122,9 @@ async function select(id) {
   gamesPanel.hidden = !isGames;
   homePanel.hidden = !isHome;
   toolsPanel.hidden = !isTools;
+  hubPanel.hidden = !isHub;
   pluginsPanel.hidden = !isPlugins;
-  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isStudio || isMedia || isGames || isHome || isTools || isPlugins;
+  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isStudio || isMedia || isGames || isHome || isTools || isPlugins || isHub;
   const rect = shell.getBoundingClientRect();
   window.api.showBrowser(isBrowser, {
     left: Math.round(rect.left),
@@ -142,6 +146,7 @@ async function select(id) {
   if (isGames) window.SCSections.games(gamesPanel);
   if (isHome) window.SCSections.home(homePanel);
   if (isTools) window.SCSections.tools(toolsPanel);
+  if (isHub) window.SCSections.hub(hubPanel);
   if (isPlugins) window.SCSections.plugins(pluginsPanel);
   if (isBrowser) {
     if (!urlInput.value) urlInput.value = "https://example.com";
@@ -173,6 +178,18 @@ async function renderBookmarks(items) {
     list.appendChild(button);
   }
 }
+
+window.SCOpenAssistant = async (id) => {
+  await select("agents");
+  if (id) {
+    chatAssistant = id;
+    if (assistantSelect) assistantSelect.value = id;
+    await window.api.sidecarCall("/assistants/set", "POST", { id });
+    const chats = await window.api.sidecarCall("/chats", "GET");
+    const mine = (chats.items || []).find((item) => item.assistant === id);
+    if (mine) await openChat(mine.id);
+  }
+};
 
 window.SCOpenUrl = async (url) => {
   await select("browser");

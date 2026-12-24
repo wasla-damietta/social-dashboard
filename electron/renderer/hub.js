@@ -1,0 +1,168 @@
+/* المدير العام: عقدة في النص، والمزوّدين والمساعدين حواليها بخطوط حقيقية،
+   وكل عقدة بتفتح اللوحة الأصلية بتاعتها. مفيش canvas — SVG بيتحسب مع كل رسم. */
+(function () {
+  const api = window.api;
+
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function stateOf(item) {
+    if ((item.keys || []).length) return { cls: "on", text: "مربوط" };
+    if (item.auth === "free" || item.badge === "مجاني") return { cls: "free", text: "مجاني" };
+    return { cls: "off", text: "محتاج مفتاح" };
+  }
+
+  function curve(x1, y1, x2, y2) {
+    const mid = (x1 + x2) / 2;
+    return "M " + x1 + " " + y1 + " C " + mid + " " + y1 + ", " + mid + " " + y2 + ", " + x2 + " " + y2;
+  }
+
+  async function render(host) {
+    host.innerHTML = "";
+    const head = el("div", "home-head");
+    head.appendChild(el("span", "home-ico", "◉"));
+    const titles = el("div", "home-titles");
+    titles.appendChild(el("strong", "", "المدير العام"));
+    titles.appendChild(el("span", "muted", "كل المزوّدين والمساعدين في مكان واحد — اضغط أي عقدة تفتح لوحتها"));
+    head.appendChild(titles);
+    host.appendChild(head);
+
+    const map = el("div", "hub-map");
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "hub-lines");
+    map.appendChild(svg);
+
+    const left = el("div", "hub-col hub-col-prov");
+    const right = el("div", "hub-col hub-col-asst");
+    const centre = el("div", "hub-centre");
+    const core = el("div", "hub-core");
+    core.appendChild(el("strong", "", "المدير العام"));
+    core.appendChild(el("span", "small", "المزوّدين والمساعدين"));
+    centre.appendChild(core);
+    map.append(left, centre, right);
+
+    const nodes = [];
+    host.appendChild(map);
+
+    const loading = el("p", "empty", "بجيب المزوّدين والمساعدين…");
+    left.appendChild(loading);
+
+    const draw = () => {
+      const box = map.getBoundingClientRect();
+      if (!box.width) return;
+      const cx = box.width / 2;
+      const cy = box.height / 2;
+      svg.setAttribute("viewBox", "0 0 " + box.width + " " + box.height);
+      svg.innerHTML = "";
+      for (const entry of nodes) {
+        const rect = entry.node.getBoundingClientRect();
+        const x = (entry.side === "left" ? rect.right : rect.left) - box.left;
+        const y = rect.top - box.top + rect.height / 2;
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", curve(x, y, entry.side === "left" ? cx - 46 : cx + 46, cy));
+        path.setAttribute("class", "hub-line " + entry.node.className.split(" ")[1]);
+        svg.appendChild(path);
+      }
+    };
+    const observer = new ResizeObserver(() => draw());
+    observer.observe(map);
+
+    /* بطاقات تحت: سجل النشاط + الأعداد */
+    const bottom = el("div", "hub-bottom");
+    const logCard = el("div", "card");
+    const logHead = el("div", "card-head");
+    logHead.appendChild(el("h3", "", "سجل النشاط"));
+    logCard.appendChild(logHead);
+    const logBody = el("div", "card-body");
+    logCard.appendChild(logBody);
+    bottom.appendChild(logCard);
+
+    const statsCard = el("div", "card");
+    const statsHead = el("div", "card-head");
+    statsHead.appendChild(el("h3", "", "الأعداد"));
+    statsCard.appendChild(statsHead);
+    const statsBody = el("div", "card-body");
+    statsCard.appendChild(statsBody);
+    bottom.appendChild(statsCard);
+    host.appendChild(bottom);
+
+    const [providers, assistants, diag] = await Promise.all([
+      api.providers(),
+      api.sidecarCall("/assistants", "GET"),
+      api.sidecarCall("/diagnostics", "GET"),
+    ]);
+    const provItems = providers.items || [];
+    const asstItems = assistants.items || [];
+    const ready = provItems.filter((item) => (item.keys || []).length).length;
+    loading.remove();
+
+    for (const item of provItems) {
+      const state = stateOf(item);
+      const node = el("button", "hub-node prov");
+      const mark = el("span", "hub-mark", item.mark || item.name.slice(0, 2).toUpperCase());
+      mark.style.background = item.color || "#2E7BFF";
+      node.appendChild(mark);
+      node.appendChild(el("span", "hub-name", item.name));
+      node.appendChild(el("span", "hub-state " + state.cls, state.text));
+      node.addEventListener("click", () => openProvider(item));
+      left.appendChild(node);
+      nodes.push({ node, side: "left" });
+    }
+    for (const item of asstItems) {
+      const node = el("button", "hub-node asst");
+      node.appendChild(el("span", "hub-mark asst", "✧"));
+      node.appendChild(el("span", "hub-name", item.name || item.id));
+      node.appendChild(el("span", "hub-state on", item.id === assistants.active ? "الحالي" : "متاح"));
+      node.addEventListener("click", () => {
+        if (window.SCOpenAssistant) window.SCOpenAssistant(item.id);
+        else document.querySelector('#nav button[data-id="agents"]')?.click();
+      });
+      right.appendChild(node);
+      nodes.push({ node, side: "right" });
+    }
+    requestAnimationFrame(draw);
+    setTimeout(draw, 150);
+
+    const logBody2 = logBody;
+    const lines = String(diag.tail || "").split("\n").filter(Boolean).slice(-10).reverse();
+    logBody2.innerHTML = "";
+    if (!lines.length) logBody2.appendChild(el("p", "empty", "مفيش سجل لسه"));
+    for (const line of lines) logBody2.appendChild(el("p", "log-line ltr", line));
+
+    statsBody.innerHTML = "";
+    const rows2 = [
+      ["عدد المزوّدين", String(provItems.length)],
+      ["الجاهز منهم (عليه مفتاح)", String(ready)],
+      ["عدد المساعدين", String(asstItems.length)],
+      ["المساعد الحالي", (asstItems.find((item) => item.id === assistants.active) || {}).name || "—"],
+    ];
+    for (const [label, value] of rows2) {
+      const row = el("div", "home-row");
+      row.appendChild(el("span", "name", label));
+      row.appendChild(el("span", "tail", value));
+      statsBody.appendChild(row);
+    }
+  }
+
+  function openProvider(item) {
+    document.querySelector('#nav button[data-id="providers"]')?.click();
+    setTimeout(() => {
+      const tiles = document.querySelectorAll(".prov-tile");
+      for (const tile of tiles) {
+        if (tile.textContent.indexOf(item.name) !== -1) { tile.click(); tile.scrollIntoView({ block: "center" }); return; }
+      }
+    }, 350);
+  }
+
+  window.SCSections = window.SCSections || {};
+  window.SCSections.hub = function (host) {
+    render(host).catch((error) => {
+      host.innerHTML = "";
+      host.appendChild(el("p", "empty", "تعذّر تحميل المدير العام: " + error.message));
+    });
+  };
+})();
