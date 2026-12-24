@@ -5,6 +5,7 @@
 """
 import json
 import os
+import queue
 import threading
 import time
 import uuid
@@ -23,6 +24,36 @@ ROLES = {
 }
 
 _STOP = set()
+_QUEUE = None
+_WORKER = None
+_LOCK = threading.Lock()
+
+
+def _worker_loop(jobs):
+    while True:
+        task_id = jobs.get()
+        try:
+            run(task_id)
+        except Exception as error:  # noqa: BLE001 - العامل مايقفش أبداً
+            app_log.log("orchestrator.workerError", task=task_id, error=str(error)[:120])
+        finally:
+            jobs.task_done()
+
+
+def _ensure_worker():
+    """عامل واحد بياخد المهام بالترتيب — طابور محلي حقيقي بدون سيرفر."""
+    global _QUEUE, _WORKER
+    with _LOCK:
+        if _QUEUE is None:
+            _QUEUE = queue.Queue()
+        if _WORKER is None or not _WORKER.is_alive():
+            _WORKER = threading.Thread(target=_worker_loop, args=(_QUEUE,), daemon=True)
+            _WORKER.start()
+    return _QUEUE
+
+
+def _enqueue(task_id):
+    _ensure_worker().put(task_id)
 
 
 def _snapshot():
@@ -93,27 +124,50 @@ def _plan(router, command):
             {"role": "writer", "task": "اكتب النتيجة النهائية المنظمة عن: " + command}], "fallback"
 
 
+def _progress(task):
+    steps = task.get("steps") or []
+    done = sum(1 for step in steps if step.get("status") == "done")
+    task["progress"] = {"done": done, "total": len(steps)}
+    return task
+
+
 def run(task_id):
     data = _snapshot()
     tasks = _tasks(data)
     task = next((item for item in tasks if item.get("id") == task_id), None)
     if not task:
         return
+    _STOP.discard(task_id)
     router = _router()
     task["status"] = "running"
+    task["startedAt"] = task.get("startedAt") or time.strftime("%Y-%m-%d %H:%M")
+    task["error"] = ""
     _save(data)
     try:
-        plan, source = _plan(router, task["command"])
-        task["planSource"] = source
-        task["steps"] = [{"role": step.get("role") or "writer",
-                          "task": step.get("task") or "",
-                          "status": "pending", "output": ""} for step in plan]
+        if not task.get("steps"):
+            plan, source = _plan(router, task["command"])
+            task["planSource"] = source
+            task["steps"] = [{"role": step.get("role") or "writer",
+                              "task": step.get("task") or "",
+                              "status": "pending", "output": "", "attempts": 0} for step in plan]
+            _save(data)
+        # أي خطوة كانت «شغالة» وقت التوقف ترجع تنتظر من غير ما نضيّع ناتج اللي خلص
+        for step in task["steps"]:
+            if step.get("status") == "running":
+                step["status"] = "pending"
+        _progress(task)
         _save(data)
-        context = ""
+        context = "\n".join("[%s] %s" % (ROLES.get(step.get("role"), ROLES["writer"])[0], step.get("output"))
+                            for step in task["steps"] if step.get("status") == "done" and step.get("output"))
         for index, step in enumerate(task["steps"]):
+            if step.get("status") == "done":
+                continue
             if task_id in _STOP:
                 task["status"] = "stopped"
+                task["stoppedAt"] = time.strftime("%Y-%m-%d %H:%M")
+                _progress(task)
                 _save(data)
+                app_log.log("orchestrator.stopped", task=task_id, at=index)
                 return
             name, persona = ROLES.get(step["role"], ROLES["writer"])
             step["status"] = "running"
@@ -121,21 +175,27 @@ def run(task_id):
             prompt = step["task"]
             if context:
                 prompt += "\n\nنتائج الخطوات السابقة:\n" + context[:4000]
+            step["attempts"] = int(step.get("attempts") or 0) + 1
             try:
                 text, provider = _ask(router, f"أنت {name}. {persona}", prompt)
                 step["output"] = text
                 step["provider"] = provider
                 step["status"] = "done"
+                step.pop("error", None)
                 context += f"\n[{name}] {text}\n"
-            except Exception as error:  # noqa: BLE001 - الخطوة تفشل وتكمل
+            except Exception as error:  # noqa: BLE001 - الخطوة تفشل والمهمة تتحفظ
                 step["status"] = "failed"
-                step["output"] = str(error) or type(error).__name__
-                app_log.log("orchestrator.step", step=index, ok=False, error=step["output"][:120])
-                _save(data)
+                step["error"] = str(error) or type(error).__name__
                 task["status"] = "failed"
-                task["error"] = step["output"]
+                task["error"] = step["error"]
+                task.setdefault("errors", []).append({
+                    "step": index, "role": step.get("role"), "at": time.strftime("%Y-%m-%d %H:%M"),
+                    "attempts": step["attempts"], "message": step["error"][:300]})
+                app_log.log("orchestrator.step", step=index, ok=False, error=step["error"][:120])
+                _progress(task)
                 _save(data)
                 return
+            _progress(task)
             _save(data)
 
         lines = ["# " + task["command"], "",
@@ -148,6 +208,7 @@ def run(task_id):
             handle.write("\n".join(lines))
         task["resultPath"] = path
         task["status"] = "done"
+        _progress(task)
         task["finishedAt"] = time.strftime("%Y-%m-%d %H:%M")
         _save(data)
         app_log.log("orchestrator.done", task=task_id, steps=len(task["steps"]))
@@ -166,9 +227,10 @@ def start(payload):
     task = {"id": "task-" + uuid.uuid4().hex[:10], "command": command[:500],
             "status": "queued", "createdAt": time.strftime("%Y-%m-%d %H:%M"),
             "steps": [], "resultPath": "", "error": ""}
+    task["progress"] = {"done": 0, "total": 0}
     _tasks(data).insert(0, task)
     _save(data)
-    threading.Thread(target=run, args=(task["id"],), daemon=True).start()
+    _enqueue(task["id"])
     return {"ok": True, "task": task, "tasks": list_tasks()["items"]}
 
 
@@ -176,6 +238,28 @@ def list_tasks(_payload=None):
     data = _snapshot()
     rows = sorted(_tasks(data), key=lambda item: item.get("createdAt") or "", reverse=True)
     return {"ok": True, "items": rows[:20]}
+
+
+def resume(payload):
+    """استئناف مهمة واقفة أو فاشلة: الخطوات اللي خلصت بتفضل زي ما هي."""
+    task_id = (payload.get("id") or "").strip()
+    data = _snapshot()
+    task = next((item for item in _tasks(data) if item.get("id") == task_id), None)
+    if not task:
+        return {"ok": False, "message": "مفيش مهمة بالرقم ده"}
+    if task.get("status") in ("running", "queued"):
+        return {"ok": True, "message": "شغالة أصلاً", "tasks": list_tasks()["items"]}
+    _STOP.discard(task_id)
+    for step in task.get("steps") or []:
+        if step.get("status") in ("failed", "running", "pending"):
+            step["status"] = "pending"
+    task["status"] = "queued"
+    task["error"] = ""
+    task["resumedAt"] = time.strftime("%Y-%m-%d %H:%M")
+    _save(data)
+    _enqueue(task_id)
+    app_log.log("orchestrator.resume", task=task_id)
+    return {"ok": True, "tasks": list_tasks()["items"]}
 
 
 def stop(payload):

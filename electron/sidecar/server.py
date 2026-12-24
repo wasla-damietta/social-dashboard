@@ -317,7 +317,8 @@ class Handler(BaseHTTPRequestHandler):
                   "/providers/add-compatible": add_compatible,
                   "/providers/drop-compatible": drop_compatible,
                   "/orchestrate": orchestrator.start,
-                  "/tasks/stop": orchestrator.stop}
+                  "/tasks/stop": orchestrator.stop,
+                  "/tasks/resume": orchestrator.resume}
         handler = routes.get(path)
         if not handler:
             return self._send({"ok": False, "message": "مش موجود"}, 404)
