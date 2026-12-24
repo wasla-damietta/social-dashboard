@@ -43,6 +43,16 @@ jobs:
             --hidden-import providers.store --hidden-import providers.gemini \
             --hidden-import providers.openai --hidden-import providers.anthropic \
             --hidden-import providers.pollinations --hidden-import app_log \
+            --hidden-import providers.provider_groups --hidden-import providers.ai_tools \
+            --hidden-import providers.platforms --hidden-import providers.meta_tools \
+            --hidden-import providers.muse --hidden-import providers.stats \
+            --hidden-import providers.backup --hidden-import orchestrator \
+            --hidden-import memory --hidden-import meta_api --hidden-import files_api \
+            --hidden-import control_api --hidden-import tools_api \
+            --hidden-import plugins_api --hidden-import platforms_api \
+            --hidden-import accounts_api --hidden-import content_api \
+            --hidden-import publish_api --hidden-import studio_api \
+            --hidden-import settings_api --hidden-import chats --hidden-import secure \
             electron/sidecar/server.py
           # PyInstaller --onedir بينتج مجلد sidecar جوه sidecar-dist؛ بنفرد محتواه
           # عشان extraResources تنسخه في resources/sidecar/sidecar.exe مباشرة
