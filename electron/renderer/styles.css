@@ -916,3 +916,11 @@ button.small { height: 30px; padding: 0 var(--s3); font-size: var(--fs-label); f
 /* ---------- إخفاء/إظهار شات الرئيسية ---------- */
 .home-layout.chat-hidden .home-chat { display: none; }
 .home-layout.chat-hidden .home-body { flex: 1 1 100%; max-width: none; }
+
+/* ---------- مساعد النشر ---------- */
+.sched-row {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s3);
+  border-bottom: 1px solid var(--line); padding: var(--s2) 0;
+}
+.sched-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sched-info .small { font-size: 13px; }
