@@ -200,6 +200,76 @@
     profileCard.body.appendChild(profileRow);
     host.appendChild(profileCard.box);
 
+    /* ---------- الحسابات ---------- */
+    const LOGIN_URLS = {
+      google: "https://accounts.google.com/ServiceLogin",
+      youtube: "https://accounts.google.com/ServiceLogin",
+      instagram: "https://www.instagram.com/accounts/login/",
+      facebook: "https://www.facebook.com/login",
+      tiktok: "https://www.tiktok.com/login",
+      x: "https://x.com/i/flow/login",
+      telegram: "https://web.telegram.org/a/",
+      github: "https://github.com/login",
+      bluesky: "https://bsky.app/",
+    };
+    const accountsCard = card("الحسابات في البروفايل",
+      "التطبيق بيفتح صفحة المنصة الحقيقية في المتصفح الداخلي، وأنت اللي بتسجّل دخولك بنفسك. مفيش باسورد بيتخزن — بنحفظ هوية الحساب بس.");
+    const accounts = await call("/accounts/list", {});
+    const profileName = (state.profiles.find((item) => item.id === accounts.profile) || {}).name
+                        || accounts.profile;
+    accountsCard.body.appendChild(el("p", "hint", "البروفايل الحالي: " + profileName));
+    if (!(accounts.items || []).length) {
+      accountsCard.body.appendChild(el("p", "empty", "مفيش حسابات مربوطة في البروفايل ده."));
+    }
+    for (const account of accounts.items || []) {
+      const row = el("div", "backup-row");
+      row.appendChild(el("span", "", account.platform));
+      row.appendChild(el("span", "", account.handle || account.name || "—"));
+      row.appendChild(el("span", "muted", account.linkedAt || ""));
+      const del = el("button", "mini danger", "احذف");
+      del.addEventListener("click", async () => {
+        if (!confirm("تحذف الحساب من البروفايل؟")) return;
+        await call("/accounts/delete", { key: account.key });
+        render(host);
+      });
+      row.appendChild(del);
+      accountsCard.body.appendChild(row);
+    }
+
+    const linkRow = el("div", "add-row");
+    const platformSelect = el("select");
+    for (const name of Object.keys(LOGIN_URLS)) {
+      const option = el("option", "", name);
+      option.value = name;
+      platformSelect.appendChild(option);
+    }
+    const openLogin = el("button", "primary", "افتح صفحة الدخول");
+    openLogin.addEventListener("click", async () => {
+      const platform = platformSelect.value;
+      await api.openInBrowser(LOGIN_URLS[platform]);
+      document.querySelector('#nav button[data-id="browser"]')?.click();
+      toast(host, "سجّل دخولك في المتصفح الداخلي، وبعد ما تخلص ارجع هنا واضغط «احفظ الحساب من الصفحة»");
+    });
+    const capture = el("button", "mini", "احفظ الحساب من الصفحة");
+    capture.addEventListener("click", async () => {
+      const info = await api.browserIdentity();
+      if (!info.ok) { toast(host, info.message || "مش قادر أقرا الصفحة", true); return; }
+      const handle = info.email || window.prompt("مفيش إيميل ظاهر في الصفحة — اكتب اسم/هوية الحساب", "");
+      if (!handle) return;
+      const saved = await call("/accounts/add", {
+        platform: platformSelect.value, handle, name: handle, url: info.url,
+        email: info.email || "",
+      });
+      if (saved.ok) { toast(host, "اتحفظ الحساب في البروفايل"); render(host); }
+      else toast(host, saved.message || "مش عارف أحفظ الحساب", true);
+    });
+    linkRow.appendChild(platformSelect);
+    linkRow.appendChild(openLogin);
+    linkRow.appendChild(capture);
+    accountsCard.box.id = "accounts-card";
+    accountsCard.body.appendChild(linkRow);
+    host.appendChild(accountsCard.box);
+
     /* ---------- التشخيص ---------- */
     const diagCard = card("التشخيص", "آخر سطور من app.log + تقرير جاهز للنسخ.");
     const diag = await call("/diagnostics");
