@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld("api", {
   appVersion: () => ipcRenderer.invoke("app:version"),
   updateStatus: () => ipcRenderer.invoke("update:status"),
   updateCheck: () => ipcRenderer.invoke("update:check"),
+  updateReleases: () => ipcRenderer.invoke("update:releases"),
   updateInstall: () => ipcRenderer.invoke("update:install"),
   onUpdateState: (handler) => ipcRenderer.on("update:state", (_event, state) => handler(state)),
 });
