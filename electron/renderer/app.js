@@ -95,6 +95,21 @@ function renderNav() {
     button.innerHTML = `<span class="ico">${section.icon}</span><span>${section.label}</span>`;
     button.addEventListener("click", () => select(section.id));
     nav.appendChild(button);
+    if (section.id === "providers") {
+      /* اختصار ثابت لـMuse: هو مزوّد مش مساعد، وكان صعب الوصول له من غير ما تدور. */
+      const muse = document.createElement("button");
+      muse.dataset.id = "muse-shortcut";
+      muse.innerHTML = '<span class="ico">✦</span><span>Muse</span>';
+      muse.addEventListener("click", async () => {
+        await select("providers");
+        setTimeout(() => {
+          if (!(window.SCShowProvider && window.SCShowProvider("Muse"))) {
+            title.textContent = "المزوّدين — Muse";
+          }
+        }, 60);
+      });
+      nav.appendChild(muse);
+    }
   }
 }
 
