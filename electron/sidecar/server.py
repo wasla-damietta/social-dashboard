@@ -30,6 +30,7 @@ import plugins_api  # noqa: E402
 import platforms_api  # noqa: E402
 import orchestrator  # noqa: E402
 import memory  # noqa: E402
+import control_api  # noqa: E402
 
 TOKEN = os.environ.get("SIDECAR_TOKEN") or ""
 PORT = int(os.environ.get("SIDECAR_PORT") or 0)
@@ -267,6 +268,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(studio_api.capabilities())
         if path == "/accounts":
             return self._send(accounts_api.list_accounts())
+        if path == "/control":
+            return self._send(control_api.panel())
         if path == "/memory":
             return self._send(memory.search({"q": ""}))
         if path == "/projects":
@@ -306,6 +309,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/assistants/set": chats.set_assistant,
                   "/assistants/add": chats.add_assistant,
                   "/assistants/delete": chats.drop_assistant,
+                  "/assistants/update": chats.update_assistant,
                   "/reports/refresh": content_api.refresh,
                   "/content/delete": content_api.delete_item,
                   "/reports/income": content_api.set_income,
