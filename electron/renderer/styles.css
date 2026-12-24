@@ -929,6 +929,26 @@ button.small { height: 30px; padding: 0 var(--s3); font-size: var(--fs-label); f
 
 /* ---------- إخفاء/إظهار شات الرئيسية ---------- */
 .home-layout.chat-hidden .home-chat { display: none; }
+.home-chat { position: relative; }
+/* ✕ إخفاء الشات جوه عمود الشات */
+.chat-hide {
+  height: 28px; flex: 0 0 auto; border-radius: 999px; padding: 0 10px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--surface-2); border: 1px solid var(--line); color: var(--muted);
+  cursor: pointer; font-size: 12px; line-height: 1; font-family: inherit;
+}
+.chat-hide:hover { color: var(--text); border-color: var(--accent); }
+/* روبوت عايم لفتح الشات — ثابت في الركن ومش بيتحرك مع السكرول */
+.chat-fab {
+  position: fixed; bottom: 24px; left: 24px; z-index: 60; width: 54px; height: 54px;
+  border-radius: 50%; font-size: 24px; line-height: 1; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, #0A6CFF, #8B2CF5); color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.28); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  transition: transform 0.15s ease;
+}
+.chat-fab:hover { transform: translateY(-2px); }
+.chat-fab[hidden] { display: none; }
 .home-layout.chat-hidden .home-body { flex: 1 1 100%; max-width: none; }
 
 /* ---------- مساعد النشر ---------- */
