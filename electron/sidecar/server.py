@@ -16,7 +16,7 @@ else:
 sys.path.insert(0, ROOT)
 
 from providers import PROVIDERS, TEXT  # noqa: E402
-from providers import catalog, probe, store  # noqa: E402
+from providers import catalog, probe, provider_groups, store  # noqa: E402
 from providers.base import clean_key, key_shape  # noqa: E402
 import app_log  # noqa: E402
 import settings_api  # noqa: E402
@@ -27,6 +27,7 @@ import studio_api  # noqa: E402
 import accounts_api  # noqa: E402
 import tools_api  # noqa: E402
 import plugins_api  # noqa: E402
+import platforms_api  # noqa: E402
 
 TOKEN = os.environ.get("SIDECAR_TOKEN") or ""
 PORT = int(os.environ.get("SIDECAR_PORT") or 0)
@@ -41,18 +42,88 @@ def save(keys_map):
     store.save(keys_map)
 
 
+def _catalog_map():
+    return {row[0]: {"name": row[1], "kind": row[2], "badge": row[3],
+                     "line": row[4], "site": row[5]} for row in catalog.CATALOG}
+
+
+def _custom_providers():
+    data = store.load_snapshot()
+    rows = data.get("custom_providers") if isinstance(data, dict) else None
+    return [row for row in (rows or []) if isinstance(row, dict) and row.get("key")]
+
+
 def provider_payload():
     saved = keys()
+    known = _catalog_map()
     out = []
-    for key, name, kind, badge, line, site in catalog.CATALOG:
+    seen = set()
+    for key, name, mark, color, site, kind, group in provider_groups.entries():
+        info = known.get(key) or {}
         entries = saved.get(key) or []
         last = probe.LAST.get(key)
-        out.append({"key": key, "name": name, "kind": kind, "badge": badge, "line": line,
-                    "site": site, "ready": key in PROVIDERS, "testable": probe.supported(key),
-                    "keys": [{"label": e.get("label") or "مفتاح",
-                              "shape": key_shape(key, e.get("key"))} for e in entries],
-                    "lastTest": ({"ok": last[0], "message": last[1]} if last else None)})
+        out.append({
+            "key": key, "name": name, "mark": mark, "color": color,
+            "kind": info.get("kind") or "نص", "badge": info.get("badge") or "مفتاح",
+            "line": info.get("line") or "", "site": info.get("site") or site,
+            "group": group, "auth": kind,
+            "ready": key in PROVIDERS, "testable": probe.supported(key),
+            "keys": [{"label": e.get("label") or "مفتاح",
+                      "shape": key_shape(key, e.get("key"))} for e in entries],
+            "lastTest": ({"ok": last[0], "message": last[1]} if last else None),
+        })
+        seen.add(key)
+    for row in _custom_providers():
+        key = row.get("key")
+        if key in seen:
+            continue
+        entries = saved.get(key) or []
+        out.append({
+            "key": key, "name": row.get("name") or key, "mark": (row.get("name") or key)[:2].upper(),
+            "color": row.get("color") or "#2E7BFF", "kind": "نص", "badge": "متوافق",
+            "line": row.get("base") or "", "site": row.get("base") or "",
+            "group": provider_groups.GROUP_TITLES[provider_groups.COMPATIBLE],
+            "auth": provider_groups.COMPATIBLE,
+            "ready": key in PROVIDERS, "testable": probe.supported(key),
+            "keys": [{"label": e.get("label") or "مفتاح",
+                      "shape": key_shape(key, e.get("key"))} for e in entries],
+            "lastTest": None,
+        })
     return out
+
+
+def add_compatible(payload):
+    name = (payload.get("name") or "").strip()
+    base = (payload.get("base") or "").strip()
+    key_value = (payload.get("key") or "").strip()
+    if not name or not base.startswith("https://"):
+        return {"ok": False, "message": "اكتب اسم المزوّد ورابط https للـ API"}
+    data = store.load_snapshot()
+    if not isinstance(data, dict):
+        data = {}
+    rows = [row for row in (data.get("custom_providers") or []) if isinstance(row, dict)]
+    key = "custom_" + "".join(ch for ch in name.lower() if ch.isalnum())[:20]
+    rows = [row for row in rows if row.get("key") != key]
+    rows.append({"key": key, "name": name[:40], "base": base[:200]})
+    data["custom_providers"] = rows
+    store.save_snapshot(data)
+    if key_value:
+        saved = keys()
+        saved.setdefault(key, []).append({"label": "مفتاح", "key": clean_key(key_value, key)[0]})
+        save(saved)
+    app_log.log("provider.addCompatible", provider=key)
+    return {"ok": True, "key": key, "items": provider_payload()}
+
+
+def drop_compatible(payload):
+    key = (payload.get("key") or "").strip()
+    data = store.load_snapshot()
+    if not isinstance(data, dict):
+        data = {}
+    data["custom_providers"] = [row for row in (data.get("custom_providers") or [])
+                                if isinstance(row, dict) and row.get("key") != key]
+    store.save_snapshot(data)
+    return {"ok": True, "items": provider_payload()}
 
 
 def chat(payload):
@@ -194,6 +265,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(studio_api.capabilities())
         if path == "/accounts":
             return self._send(accounts_api.list_accounts())
+        if path == "/platforms":
+            return self._send(platforms_api.listing())
         if path == "/tools":
             return self._send(tools_api.tools())
         if path == "/plugins":
@@ -237,7 +310,9 @@ class Handler(BaseHTTPRequestHandler):
                   "/profiles/ensure": accounts_api.ensure_profile,
                   "/plugins/toggle": plugins_api.toggle,
                   "/plugins/add": plugins_api.add,
-                  "/plugins/delete": plugins_api.delete}
+                  "/plugins/delete": plugins_api.delete,
+                  "/providers/add-compatible": add_compatible,
+                  "/providers/drop-compatible": drop_compatible}
         handler = routes.get(path)
         if not handler:
             return self._send({"ok": False, "message": "مش موجود"}, 404)
