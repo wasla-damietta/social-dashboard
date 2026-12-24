@@ -37,7 +37,8 @@
       <div class="bookmarks" id="bookmarks"></div>
     </section>
 
-    <section class="content chat-layout" id="chat-panel" hidden>
+    <section class="content" id="chat-panel" hidden>
+      <div class="chat-layout" id="chat-shell">
       <aside class="chat-side">
         <button class="primary small" id="chat-new">+ محادثة جديدة</button>
         <div class="chat-list" id="chat-list"></div>
@@ -57,6 +58,7 @@
           <textarea id="chat-input" rows="2" placeholder="اكتب رسالتك… (Enter يبعت · Shift+Enter سطر جديد)"></textarea>
           <button class="primary" id="chat-send">ابعت</button>
         </div>
+      </div>
       </div>
     </section>
 
@@ -80,6 +82,10 @@
 
     <section class="content" id="home-panel" hidden></section>
 
+    <section class="content" id="tools-panel" hidden></section>
+
+    <section class="content" id="plugins-panel" hidden></section>
+
     <section class="content" id="content">
       <div class="empty-state" id="placeholder">
         <span class="ico" id="placeholder-icon">✦</span>
@@ -102,6 +108,8 @@
   <script src="library.js"></script>
   <script src="games.js"></script>
   <script src="home.js"></script>
+  <script src="tools.js"></script>
+  <script src="plugins.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

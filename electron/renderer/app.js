@@ -3,6 +3,8 @@ const SECTIONS = [
   { id: "home", label: "الرئيسية", icon: "⌂" },
   { id: "agents", label: "المساعدين", icon: "☰" },
   { id: "providers", label: "المزوّدين", icon: "⚿" },
+  { id: "tools", label: "الأدوات", icon: "✦" },
+  { id: "plugins", label: "البلجينات", icon: "⧉" },
   { id: "content", label: "المحتوى والتقارير", icon: "▤" },
   { id: "games", label: "الألعاب والبث", icon: "◈" },
   { id: "studio", label: "استوديو التوليد", icon: "✦" },
@@ -29,6 +31,9 @@ const studioPanel = document.getElementById("studio-panel");
 const mediaPanel = document.getElementById("media-panel");
 const gamesPanel = document.getElementById("games-panel");
 const homePanel = document.getElementById("home-panel");
+const toolsPanel = document.getElementById("tools-panel");
+const pluginsPanel = document.getElementById("plugins-panel");
+const chatShell = document.getElementById("chat-shell");
 const messagesBox = document.getElementById("messages");
 const chatInput = document.getElementById("chat-input");
 const chatSend = document.getElementById("chat-send");
@@ -45,6 +50,24 @@ let chatHistory = [];
 let chatId = "";
 let chatAssistant = "";
 let chatProvider = "";
+
+function mountChat(host) {
+  if (!host || !chatShell || chatShell.parentElement === host) return;
+  host.appendChild(chatShell);
+  const head = chatShell.querySelector(".chat-head");
+  const side = chatShell.querySelector(".chat-side");
+  if (!head || !side || !chatNew) return;
+  if (host.id === "home-chat-slot") {
+    chatNew.textContent = "＋ جديد";
+    chatNew.classList.add("small");
+    head.appendChild(chatNew);
+  } else {
+    chatNew.textContent = "+ محادثة جديدة";
+    chatNew.classList.remove("small");
+    side.insertBefore(chatNew, side.firstChild);
+  }
+}
+window.SCMountChat = mountChat;
 
 let active = "home";
 let ctxUrl = "";
@@ -83,6 +106,8 @@ async function select(id) {
   const isMedia = id === "media";
   const isGames = id === "games";
   const isHome = id === "home";
+  const isTools = id === "tools";
+  const isPlugins = id === "plugins";
   shell.hidden = !isBrowser;
   chatPanel.hidden = !isChat;
   providersPanel.hidden = !isProviders;
@@ -93,14 +118,21 @@ async function select(id) {
   mediaPanel.hidden = !isMedia;
   gamesPanel.hidden = !isGames;
   homePanel.hidden = !isHome;
-  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isStudio || isMedia || isGames || isHome;
+  toolsPanel.hidden = !isTools;
+  pluginsPanel.hidden = !isPlugins;
+  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isStudio || isMedia || isGames || isHome || isTools || isPlugins;
   const rect = shell.getBoundingClientRect();
   window.api.showBrowser(isBrowser, {
     left: Math.round(rect.left),
     top: Math.round(rect.bottom),
     width: Math.round(rect.width),
   });
-  if (isChat) { refreshHealth(); loadSelectors().then(loadChatList).catch((error) => console.error(error)); }
+  if (isChat) {
+    mountChat(chatPanel);
+    refreshHealth();
+    loadSelectors().then(loadChatList).catch((error) => console.error(error));
+  }
+  if (isHome) { refreshHealth(); loadSelectors().then(loadChatList).catch((error) => console.error(error)); }
   if (isProviders) renderProviders();
   if (isSettings) window.SCSections.settings(settingsPanel);
   if (isContent) window.SCSections.content(contentPanel);
@@ -109,6 +141,8 @@ async function select(id) {
   if (isMedia) window.SCSections.library(mediaPanel);
   if (isGames) window.SCSections.games(gamesPanel);
   if (isHome) window.SCSections.home(homePanel);
+  if (isTools) window.SCSections.tools(toolsPanel);
+  if (isPlugins) window.SCSections.plugins(pluginsPanel);
   if (isBrowser) {
     if (!urlInput.value) urlInput.value = "https://example.com";
     requestAnimationFrame(() => {
@@ -139,6 +173,11 @@ async function renderBookmarks(items) {
     list.appendChild(button);
   }
 }
+
+window.SCOpenUrl = async (url) => {
+  await select("browser");
+  await open(url);
+};
 
 async function open(url) {
   if (!/^https?:\/\//i.test(url)) url = "https://" + url;

@@ -83,6 +83,14 @@
 
   async function render(host) {
     host.innerHTML = "";
+    const layout = el("div", "home-layout");
+    const body = el("div", "home-body");
+    const chat = el("div", "home-chat");
+    chat.id = "home-chat-slot";
+    layout.appendChild(body);
+    layout.appendChild(chat);
+    host.appendChild(layout);
+    if (window.SCMountChat) window.SCMountChat(chat);
 
     const [reports, providers, accounts] = await Promise.all([
       api.sidecarCall("/reports", "GET"),
@@ -112,7 +120,7 @@
     const addUser = el("button", "chip user add", "＋ مستخدم جديد");
     addUser.addEventListener("click", () => document.querySelector('#nav button[data-id="settings"]')?.click());
     users.appendChild(addUser);
-    host.appendChild(users);
+    body.appendChild(users);
 
     /* 2. سطر حالة المزوّدين */
     const providerItems = providers.items || [];
@@ -124,7 +132,7 @@
     const testAll = el("button", "link", "اختبر الكل");
     testAll.addEventListener("click", () => document.querySelector('#nav button[data-id="providers"]')?.click());
     statusLine.appendChild(testAll);
-    host.appendChild(statusLine);
+    body.appendChild(statusLine);
 
     /* 3. عنوان الرئيسية + تحديث */
     const head = el("div", "home-head");
@@ -144,7 +152,7 @@
       }
     });
     head.appendChild(refresh);
-    host.appendChild(head);
+    body.appendChild(head);
 
     /* 4. بانر الحالة */
     const banner = el("div", "home-status");
@@ -155,7 +163,7 @@
     bannerText.appendChild(el("strong", "", summary));
     bannerText.appendChild(el("span", "muted", "آخر تحديث: " + lastUpdate(rows)));
     banner.appendChild(bannerText);
-    host.appendChild(banner);
+    body.appendChild(banner);
 
     /* 5. دوائر المنصات */
     const circles = el("div", "home-circles");
@@ -168,7 +176,7 @@
     const addCircle = el("button", "circle-add", "＋");
     addCircle.addEventListener("click", () => document.querySelector('#nav button[data-id="providers"]')?.click());
     circles.appendChild(addCircle);
-    host.appendChild(circles);
+    body.appendChild(circles);
 
     /* 6. كروت المؤشرات — المشاهدات، المتابعين، الإعجابات، التعليقات */
     const totals = reports.totals || {};
@@ -187,7 +195,7 @@
       box.appendChild(el("span", "metric-note", note));
       cards.push(box);
     }
-    host.appendChild(grid(cards, 2));
+    body.appendChild(grid(cards, 2));
 
     /* 7. تفاصيل المنصات */
     const detail = card("تفاصيل المنصات", "▦");
@@ -228,7 +236,7 @@
       return item;
     });
     if (detailCards.length) detail.body.appendChild(grid(detailCards, 3));
-    host.appendChild(detail.box);
+    body.appendChild(detail.box);
 
     /* 8. مساعدك الذكي */
     const assistant = card("مساعدك الذكي", "✧");
@@ -244,7 +252,7 @@
     tools.addEventListener("click", () => document.querySelector('#nav button[data-id="studio"]')?.click());
     for (const button of [ask, publish, ideas, tools]) actions.appendChild(button);
     assistant.body.appendChild(actions);
-    host.appendChild(assistant.box);
+    body.appendChild(assistant.box);
 
     /* 9. غير مباشر: المنصات اللي آخر قراءة فشلت */
     const stale = rows.filter((row) => row.error).map((row) => plat(row.key)[0]);
@@ -252,7 +260,7 @@
       const warn = el("div", "home-warn");
       warn.appendChild(el("span", "", "ⓘ"));
       warn.appendChild(el("span", "", "غير مباشر: " + stale.join(" · ")));
-      host.appendChild(warn);
+      body.appendChild(warn);
     }
 
     /* 10. إجمالي المنشورات */
@@ -261,14 +269,14 @@
       const box = el("div", "card home-total");
       box.appendChild(el("span", "", "▤ إجمالي المنشورات"));
       box.appendChild(el("strong", "", num(posts)));
-      host.appendChild(box);
+      body.appendChild(box);
     }
 
     /* 11. أداء المنصات — خط المتابعين آخر 30 يوم */
     const perf = card("أداء المنصات", "▥");
     perf.body.appendChild(el("p", "muted small", "المتابعون لكل منصة، آخر 30 يوم"));
     perf.body.appendChild(lineChart(history, linked));
-    host.appendChild(perf.box);
+    body.appendChild(perf.box);
 
     /* 12. مقارنة المنصات */
     const compare = card("مقارنة المنصات", "▥");
@@ -294,7 +302,7 @@
     const full = el("button", "ghost", "التقرير الكامل");
     full.addEventListener("click", () => document.querySelector('#nav button[data-id="content"]')?.click());
     compare.body.appendChild(full);
-    host.appendChild(compare.box);
+    body.appendChild(compare.box);
   }
 
   function lineChart(history, keys) {
@@ -365,7 +373,7 @@
   window.SCSections.home = function (host) {
     render(host).catch((error) => {
       host.innerHTML = "";
-      host.appendChild(el("p", "empty", "تعذّر تحميل الرئيسية: " + error.message));
+      body.appendChild(el("p", "empty", "تعذّر تحميل الرئيسية: " + error.message));
     });
   };
 })();
