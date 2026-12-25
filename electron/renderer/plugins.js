@@ -39,8 +39,10 @@
     for (const item of items) {
       const card = el("div", "card plugin-card" + (item.enabled ? "" : " off"));
       const cardHead = el("div", "card-head");
-      cardHead.appendChild(el("h3", "", item.name));
+      cardHead.appendChild(el("h3", "", (item.icon || "◆") + " " + item.name));
       cardHead.appendChild(el("span", "chip small" + (item.configured ? " ok" : ""), item.configured ? "جاهز" : "محتاج بيانات"));
+      if (item.mode) cardHead.appendChild(el("span", "chip small", item.mode));
+      if (item.state === "wip") cardHead.appendChild(el("span", "chip small warn", "قيد التنفيذ"));
       if (item.custom) cardHead.appendChild(el("span", "chip small", "وصفية"));
       if (!item.enabled) cardHead.appendChild(el("span", "chip small warn", "متوقفة"));
       card.appendChild(cardHead);
@@ -51,6 +53,10 @@
         [item.kind, item.media ? "ميديا" : "نص", item.limit ? "حد " + item.limit : ""].filter(Boolean).join(" · ")));
       body.appendChild(meta);
       if (item.help) body.appendChild(el("p", "small", item.help));
+      if (item.permission && item.permission.message) {
+        body.appendChild(el("p", item.permission.ok ? "hint small" : "warn small",
+          item.permission.ok ? "✅ " + item.permission.message : "⚠️ " + item.permission.message));
+      }
 
       for (const field of item.fields || []) {
         const row = el("div", "row");
@@ -65,6 +71,39 @@
       }
 
       const actions = el("div", "home-actions");
+      /* الربط بيمر باللينك الآمن: الصفحة بتفتح جوه التطبيق، والقيمة بتتخزن مشفّرة
+         ومش بتمر في الشات ولا في أي ملف نصي. */
+      if ((item.fields || []).length) {
+        const secure = el("button", "ghost small", "اربط بلينك آمن");
+        secure.addEventListener("click", async () => {
+          secure.disabled = true;
+          const made = await api.sidecarCall("/secure-link/start", "POST", { platform: item.key });
+          secure.disabled = false;
+          if (made.ok && made.url) {
+            window.SCOpenUrl && window.SCOpenUrl(made.url);
+            toast(host, "افتح الصفحة الآمنة واكتب البيانات مرة واحدة");
+          } else {
+            toast(host, made.message || "مش قادر أفتح اللينك الآمن", true);
+          }
+        });
+        actions.appendChild(secure);
+      }
+      if (item.canRead) {
+        const probe = el("button", "ghost small", "افحص واقرا الأرقام");
+        probe.addEventListener("click", async () => {
+          probe.disabled = true;
+          const result = await api.sidecarCall("/plugins/check", "POST", { key: item.key, read: true });
+          probe.disabled = false;
+          if (!result.ok) { toast(host, result.message || "الفحص فشل", true); return; }
+          const data = result.data || {};
+          const bits = [];
+          for (const row of data.rows || []) bits.push(row.name + " · صرف " + row.spend + " · وصول " + row.reach);
+          for (const file of data.files || []) bits.push("ملف: " + file.name);
+          for (const event of data.events || []) bits.push("حدث: " + event.title);
+          toast(host, bits.length ? bits.slice(0, 4).join(" | ") : (result.message || "تمام"));
+        });
+        actions.appendChild(probe);
+      }
       const save = el("button", "primary small", "احفظ البيانات");
       save.addEventListener("click", async () => {
         const payload = { key: item.key };
