@@ -88,6 +88,16 @@
         });
         actions.appendChild(secure);
       }
+      if (item.canProbe) {
+        const probe = el("button", "ghost small", "افحص الصلاحية");
+        probe.addEventListener("click", async () => {
+          probe.disabled = true;
+          const result = await api.sidecarCall("/plugins/check", "POST", { key: item.key });
+          probe.disabled = false;
+          toast(host, (result.ok ? "✅ " : "⚠️ ") + (result.message || ""), !result.ok);
+        });
+        actions.appendChild(probe);
+      }
       if (item.canRead) {
         const probe = el("button", "ghost small", "افحص واقرا الأرقام");
         probe.addEventListener("click", async () => {
