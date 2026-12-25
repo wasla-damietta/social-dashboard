@@ -288,6 +288,11 @@ def alerts(_payload=None):
     try:
         import providers.quota as gemini_quota
         state = gemini_quota.summary()
+        last_error = state.get("lastError") or {}
+        if last_error.get("kind") == "paid":
+            items.append({"key": "quota:paid:" + state["day"], "level": "warn",
+                          "text": "الموديل ده مدفوع — جرّب Gemini 3.1 Flash Lite Image (مجاني).",
+                          "hint": "من «استوديو التوليد» اختار الموديل المجاني، أو سيبها تلقائي."})
         dead = [kind for kind in ("image", "audio") if state["exhausted"].get(kind)]
         if dead:
             items.append({"key": "quota:dead:" + state["day"], "level": "bad",
