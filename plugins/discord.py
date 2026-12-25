@@ -3,6 +3,7 @@ from .base import Plugin, PublishError, post_json
 
 class Discord(Plugin):
     key, name, kind, limit = "discord", "Discord", "api", 2000
+    icon, auth = "🎮", "token"
     fields = [("webhook", "رابط الويب هوك للقناة", True)]
     help = "إعدادات القناة > التكاملات > ويب هوك > نسخ الرابط."
 
