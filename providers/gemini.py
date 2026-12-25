@@ -59,8 +59,12 @@ class Gemini(Provider):
                     IMAGE, 0.0, "صور مجانية على خطة جوجل المجانية — الافتراضي"),
               Model("gemini-2.5-flash-image", "Gemini 2.5 Flash Image (مدفوع)", IMAGE, None,
                     "مدفوع — مش متاح على الطبقة المجانية، محتاج خطة Google AI أو دفع لكل طلب"),
-              Model("gemini-2.5-flash-preview-tts", "Gemini 2.5 Flash TTS", AUDIO, 0.0,
-                    "كلام منطوق من نفس مفتاح Gemini — أصوات متعددة")]
+              Model("gemini-3.8-flash-lite-tts", "Gemini 3.8 Flash-Lite TTS", AUDIO, 0.0,
+                    "كلام منطوق — الافتراضي، أخف على الحصة"),
+              Model("gemini-3.8-flash-tts", "Gemini 3.8 Flash TTS", AUDIO, 0.0,
+                    "كلام منطوق بجودة أعلى وحدود أقل"),
+              Model("gemini-2.5-flash-preview-tts", "Gemini 2.5 Flash TTS (قديم)", AUDIO, None,
+                    "موديل قديم — جوجل بتنصح بالانتقال لـ3.8")]
     help = "مفتاح مجاني من Google AI Studio. في الخطة المجانية قد تستخدم Google المحتوى لتحسين خدماتها."
 
     def chat(self, creds, system, turns, model=None):
@@ -117,7 +121,7 @@ class Gemini(Provider):
                 "generationConfig": {"responseModalities": ["AUDIO"],
                                      "speechConfig": {"voiceConfig": {
                                          "prebuiltVoiceConfig": {"voiceName": voice or "Kore"}}}}}
-        response = _checked("audio", http("POST", API.format(model or "gemini-2.5-flash-preview-tts"),
+        response = _checked("audio", http("POST", API.format(model or "gemini-3.8-flash-lite-tts"),
                                           headers={"x-goog-api-key": api_key(creds.get("key")),
                                                    "content-type": "application/json"},
                                           json=body))
