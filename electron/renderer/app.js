@@ -231,6 +231,15 @@ window.SCOpenAssistant = async (id) => {
   }
 };
 
+const agentRunBtn = document.getElementById("agent-run");
+if (agentRunBtn) {
+  agentRunBtn.addEventListener("click", () => { browserAgentRun(); });
+  document.getElementById("agent-stop").addEventListener("click", () => { agentRunning = false; });
+  document.getElementById("agent-goal").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") { event.preventDefault(); browserAgentRun(); }
+  });
+}
+
 window.SCOpenUrl = async (url) => {
   await select("browser");
   await open(url);
@@ -294,7 +303,7 @@ document.getElementById("go").addEventListener("click", () => open(urlInput.valu
 urlInput.addEventListener("keydown", (event) => {
   if (event.key === "Enter") open(urlInput.value);
 });
-document.getElementById("go-back").addEventListener("click", () => window.history.back());
+document.getElementById("go-back").addEventListener("click", () => window.api.browserAct({ kind: "back" }));
 document.getElementById("add-bookmark").addEventListener("click", async () => {
   const url = urlInput.value || (await window.api.currentUrl());
   if (!url) return;
@@ -658,6 +667,86 @@ window.SCOpenFolder = async (path) => {
   }
   body.appendChild(list);
 };
+
+/* ── مساعد المتصفح: هدف واحد → خطوات صغيرة على الصفحة اللي قدام المستخدم ──
+   بيقرا الصفحة (نص + حقول + أزرار) ويسأل المزوّد خطوة واحدة، ينفّذها، ويكرر.
+   مفيش متصفح برّه ومفيش تسجيل دخول بالنيابة: بيملأ ويكليك على نفس الصفحة المفتوحة. */
+const AGENT_STEPS = 6;
+let agentRunning = false;
+
+function agentLog(host, text, bad) {
+  host.hidden = false;
+  const line = document.createElement("div");
+  line.className = "agent-line" + (bad ? " bad" : "");
+  line.textContent = text;
+  host.appendChild(line);
+  host.scrollTop = host.scrollHeight;
+}
+
+function agentPrompt(goal, snap, history) {
+  return [
+    "أنت مساعد بيتحكم في صفحة ويب مفتوحة جوه تطبيق. هدف المستخدم: " + goal,
+    "الصفحة الحالية: " + (snap.title || "") + " — " + (snap.url || ""),
+    "الحقول المتاحة (i = رقم الحقل): " + JSON.stringify((snap.fields || []).slice(0, 25)),
+    "الأزرار المتاحة (i = رقم الزر): " + JSON.stringify((snap.buttons || []).slice(0, 40)),
+    "نص الصفحة: " + String(snap.text || "").slice(0, 2500),
+    history.length ? "الخطوات اللي عملتها: " + history.join(" | ") : "",
+    "ردّ بـ JSON بس، من غير أي كلام تاني، بالشكل ده:",
+    '{"action":"fill","i":0,"value":"...","why":"سبب قصير"} أو {"action":"click","i":0,"why":"..."}',
+    'أو {"action":"done","why":"..."} لو الهدف اتحقق، أو {"action":"fail","why":"..."} لو مش ممكن.',
+    "قواعد: خطوة واحدة في الرد. متخترعش أرقام مش موجودة. متبعتش بيانات دخول ولا أرقام كروت.",
+  ].filter(Boolean).join("\n");
+}
+
+function parseAgentReply(text) {
+  const raw = String(text || "");
+  const start = raw.indexOf("{");
+  const end = raw.lastIndexOf("}");
+  if (start === -1 || end <= start) return null;
+  try { return JSON.parse(raw.slice(start, end + 1)); } catch (error) { return null; }
+}
+
+async function browserAgentRun() {
+  if (agentRunning) return;
+  const goalInput = document.getElementById("agent-goal");
+  const log = document.getElementById("agent-log");
+  const goal = (goalInput.value || "").trim();
+  if (!goal) { showBanner("اكتب الهدف الأول (مثلاً: املأ خانة البحث وابحث عن قهوة)"); return; }
+  agentRunning = true;
+  log.innerHTML = "";
+  const history = [];
+  try {
+    for (let step = 1; step <= AGENT_STEPS && agentRunning; step++) {
+      const snap = await window.api.browserSnapshot();
+      if (!snap || !snap.ok) { agentLog(log, "مش قادر أقرا الصفحة: " + ((snap && snap.message) || ""), true); break; }
+      const prompt = agentPrompt(goal, snap, history);
+      let reply = await window.api.sidecarCall("/chat", "POST",
+        { message: prompt, assistantId: chatAssistant, provider: chatProvider });
+      for (let attempt = 1; !reply.ok && attempt <= 3 && agentRunning; attempt++) {
+        agentLog(log, "المزوّد مشغول — محاولة " + attempt + " بعد ٤ ثواني");
+        await new Promise((r) => setTimeout(r, 4000));
+        reply = await window.api.sidecarCall("/chat", "POST",
+          { message: prompt, assistantId: chatAssistant, provider: chatProvider });
+      }
+      if (!reply.ok) { agentLog(log, "المزوّد مش راضي يرد: " + (reply.message || ""), true); break; }
+      const plan = parseAgentReply(reply.reply);
+      if (!plan) { agentLog(log, "رد الموديل مش مفهوم: " + String(reply.reply || "").slice(0, 120), true); break; }
+      if (plan.action === "done") { agentLog(log, "✅ خلصت: " + (plan.why || "")); break; }
+      if (plan.action === "fail") { agentLog(log, "❌ مش ممكن: " + (plan.why || ""), true); break; }
+      const acted = await window.api.browserAct({ kind: plan.action, i: plan.i, value: plan.value });
+      const label = plan.action === "fill" ? ("كتبت في الحقل " + plan.i + ": " + String(plan.value || "").slice(0, 40))
+                                          : ("دوست على الزر " + plan.i);
+      agentLog(log, "خطوة " + step + ": " + label + (plan.why ? " — " + plan.why : ""), !acted || !acted.ok);
+      if (!acted || !acted.ok) { agentLog(log, "الخطوة فشلت: " + ((acted && acted.message) || "العنصر مش موجود"), true); break; }
+      history.push(plan.action + ":" + (plan.i ?? ""));
+      await new Promise((r) => setTimeout(r, 1200));
+    }
+  } catch (error) {
+    agentLog(log, "وقفت بسبب خطأ: " + error.message, true);
+  } finally {
+    agentRunning = false;
+  }
+}
 
 /* شريط التحديث: بيوضّح الحالة، ولو الفحص بعد التحديث فشل بيدي لينك النسخة السابقة */
 function updateBanner(state) {
