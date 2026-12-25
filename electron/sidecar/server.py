@@ -442,6 +442,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/plugins/toggle": plugins_api.toggle,
                   "/plugins/add": plugins_api.add,
                   "/plugins/delete": plugins_api.delete,
+                  "/plugins/check": plugins_api.check,
                   "/providers/model": set_pick,
                   "/providers/add-compatible": add_compatible,
                   "/providers/drop-compatible": drop_compatible,
