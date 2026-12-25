@@ -469,6 +469,10 @@ async function sendChat() {
   if (acted && acted.handled) {
     chatSend.disabled = false;
     bubble(acted.report || "اتنفّذ", false, "تنفيذ: " + (acted.kind || ""));
+    if (acted.secureLink) {
+      bubble("فتحتلك صفحة آمنة على جهازك — اكتب البيانات مرة واحدة وهتتقفل لوحدها.", false, "لينك آمن");
+      window.SCOpenUrl && window.SCOpenUrl(acted.secureLink);
+    }
     if (acted.caption) window.SCPublishCaption = acted.caption;
     await loadChatList();
     return;
