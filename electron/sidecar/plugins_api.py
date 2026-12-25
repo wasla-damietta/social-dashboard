@@ -36,8 +36,13 @@ def _custom(data):
 def _row(key, plugin, data, off, custom):
     creds = publish_api._creds(data, key)
     missing = [label for name, label, _secret in plugin.fields if not (creds or {}).get(name)]
+    ok, message = plugin.check_permission(creds) if hasattr(plugin, "check_permission") else (True, "")
     return {
-        "key": key, "name": plugin.name, "kind": getattr(plugin, "kind", ""),
+        "key": key, "name": plugin.name, "icon": getattr(plugin, "icon", "◆"),
+        "auth": getattr(plugin, "auth", "token"), "state": getattr(plugin, "state", "ready"),
+        "mode": getattr(plugin, "mode_label", ""), "canRead": bool(getattr(plugin, "read", None)),
+        "permission": {"ok": ok, "message": message},
+        "kind": getattr(plugin, "kind", ""),
         "media": bool(getattr(plugin, "media", False)),
         "limit": getattr(plugin, "limit", 0), "help": getattr(plugin, "help", ""),
         "fields": [{"name": name, "label": label, "secret": secret}
@@ -45,6 +50,26 @@ def _row(key, plugin, data, off, custom):
         "configured": plugin.ready(creds), "missing": missing,
         "enabled": key not in off, "custom": custom,
     }
+
+
+def check(payload):
+    """فحص صلاحية بلجن واحد + قراءة أرقامه لو بلجن قراءة."""
+    key = ((payload or {}).get("key") or "").strip()
+    plugin = PLUGINS.get(key) or _custom(_snapshot()).get(key)
+    if plugin is None:
+        return {"ok": False, "message": "البلجن مش موجود"}
+    data = _snapshot()
+    creds = publish_api._creds(data, key)
+    ok, message = plugin.check_permission(creds)
+    out = {"ok": ok, "key": key, "name": plugin.name, "message": message}
+    if ok and (payload or {}).get("read") and hasattr(plugin, "read"):
+        try:
+            out["data"] = plugin.read(creds)
+        except Exception as error:  # noqa: BLE001 - السبب بيرجع بالحرف
+            out["ok"] = False
+            out["message"] = str(error)[:200]
+    app_log.log("plugins.check", key=key, ok=out["ok"])
+    return out
 
 
 def plugins(_payload=None):
