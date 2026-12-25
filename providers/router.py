@@ -50,6 +50,7 @@ class Router:
             key, provider, model, _ = group
             cost = provider.cost_of(model)
             return (0 if key == fixed else 1,
+                    -int(getattr(provider, "priority", 0) or 0),
                     cost if cost is not None else 99.0,
                     self.preferred.index(key) if key in self.preferred else len(self.preferred))
 
