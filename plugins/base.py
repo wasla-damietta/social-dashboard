@@ -26,6 +26,10 @@ class Plugin:
         return {"api": "نشر مباشر", "share": "فتح صفحة النشر",
                 "read": "قراءة أرقام"}.get(self.kind, self.kind)
 
+    def probe(self, creds):
+        """فحص حقيقي عند المنصة نفسها. بيرجع (تمام؟، رسالة). الافتراضي: مفيش فحص."""
+        return None
+
     def check_permission(self, creds):
         """فحص الصلاحية: بيرجع (تمام؟، رسالة). الافتراضي: البيانات مكمّلة."""
         if self.kind == "share":
@@ -34,6 +38,14 @@ class Plugin:
                    if not str((creds or {}).get(name) or "").strip()]
         if missing:
             return False, "محتاج: " + " · ".join(missing)
+        try:
+            probed = self.probe(creds)
+        except PublishError as error:
+            return False, str(error)
+        except Exception as error:  # noqa: BLE001 - الفحص مش حرج
+            return False, "الفحص فشل: " + str(error)[:120]
+        if probed:
+            return probed
         return True, "البيانات مكمّلة"
 
 
