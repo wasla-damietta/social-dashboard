@@ -1,4 +1,4 @@
-from .base import Plugin, PublishError, post_json
+from .base import Plugin, PublishError, get_json, post_json
 
 
 class Mastodon(Plugin):
@@ -7,6 +7,14 @@ class Mastodon(Plugin):
     fields = [("instance", "السيرفر مثل mastodon.social", False),
               ("token", "رمز الوصول (من الإعدادات > التطوير)", True)]
     help = "أنشئ تطبيقاً من إعدادات التطوير في حسابك بصلاحية write:statuses."
+
+    def probe(self, creds):
+        host = str((creds or {}).get("instance") or "").replace("https://", "").replace("http://", "").strip("/")
+        if not host or "/" in host:
+            raise PublishError("اسم السيرفر غير صحيح")
+        body = get_json(f"https://{host}/api/v1/accounts/verify_credentials",
+                        {"access_token": (creds or {}).get("token")})
+        return True, "الحساب شغال: @" + str(body.get("username") or "")
 
     def publish(self, creds, text, media=""):
         host = creds["instance"].replace("https://", "").replace("http://", "").strip("/")
