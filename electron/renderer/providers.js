@@ -90,6 +90,33 @@
     if (!data.ok) { host.appendChild(el("p", "empty", "تعذر قراءة المزوّدين")); return; }
     const items = data.items || [];
 
+    /* عدّاد حصة Gemini: كام نداء النهاردة، وإمتى بننبّه قبل ما تخلص. */
+    try {
+      const quota = await api.sidecarCall("/quota", "GET");
+      if (quota && quota.ok) {
+        const card = el("div", "card");
+        const body = el("div", "card-body");
+        const counts = quota.counts || {};
+        const limits = quota.limits || {};
+        const labels = quota.labels || {};
+        const parts = [];
+        for (const kind of ["text", "image", "audio"]) {
+          const used = counts[kind] || 0;
+          const limit = limits[kind];
+          parts.push((labels[kind] || kind) + ": " + used + (limit ? " / " + limit : ""));
+        }
+        const dead = Object.keys(quota.exhausted || {}).filter((k) => quota.exhausted[k]);
+        body.appendChild(el("strong", "", "حصة جيمناي النهاردة"));
+        body.appendChild(el("p", "muted small", parts.join(" · ") +
+          (Object.values(limits).some((x) => x) ? "" : " · الحد اليومي مش معلن في مستندات جوجل — بنعدّ ونسجّل الرقم لما المنصة تقول خلص")));
+        body.appendChild(el("p", dead.length ? "warn small" : "hint small", dead.length
+          ? "الحصة خلصت النهاردة (" + dead.map((k) => labels[k] || k).join(" · ") + ") — التوليد شغال على Pollinations لحد بكرة"
+          : "لو الحصة خلصت، التطبيق بيحوّل لوحده على Pollinations ويقولك في الشات"));
+        card.appendChild(body);
+        host.appendChild(card);
+      }
+    } catch (error) { /* العدّاد مش حرج */ }
+
     const head = el("div", "home-head");
     head.appendChild(el("span", "home-ico", "⚿"));
     const titles = el("div", "home-titles");
