@@ -7,6 +7,7 @@ HOST = "https://bsky.social/xrpc"
 
 class Bluesky(Plugin):
     key, name, kind, limit = "bluesky", "Bluesky", "api", 300
+    icon, auth = "✈", "token"
     fields = [("handle", "اسم الحساب مثل name.bsky.social", False),
               ("password", "كلمة مرور تطبيق (App Password) وليست كلمة مرورك", True)]
     help = "أنشئ App Password من إعدادات الحساب > الخصوصية والأمان."
