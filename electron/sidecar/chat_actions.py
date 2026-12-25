@@ -286,6 +286,26 @@ def alerts(_payload=None):
                           "hint": "افتح «مساعد النشر ← الجدول»: شوف السبب، أعد المحاولة، أو الغيها."})
             break
     try:
+        import providers.quota as gemini_quota
+        state = gemini_quota.summary()
+        dead = [kind for kind in ("image", "audio") if state["exhausted"].get(kind)]
+        if dead:
+            items.append({"key": "quota:dead:" + state["day"], "level": "bad",
+                          "text": "حصة جيمناي خلصت النهاردة (" + gemini_quota.line() + ") — "
+                                  "التوليد شغال على Pollinations لحد بكرة.",
+                          "hint": "لو عايز توليد بلا حدود، حط مفتاح مدفوع أو استنى تجديد الحصة."})
+        else:
+            for kind in ("image", "audio"):
+                pct = state["percent"].get(kind)
+                if pct is not None and pct >= 80:
+                    items.append({"key": "quota:near:%s:%s" % (kind, state["day"]),
+                                  "level": "warn",
+                                  "text": "جيمناي قرب يخلص النهاردة (%s %d%%) — الباقي هيروح Pollinations."
+                                          % (gemini_quota.LABELS[kind], pct),
+                                  "hint": "العدّاد: " + gemini_quota.line()})
+    except Exception:  # noqa: BLE001 - الإنذارات مش حرجة
+        pass
+    try:
         report = content_api.reports({})
         for row in report.get("rows") or []:
             if row.get("state") == "error" and row.get("error"):
