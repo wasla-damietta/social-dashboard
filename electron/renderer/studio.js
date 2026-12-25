@@ -88,6 +88,24 @@
     kindSelect.addEventListener("change", () => { pinned = ""; renderStrip(); refreshNeeds(); });
     refreshNeeds();
     body.appendChild(needsBox);
+    const testBtn = el("button", "ghost small", "اختبر التوليد (صورة + صوت)");
+    testBtn.addEventListener("click", async () => {
+      if (!confirm("الاختبار بيولّد صورة صغيرة ومقطع صوت قصير فعليًا — بيستهلك نداء من حصة كل نوع. أكمّل؟")) return;
+      testBtn.disabled = true;
+      testBtn.textContent = "بختبر…";
+      const result = await api.sidecarCall("/studio/test", "POST", {});
+      testBtn.disabled = false;
+      testBtn.textContent = "اختبر التوليد (صورة + صوت)";
+      const lines = [];
+      for (const kind of ["image", "audio"]) {
+        const item = (result.results || {})[kind] || {};
+        lines.push((item.ok ? "✅ " : "❌ ") + (kind === "image" ? "صورة" : "صوت") + ": " +
+          (item.ok ? (item.provider + " · " + item.model + " · " + item.bytes + " بايت")
+                   : (item.message || "فشل")));
+      }
+      alert(lines.join("\n"));
+    });
+    body.appendChild(testBtn);
     body.appendChild(strip);
 
     const prompt = el("textarea");
