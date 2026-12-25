@@ -100,6 +100,14 @@ PLATFORMS = [
     ('wordpress', 'WordPress', 'WordPress', '', '#D63A5A', 'WO', 'محتوى', 'wordpress.com', 'https://wordpress.com/log-in'),
     ('blogger', 'Blogger', 'Blogger', '', '#0E8FA8', 'BL', 'محتوى', 'blogger.com', ''),
     ('whatsapp business', 'WhatsApp Business', 'WhatsApp Business', '', '#0A6CFF', 'WH', 'تواصل', 'business.whatsapp.com', ''),
+    # ── تخزين: منصات مسجّلة بمعرّف دخول حقيقي (بتفتح جوه التطبيق) ──
+    ('google drive', 'Google Drive', 'جوجل درايف', 'ملفات ومشاركة', '#0F9D58', 'GD', 'تخزين', 'drive.google.com', 'https://accounts.google.com/ServiceLogin?service=wise'),
+    ('dropbox', 'Dropbox', 'دروب بوكس', 'ملفات ومزامنة', '#0061FF', 'DB', 'تخزين', 'dropbox.com', 'https://www.dropbox.com/login'),
+    ('onedrive', 'OneDrive', 'ون درايف', 'ملفات مايكروسوفت', '#0078D4', 'OD', 'تخزين', 'onedrive.live.com', 'https://login.live.com/'),
+    ('mega', 'MEGA', 'ميجا', 'تخزين مشفّر', '#D9272E', 'MG', 'تخزين', 'mega.nz', 'https://mega.nz/login'),
+    ('box', 'Box', 'بوكس', 'ملفات للعمل', '#0061D5', 'BX', 'تخزين', 'box.com', 'https://app.box.com/login'),
+    ('pcloud', 'pCloud', 'بي كلاود', 'تخزين بسعر ثابت', '#22C55E', 'PC', 'تخزين', 'pcloud.com', 'https://my.pcloud.com/'),
+    ('mediafire', 'MediaFire', 'ميديا فاير', 'روابط تحميل', '#1299F3', 'MF', 'تخزين', 'mediafire.com', 'https://www.mediafire.com/login/'),
 ]
 
 CATEGORIES = [
@@ -108,6 +116,7 @@ CATEGORIES = [
     ('ألعاب', ['steam', 'epic games', 'playstation', 'xbox', 'nintendo', 'roblox', 'fortnite', 'minecraft', 'pubg', 'call of duty', 'valorant', 'league of legends', 'genshin impact', 'ea sports', 'ubisoft', 'riot games', 'mobile legends', 'free fire', 'chess.com', 'lichess']),
     ('محتوى', ['pinterest', 'flickr', 'deviantart', 'behance', 'dribbble', 'medium', 'substack', 'soundcloud', 'spotify', 'apple music', 'patreon', 'goodreads', 'letterboxd', 'dev.to', 'hashnode', 'ko-fi', 'wordpress', 'blogger']),
     ('تجارة وأعمال', ['product hunt', 'codeforces', 'etsy', 'ebay', 'amazon', 'shopify', 'upwork', 'fiverr', 'github', 'gitlab', 'stack overflow']),
+    ('تخزين', ['google drive', 'dropbox', 'onedrive', 'mega', 'box', 'pcloud', 'mediafire']),
 ]
 
 COUNT = len(PLATFORMS)
