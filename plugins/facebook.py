@@ -1,5 +1,5 @@
 """فيسبوك: نشر نص أو صورة على صفحة عبر Graph API."""
-from .base import Plugin, post_json
+from .base import Plugin, get_json, post_json
 
 GRAPH = "https://graph.facebook.com/v21.0"
 
@@ -12,6 +12,12 @@ class Facebook(Plugin):
               ("page", "معرّف الصفحة (Page ID)", False)]
     help = ("من developers.facebook.com أنشئ تطبيقاً، ثم خُذ رمز وصول الصفحة بصلاحية "
             "pages_manage_posts وضع معرّف الصفحة هنا.")
+
+    def probe(self, creds):
+        body = get_json(f"{GRAPH}/me", {"fields": "id,name",
+                                       "access_token": (creds or {}).get("token")})
+        name = body.get("name") or body.get("id") or ""
+        return True, "التوكن شغال على الصفحة: " + str(name)
 
     def publish(self, creds, text, media=""):
         self.check(text)
