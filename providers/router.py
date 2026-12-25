@@ -1,5 +1,5 @@
 """الوكيل الرئيسي: يختار المزوّد والموديل لكل مهمة، ويبدّل عند الفشل أو نفاد الرصيد."""
-from .base import IMAGE, TEXT, VIDEO, ProviderError
+from .base import AUDIO, IMAGE, TEXT, VIDEO, ProviderError
 
 
 class Result:
@@ -85,6 +85,10 @@ class Router:
     def video(self, prompt, size, duration=4, task="video"):
         return self.run(VIDEO, lambda provider, model, creds, entry: provider.generate(
             creds, prompt, size, duration=duration, model=model), task)
+
+    def audio(self, text, voice=None, task="audio"):
+        return self.run(AUDIO, lambda provider, model, creds, entry: provider.speak(
+            creds, text, voice=voice, model=model), task)
 
     def text(self, system, turns, task="text"):
         return self.run(TEXT, lambda provider, model, creds, entry: provider.chat(
