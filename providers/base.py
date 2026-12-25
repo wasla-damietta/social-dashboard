@@ -92,8 +92,8 @@ def json_body(payload):
     """جسم الطلب UTF-8 صريح — مش معتمد على أي ترميز افتراضي."""
     return json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
-TEXT, IMAGE, VIDEO = "text", "image", "video"
-KIND_NAME = {TEXT: "نص", IMAGE: "صورة", VIDEO: "فيديو"}
+TEXT, IMAGE, VIDEO, AUDIO = "text", "image", "video", "audio"
+KIND_NAME = {TEXT: "نص", IMAGE: "صورة", VIDEO: "فيديو", AUDIO: "صوت"}
 
 
 class ProviderError(ValueError):
@@ -123,7 +123,8 @@ class Media:
     @property
     def extension(self):
         return {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
-                "image/gif": ".gif", "video/mp4": ".mp4"}.get(self.content_type, ".bin")
+                "image/gif": ".gif", "video/mp4": ".mp4",
+                "audio/wav": ".wav", "audio/mpeg": ".mp3"}.get(self.content_type, ".bin")
 
 
 class Model:
