@@ -331,6 +331,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(publish_assistant.history())
         if path == "/chat/alerts":
             return self._send(chat_actions.alerts())
+        if path == "/quota":
+            try:
+                import providers.quota as gemini_quota
+                return self._send(dict(gemini_quota.summary(), ok=True))
+            except Exception as error:  # noqa: BLE001
+                return self._send({"ok": False, "message": str(error)[:120]})
         if path == "/google/status":
             return self._send(google_link.status())
         if path == "/link/sessions":
