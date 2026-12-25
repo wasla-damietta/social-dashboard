@@ -25,6 +25,18 @@ FIELD_LABELS = {
 }
 
 
+def _plugin_fields(platform):
+    """حقول الربط من تعريف البلجن نفسه — عشان كل بلجن يبقى له نفس اللينك الآمن."""
+    try:
+        from plugins import PLUGINS
+        plugin = PLUGINS.get((platform or "").strip().lower())
+        if plugin and plugin.fields:
+            return [(name, label) for name, label, _secret in plugin.fields]
+    except Exception:  # noqa: BLE001 - نرجع للحقول المعروفة
+        pass
+    return FIELD_LABELS.get((platform or "").strip().lower(), [])
+
+
 def _page(platform, fields, token, message=""):
     rows = []
     for name, label in fields:
@@ -127,7 +139,7 @@ def start(payload):
     """يفتح لينك جديد لمرة واحدة لمنصة معينة."""
     payload = payload or {}
     platform = (payload.get("platform") or "").strip().lower()
-    fields = payload.get("fields") or FIELD_LABELS.get(platform) or [("token", "التوكن")]
+    fields = payload.get("fields") or _plugin_fields(platform) or [("token", "التوكن")]
     fields = [(str(f[0]), str(f[1])) for f in fields if f]
     _close()
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
