@@ -70,6 +70,38 @@
         + " — النشر المدعوم حاليًا على صفحة فيسبوك بس، ولسه محتاج ربط " + wanted + ".");
       body.appendChild(note);
     }
+    /* ── اختيار المنصة: بيغيّر الحقول اللي تحته وزرار النشر ── */
+    const PLATFORMS = [
+      { key: "facebook", name: "فيسبوك" }, { key: "youtube", name: "يوتيوب" },
+      { key: "telegram", name: "تليجرام" }, { key: "instagram", name: "إنستجرام" },
+      { key: "tiktok", name: "تيك توك" }, { key: "x", name: "إكس" },
+    ];
+    const platRow = el("div", "add-row");
+    platRow.appendChild(el("span", "muted small", "المنصة:"));
+    const platSelect = el("select");
+    platSelect.className = "field";
+    platSelect.style.maxWidth = "220px";
+    const platState = el("span", "hint small", "");
+    let readiness = {};
+    for (const item of PLATFORMS) {
+      const option = el("option", "", item.name);
+      option.value = item.key;
+      platSelect.appendChild(option);
+    }
+    platRow.appendChild(platSelect);
+    platRow.appendChild(platState);
+    body.appendChild(platRow);
+    try {
+      const [accountsData, telegramData] = await Promise.all([
+        api.sidecarCall("/accounts", "GET"), api.sidecarCall("/telegram/status", "POST", {}),
+      ]);
+      const linked = new Set((accountsData.items || []).map((row) => (row.platform || "").toLowerCase()));
+      for (const item of PLATFORMS) {
+        readiness[item.key] = linked.has(item.key);
+      }
+      if (telegramData && telegramData.hasToken) readiness.telegram = true;
+    } catch (error) { /* بنكمل بالافتراضي */ }
+
     const caption = el("textarea");
     caption.rows = 4;
     caption.className = "field";
@@ -85,6 +117,7 @@
     genRow.appendChild(genNote);
 
     const mediaRow = el("div", "add-row");
+    const fbRows = [];
     const media = el("select");
     media.className = "field";
     media.appendChild(el("option", "", "بدون صورة (نص فقط)"));
@@ -149,8 +182,23 @@
 
     const actions = el("div", "home-actions");
     const preview = el("button", "primary small", "معاينة");
+    const gateNote = el("span", "hint small", "");
     actions.appendChild(preview);
+    actions.appendChild(gateNote);
     body.appendChild(actions);
+
+    function applyPlatform() {
+      const key = platSelect.value;
+      const ready = readiness[key] !== false && (key === "facebook" || readiness[key]);
+      const label = (PLATFORMS.find((row) => row.key === key) || {}).name || key;
+      platState.textContent = ready ? "جاهز" : "محتاج ربط";
+      platState.className = ready ? "hint small" : "warn small";
+      preview.textContent = "انشر على " + label;
+      preview.disabled = !ready;
+      gateNote.textContent = ready ? "" : "اربطها الأول من «الحسابات والمنصات»";
+      ytCard.hidden = key !== "youtube";
+      mediaRow.hidden = key !== "facebook" && key !== "instagram";
+    }
 
     const previewBox = el("div", "card-body");
     body.appendChild(previewBox);
@@ -246,7 +294,9 @@
     const ytState = el("p", "hint", "");
     ytBody.appendChild(ytState);
     ytCard.appendChild(ytBody);
-    host.appendChild(ytCard);
+    body.appendChild(ytCard);
+    platSelect.addEventListener("change", applyPlatform);
+    applyPlatform();
 
     ytLink.addEventListener("click", async () => {
       const started = await api.sidecarCall("/youtube/upload/start", "POST", {});
