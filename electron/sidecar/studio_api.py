@@ -55,13 +55,21 @@ def capabilities(_payload=None):
     except Exception:  # noqa: BLE001 - آخر مخرج مش حرج
         last = None
     audio = [row["name"] for row in rows if row["audio"] and row["ready"]]
+    # مزوّدين عندهم القدرة بس مفيش مفتاح — الواجهة تقول «محتاج مفتاح» بدل فشل صامت
+    needs = {}
+    for kind_key in ("image", "video", "audio"):
+        capable = [(key, provider) for key, provider in PROVIDERS.items()
+                   if provider.models_of({"image": IMAGE, "video": VIDEO, "audio": AUDIO}[kind_key])
+                   and not any((e.get("key") or "").strip() for e in (saved.get(key) or []))]
+        capable.sort(key=lambda pair: -int(getattr(pair[1], "priority", 0) or 0))
+        needs[kind_key] = [provider.name for _key, provider in capable]
     try:
         import providers.quota as gemini_quota
         quota_state = gemini_quota.summary()
     except Exception:  # noqa: BLE001
         quota_state = {}
     return {"ok": True, "image": image, "video": video, "audio": audio, "last": last,
-            "quota": quota_state,
+            "needsKey": needs, "quota": quota_state,
             "providers": rows,
             "sizes": [{"key": key, "label": label, "width": w, "height": h}
                       for key, label, w, h in SIZES],
@@ -148,8 +156,16 @@ def generate(payload):
             result = router.image(prompt, (chosen[2], chosen[3]))
     except Exception as error:  # noqa: BLE001 - السبب بيرجع بالحرف
         message = str(error) or type(error).__name__
+        hint = ""
+        try:
+            caps = capabilities({})
+            names = (caps.get("needsKey") or {}).get(kind) or []
+            if names:
+                hint = " — حط مفتاح " + names[0] + " من «المزوّدين» عشان توليد بلا حدود"
+        except Exception:  # noqa: BLE001
+            hint = ""
         app_log.log("studio.error", kind=kind, error=message[:160])
-        return {"ok": False, "message": message}
+        return {"ok": False, "message": message + hint, "needsKey": True}
     media = getattr(result, "value", result)
     payload_bytes = getattr(media, "data", b"") or b""
     extension = (getattr(media, "extension", "png") or "png").lstrip(".") or "png"
