@@ -35,8 +35,11 @@
     imageOption.value = "image";
     const videoOption = el("option", "", "فيديو");
     videoOption.value = "video";
+    const audioOption = el("option", "", "صوت (كلام منطوق)");
+    audioOption.value = "audio";
     kindSelect.appendChild(imageOption);
     kindSelect.appendChild(videoOption);
+    if ((caps.audio || []).length) kindSelect.appendChild(audioOption);
     kindRow.appendChild(el("span", "path-label", "النوع"));
     kindRow.appendChild(kindSelect);
 
@@ -202,7 +205,17 @@
     head.appendChild(el("span", "muted small", data.provider + " · " + data.model + " · " + data.bytes + " بايت"));
     box.appendChild(head);
     const body = el("div", "card-body");
-    if (data.kind === "image") {
+    if (data.kind === "audio") {
+      const file = await api.sidecarCall("/files/read?path=" + encodeURIComponent(data.path), "GET");
+      if (file.ok && file.dataUrl) {
+        const player = el("audio");
+        player.controls = true;
+        player.src = file.dataUrl;
+        body.appendChild(player);
+      } else {
+        body.appendChild(el("p", "hint", "الصوت اتحفظ في المكتبة — اسمعه من هناك."));
+      }
+    } else if (data.kind === "image") {
       const file = await api.sidecarCall("/files/read?path=" + encodeURIComponent(data.path), "GET");
       if (file.ok && file.kind === "image") {
         const image = el("img", "studio-image");
