@@ -3,6 +3,7 @@ from .base import Plugin, PublishError, post_json
 
 class Mastodon(Plugin):
     key, name, kind, limit = "mastodon", "Mastodon", "api", 500
+    icon, auth = "🐘", "token"
     fields = [("instance", "السيرفر مثل mastodon.social", False),
               ("token", "رمز الوصول (من الإعدادات > التطوير)", True)]
     help = "أنشئ تطبيقاً من إعدادات التطوير في حسابك بصلاحية write:statuses."
