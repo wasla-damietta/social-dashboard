@@ -1,7 +1,10 @@
 """Google Gemini: نصوص. التكلفة تقريبية وتتغير، راجع موقع المزوّد."""
 import base64
 
-from .base import IMAGE, TEXT, Media, Model, Provider, ProviderError, api_key, check, http
+import io as _io
+import wave
+
+from .base import AUDIO, IMAGE, TEXT, Media, Model, Provider, ProviderError, api_key, check, http
 
 API = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
 
@@ -26,7 +29,9 @@ class Gemini(Provider):
                     "خطة مجانية محدودة"),
               Model("gemini-2.0-flash", "Gemini 2.0 Flash", TEXT, 0.001),
               Model("gemini-2.5-flash-image", "Gemini 2.5 Flash Image", IMAGE, 0.0,
-                    "صور من نفس مفتاح Gemini — بيفهم الوصف العربي")]
+                    "صور من نفس مفتاح Gemini — بيفهم الوصف العربي"),
+              Model("gemini-2.5-flash-preview-tts", "Gemini 2.5 Flash TTS", AUDIO, 0.0,
+                    "كلام منطوق من نفس مفتاح Gemini — أصوات متعددة")]
     help = "مفتاح مجاني من Google AI Studio. في الخطة المجانية قد تستخدم Google المحتوى لتحسين خدماتها."
 
     def chat(self, creds, system, turns, model=None):
@@ -76,3 +81,49 @@ class Gemini(Provider):
         if blocked:
             raise ProviderError("Gemini رفض الوصف (%s) — جرّب وصف أقل حدة" % blocked)
         raise ProviderError("Gemini مجابش صورة في الرد — جرّب وصف تاني أو Pollinations")
+
+    def speak(self, creds, text, voice=None, model=None):
+        """كلام منطوق من نفس مفتاح Gemini — بيرجع WAV جاهز."""
+        body = {"contents": [{"parts": [{"text": text}]}],
+                "generationConfig": {"responseModalities": ["AUDIO"],
+                                     "speechConfig": {"voiceConfig": {
+                                         "prebuiltVoiceConfig": {"voiceName": voice or "Kore"}}}}}
+        response = check(http("POST", API.format(model or "gemini-2.5-flash-preview-tts"),
+                              headers={"x-goog-api-key": api_key(creds.get("key")),
+                                       "content-type": "application/json"},
+                              json=body), "Gemini")
+        try:
+            parts = (response.json()["candidates"][0]["content"]["parts"]) or []
+        except (KeyError, IndexError, TypeError, ValueError):
+            raise ProviderError("Gemini رجّع رد غير مفهوم للصوت — جرّب نص أقصر")
+        for part in parts:
+            inline = part.get("inlineData") or part.get("inline_data") or {}
+            data = inline.get("data") or ""
+            if not data:
+                continue
+            try:
+                pcm = base64.b64decode(data)
+            except (ValueError, TypeError):
+                continue
+            if not pcm:
+                continue
+            rate = 24000
+            mime = inline.get("mimeType") or inline.get("mime_type") or ""
+            for piece in str(mime).split(";"):
+                piece = piece.strip()
+                if piece.startswith("rate="):
+                    try:
+                        rate = int(piece.split("=")[1])
+                    except ValueError:
+                        pass
+            buffer = _io.BytesIO()
+            with wave.open(buffer, "wb") as handle:
+                handle.setnchannels(1)
+                handle.setsampwidth(2)
+                handle.setframerate(rate)
+                handle.writeframes(pcm)
+            return Media(buffer.getvalue(), "audio/wav")
+        blocked = (response.json().get("promptFeedback") or {}).get("blockReason") or ""
+        if blocked:
+            raise ProviderError("Gemini رفض النص (%s) — جرّب نص تاني" % blocked)
+        raise ProviderError("Gemini مجابش صوت في الرد — جرّب نص أقصر")
