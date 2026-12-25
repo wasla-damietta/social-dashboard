@@ -25,9 +25,10 @@
   }
 
   function whenLabel(row) {
-    if (row.published_at) return "اتنشر " + row.published_at;
-    if (row.scheduled_at) return "مجدول " + row.scheduled_at;
-    return row.created_at || "";
+    const every = row.repeat === "daily" ? " · كل يوم" : "";
+    if (row.published_at) return "اتنشر " + row.published_at + every;
+    if (row.scheduled_at) return "مجدول " + row.scheduled_at + every;
+    return (row.created_at || "") + every;
   }
 
   async function statusBar(host) {
