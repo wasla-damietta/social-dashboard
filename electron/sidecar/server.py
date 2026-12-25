@@ -433,6 +433,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/link/session": link_api.mark,
                   "/link/session/clear": link_api.clear,
                   "/studio/generate": studio_api.generate,
+                  "/studio/test": studio_api.test_media,
                   "/studio/translate": studio_api.translate,
                   "/accounts/list": accounts_api.list_accounts,
                   "/accounts/add": accounts_api.add_account,
