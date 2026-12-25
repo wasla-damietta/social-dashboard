@@ -15,6 +15,11 @@ class Instagram(Plugin):
     help = ("يحتاج حساباً تجارياً مربوطاً بصفحة فيسبوك وتطبيقاً بصلاحية "
             "instagram_content_publish. إنستجرام لا ينشر نصاً وحده: اكتب رابط صورة عامة.")
 
+    def probe(self, creds):
+        body = get_json(f"{GRAPH}/me", {"fields": "id,username",
+                                       "access_token": (creds or {}).get("token")})
+        return True, "التوكن شغال على الحساب: " + str(body.get("username") or body.get("id") or "")
+
     def publish(self, creds, text, media=""):
         self.check(text)
         if not media:
