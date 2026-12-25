@@ -287,10 +287,11 @@ def preview(payload):
     media = (payload.get("media") or "").strip()
     first_comment = (payload.get("firstComment") or "").strip()
     when = (payload.get("when") or "").strip()
+    draft = bool(payload.get("draft"))   # مسودة من الشات: تتخزن قبل ربط فيسبوك
     problems = []
-    if not creds["token"]:
+    if not draft and not creds["token"]:
         problems.append("مفيش توكن صفحة محفوظ — روح «بيانات المنصة» وحطه")
-    if not page:
+    if not draft and not page:
         problems.append("مفيش معرّف صفحة (Page ID)")
     if not caption and not media:
         problems.append("محتاج كابشن أو صورة على الأقل")
@@ -328,6 +329,7 @@ def create(payload):
                             if check["when"] else ""),
            "post_id": "", "permalink": "", "comment_id": "",
            "caption_source": str(payload.get("captionSource") or "manual")[:16],
+           "repeat": str(payload.get("repeat") or "")[:8],
            "attempts": 0, "last_error": ""}
     rows.append(row)
     data["assistant_posts"] = rows[-300:]
@@ -499,6 +501,35 @@ def remove(payload):
     return {"ok": True, "count": len(rows)}
 
 
+def _next_round(result):
+    """الجدولة اليومية: بعد ما الدورة تتنفّذ، بنجهّز نسخة بكرة بنفس المحتوى."""
+    if not result.get("ok"):
+        return
+    row = result.get("item") or {}
+    if row.get("repeat") != "daily":
+        return
+    when = float(row.get("when") or 0)
+    if not when:
+        return
+    data = _snapshot()
+    rows = _posts(data)
+    if any(item.get("from") == row.get("id") for item in rows):
+        return
+    following = when + 86400
+    clone = dict(row)
+    clone.update({"id": "ap%d" % int(time.time() * 1000) + "d",
+                  "when": str(int(following)),
+                  "scheduled_at": time.strftime("%Y-%m-%d %H:%M", time.localtime(following)),
+                  "status": "scheduled", "post_id": "", "permalink": "", "comment_id": "",
+                  "published_at": "", "attempts": 0, "last_error": "",
+                  "created_at": time.strftime("%Y-%m-%d %H:%M"),
+                  "from": row.get("id")})
+    rows.append(clone)
+    data["assistant_posts"] = rows[-300:]
+    _save(data)
+    app_log.log("assistant.repeat", post=clone["id"], when=clone["scheduled_at"])
+
+
 def run_due(_payload=None):
     """بينشر المنشورات المجدولة محليًا (أقل من ١٠ دقايق) اللي ميعادها جه."""
     data = _snapshot()
@@ -506,10 +537,14 @@ def run_due(_payload=None):
     for row in _posts(data):
         if row.get("status") != "scheduled":
             continue
+        if row.get("post_id"):      # متجدول عند ميتا نفسها — ميتا هي اللي بتنشره
+            continue
         when = float(row.get("when") or 0)
         if when and when <= time.time() + 5 and (when - time.time()) < MIN_LEAD:
             due.append(row.get("id"))
     results = []
     for post_id in due:
-        results.append(publish({"id": post_id, "confirm": True}))
+        result = publish({"id": post_id, "confirm": True})
+        results.append(result)
+        _next_round(result)
     return {"ok": True, "ran": len(results), "results": results}
