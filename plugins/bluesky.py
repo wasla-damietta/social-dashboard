@@ -12,6 +12,12 @@ class Bluesky(Plugin):
               ("password", "كلمة مرور تطبيق (App Password) وليست كلمة مرورك", True)]
     help = "أنشئ App Password من إعدادات الحساب > الخصوصية والأمان."
 
+    def probe(self, creds):
+        session = post_json(f"{HOST}/com.atproto.server.createSession",
+                            {"identifier": (creds or {}).get("handle"),
+                             "password": (creds or {}).get("password")}).json()
+        return True, "الحساب شغال: " + str(session.get("handle") or session.get("did") or "")
+
     def publish(self, creds, text, media=""):
         session = post_json(f"{HOST}/com.atproto.server.createSession",
                             {"identifier": creds["handle"], "password": creds["password"]}).json()
