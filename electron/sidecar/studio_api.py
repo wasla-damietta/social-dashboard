@@ -55,7 +55,13 @@ def capabilities(_payload=None):
     except Exception:  # noqa: BLE001 - آخر مخرج مش حرج
         last = None
     audio = [row["name"] for row in rows if row["audio"] and row["ready"]]
+    try:
+        import providers.quota as gemini_quota
+        quota_state = gemini_quota.summary()
+    except Exception:  # noqa: BLE001
+        quota_state = {}
     return {"ok": True, "image": image, "video": video, "audio": audio, "last": last,
+            "quota": quota_state,
             "providers": rows,
             "sizes": [{"key": key, "label": label, "width": w, "height": h}
                       for key, label, w, h in SIZES],
