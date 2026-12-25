@@ -329,6 +329,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(publish_assistant.status())
         if path == "/assistant/publish/history":
             return self._send(publish_assistant.history())
+        if path == "/chat/alerts":
+            return self._send(chat_actions.alerts())
         if path == "/google/status":
             return self._send(google_link.status())
         if path == "/link/sessions":
@@ -405,6 +407,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/assistant/publish/caption": publish_assistant.caption,
                   "/assistant/publish/token": publish_assistant.token_info,
                   "/chat/execute": chat_actions.execute,
+                  "/chat/alerts": chat_actions.alerts,
                   "/secure-link/start": secure_link.start,
                   "/secure-link/status": secure_link.status,
                   "/youtube/upload/start": youtube_upload.start,
