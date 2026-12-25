@@ -30,6 +30,7 @@ import link_api  # noqa: E402
 import google_link  # noqa: E402
 import publish_assistant  # noqa: E402
 import chat_actions  # noqa: E402
+import secure_link  # noqa: E402
 import youtube_upload  # noqa: E402
 import accounts_api  # noqa: E402
 import tools_api  # noqa: E402
@@ -404,6 +405,8 @@ class Handler(BaseHTTPRequestHandler):
                   "/assistant/publish/caption": publish_assistant.caption,
                   "/assistant/publish/token": publish_assistant.token_info,
                   "/chat/execute": chat_actions.execute,
+                  "/secure-link/start": secure_link.start,
+                  "/secure-link/status": secure_link.status,
                   "/youtube/upload/start": youtube_upload.start,
                   "/youtube/upload/finish": youtube_upload.finish,
                   "/youtube/upload/status": youtube_upload.status,
