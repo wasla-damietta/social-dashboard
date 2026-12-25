@@ -22,8 +22,22 @@ def ratio_for(width, height):
     return best[2]
 
 
+PAID_HINTS = ("only available", "google ai plan", "pay per request", "billing",
+               "paid plan", "upgrade")
+
+
 def _checked(kind, response):
-    """check() + عدّاد الحصة: نجاح يزوّد العدّاد، و429 يتسجّل كحد مقيس."""
+    """check() + عدّاد الحصة + رسالة واضحة لو الموديل مدفوع."""
+    if response.status_code == 400:
+        try:
+            text = str(response.text or "")
+        except Exception:  # noqa: BLE001
+            text = ""
+        low = text.lower()
+        if any(word in low for word in PAID_HINTS):
+            quota.record_error("paid", "الموديل ده مدفوع ومش على الخطة المجانية")
+            raise ProviderError("الموديل ده مدفوع — جرّب Gemini 3.1 Flash Lite Image (مجاني)",
+                                "paid")
     try:
         result = check(response, "Gemini")
     except ProviderError as error:
@@ -41,8 +55,10 @@ class Gemini(Provider):
     models = [Model("gemini-flash-latest", "Gemini Flash (أحدث إصدار)", TEXT, 0.0,
                     "خطة مجانية محدودة"),
               Model("gemini-2.0-flash", "Gemini 2.0 Flash", TEXT, 0.001),
-              Model("gemini-2.5-flash-image", "Gemini 2.5 Flash Image", IMAGE, 0.0,
-                    "صور من نفس مفتاح Gemini — بيفهم الوصف العربي"),
+              Model("gemini-3.1-flash-lite-image", "Gemini 3.1 Flash Lite Image (Nano Banana 2 Lite)",
+                    IMAGE, 0.0, "صور مجانية على خطة جوجل المجانية — الافتراضي"),
+              Model("gemini-2.5-flash-image", "Gemini 2.5 Flash Image (مدفوع)", IMAGE, None,
+                    "مدفوع — مش متاح على الطبقة المجانية، محتاج خطة Google AI أو دفع لكل طلب"),
               Model("gemini-2.5-flash-preview-tts", "Gemini 2.5 Flash TTS", AUDIO, 0.0,
                     "كلام منطوق من نفس مفتاح Gemini — أصوات متعددة")]
     help = "مفتاح مجاني من Google AI Studio. في الخطة المجانية قد تستخدم Google المحتوى لتحسين خدماتها."
@@ -71,7 +87,7 @@ class Gemini(Provider):
         body = {"contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {"responseModalities": ["IMAGE"],
                                      "imageConfig": {"aspectRatio": ratio_for(width, height)}}}
-        response = _checked("image", http("POST", API.format(model or "gemini-2.5-flash-image"),
+        response = _checked("image", http("POST", API.format(model or "gemini-3.1-flash-lite-image"),
                                           headers={"x-goog-api-key": api_key(creds.get("key")),
                                                    "content-type": "application/json"},
                                           json=body))
