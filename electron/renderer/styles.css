@@ -987,3 +987,20 @@ button.small { height: 30px; padding: 0 var(--s3); font-size: var(--fs-label); f
 .hub-group { margin-bottom: var(--s4); }
 .hub-group-head { display: flex; align-items: baseline; gap: var(--s2); margin-bottom: var(--s2); }
 .hub-group-head strong { font-size: 15px; color: var(--accent); }
+
+/* مساعد المتصفح */
+.agent-row { margin-top: 6px; }
+.agent-row input { flex: 1; }
+.agent-log {
+  margin: 6px 0;
+  max-height: 150px;
+  overflow-y: auto;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.agent-line { color: #cfe9ff; }
+.agent-line.bad { color: #ff9d9d; }
