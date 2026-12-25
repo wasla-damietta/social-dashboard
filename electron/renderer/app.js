@@ -459,6 +459,20 @@ async function sendChat() {
   chatInput.value = "";
   bubble(text, true);
   chatSend.disabled = true;
+  /* الشات التنفيذي: لو الطلب أمر (انشر/حدّث أرقام/اكتب كابشن) بيتنفّذ فعلًا،
+     ولو مش أمر بيروح للشات العادي. */
+  let acted = null;
+  try {
+    acted = await window.api.sidecarCall("/chat/execute", "POST",
+      { message: text, chatId, caption: window.SCPublishCaption || "", media: window.SCPublishMedia || "" });
+  } catch (error) { acted = null; }
+  if (acted && acted.handled) {
+    chatSend.disabled = false;
+    bubble(acted.report || "اتنفّذ", false, "تنفيذ: " + (acted.kind || ""));
+    if (acted.caption) window.SCPublishCaption = acted.caption;
+    await loadChatList();
+    return;
+  }
   const result = await window.api.sidecarCall("/chat", "POST", {
     chatId, message: text, assistantId: chatAssistant, provider: chatProvider,
   });
