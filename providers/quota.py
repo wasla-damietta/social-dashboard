@@ -72,6 +72,13 @@ def record_quota_hit(kind):
     _save(data)
 
 
+def record_error(kind, text):
+    """آخر خطأ مهم (موديل مدفوع مثلاً) عشان يظهر كإنذار في الشات."""
+    data = _load()
+    data["last_error"] = {"kind": kind, "text": text, "day": _today()}
+    _save(data)
+
+
 def summary():
     """{day, counts, limits, percent, exhausted} — للعرض في الشات وشاشة المزوّدين."""
     data = _load()
@@ -83,9 +90,12 @@ def summary():
         percent[kind] = (round(counts[kind] * 100.0 / limit) if limit else None)
     exhausted = {kind: bool(data["exhausted"].get(kind)) for kind in KINDS}
     total = sum(counts.values())
+    last_error = data.get("last_error") or {}
+    if last_error.get("day") != data["day"]:
+        last_error = {}
     return {"day": data["day"], "counts": counts, "limits": limits,
             "percent": percent, "exhausted": exhausted, "total": total,
-            "labels": LABELS}
+            "labels": LABELS, "lastError": last_error}
 
 
 def line():
