@@ -122,6 +122,30 @@ def translate(payload):
                 "note": "المساعد مش متاح دلوقتي — بنى النسخة الإنجليزية مطلوبة"}
 
 
+def test_media(_payload=None):
+    """اختبار حقيقي بنفس مسار التوليد: صورة صغيرة + مقطع صوت قصير.
+
+    بيستهلك نداء واحد لكل نوع من حصة المزوّد — الواجهة بتقول كده قبل ما تدوس.
+    """
+    out = {}
+    started = time.time()
+    for kind, prompt in (("image", "دائرة زرقاء بسيطة على خلفية بيضاء"),
+                         ("audio", "اختبار الصوت")):
+        try:
+            result = generate({"kind": kind, "prompt": prompt})
+        except Exception as error:  # noqa: BLE001 - السبب بيرجع بالحرف
+            result = {"ok": False, "message": str(error)[:200]}
+        out[kind] = {"ok": bool(result.get("ok")),
+                     "provider": result.get("provider") or "",
+                     "model": result.get("model") or "",
+                     "bytes": result.get("bytes") or 0,
+                     "path": result.get("path") or "",
+                     "message": result.get("message") or ""}
+    ok = all(item.get("ok") for item in out.values())
+    app_log.log("studio.test", image=out["image"]["ok"], audio=out["audio"]["ok"])
+    return {"ok": ok, "results": out, "seconds": round(time.time() - started, 1)}
+
+
 def generate(payload):
     kind = (payload.get("kind") or "image").strip()
     prompt = (payload.get("prompt") or "").strip()
