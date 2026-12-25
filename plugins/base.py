@@ -9,13 +9,33 @@ class PublishError(ValueError):
 
 
 class Plugin:
+    """عقد موحّد لكل منصة: تعريف + ربط + فحص صلاحية + نشر (أو قراءة)."""
     key = ""
     name = ""
-    kind = "api"          # api: نشر مباشر بإعداد منك، share: يفتح صفحة النشر لتضغط أنت
+    icon = "◆"            # أيقونة نصية بسيطة (مفيش ملفات صور)
+    kind = "api"          # api: نشر مباشر بإعداد منك، share: يفتح صفحة النشر، read: قراءة بس
+    auth = "token"        # token: رمز/مفتاح، oauth: موافقة، share: مفيش ربط
+    state = "ready"       # ready: شغال، wip: قيد التنفيذ (مفيش زرار بيدوس ومبيعملش حاجة)
     media = ""            # "" نص فقط، image يحتاج رابط صورة، video يحتاج رابط فيديو
     fields = []           # [(اسم الحقل، وصفه، سري؟)]
     limit = 0             # الحد الأقصى للحروف، 0 = غير معروف
     help = ""
+
+    @property
+    def mode_label(self):
+        return {"api": "نشر مباشر", "share": "فتح صفحة النشر",
+                "read": "قراءة أرقام"}.get(self.kind, self.kind)
+
+    def check_permission(self, creds):
+        """فحص الصلاحية: بيرجع (تمام؟، رسالة). الافتراضي: البيانات مكمّلة."""
+        if self.kind == "share":
+            return True, "بيفتح صفحة المنصة — مفيش بيانات مطلوبة"
+        missing = [label for name, label, _secret in self.fields
+                   if not str((creds or {}).get(name) or "").strip()]
+        if missing:
+            return False, "محتاج: " + " · ".join(missing)
+        return True, "البيانات مكمّلة"
+
 
     def ready(self, creds):
         return self.kind == "share" or all((creds or {}).get(f[0]) for f in self.fields)
