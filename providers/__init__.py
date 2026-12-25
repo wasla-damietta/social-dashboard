@@ -3,7 +3,7 @@
 كل مزوّد يعلن قدراته (نص/صورة/فيديو) وموديلاته وتكلفته التقريبية، والوكيل الرئيسي
 (router.py) يرتّب المزوّدين والمفاتيح لكل مهمة ويبدّل عند الفشل.
 """
-from .base import IMAGE, KIND_NAME, TEXT, VIDEO, Media, Model, Provider, ProviderError
+from .base import AUDIO, IMAGE, KIND_NAME, TEXT, VIDEO, Media, Model, Provider, ProviderError
 from .anthropic import Anthropic
 from .gemini import Gemini
 from .muse import Muse
