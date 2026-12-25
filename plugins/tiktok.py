@@ -6,6 +6,7 @@ API = "https://open.tiktokapis.com/v2"
 
 class TikTok(Plugin):
     key, name, kind, limit = "tiktok", "تيك توك", "api", 2200
+    icon, auth = "♪", "token"
     media = "video"
     fields = [("token", "رمز وصول TikTok (OAuth)", True)]
     help = ("تيك توك ينشر فيديو فقط: ضع رابط فيديو عاماً (mp4) في خانة الوسائط. "
