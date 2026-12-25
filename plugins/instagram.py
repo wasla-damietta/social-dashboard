@@ -8,6 +8,7 @@ GRAPH = "https://graph.facebook.com/v21.0"
 
 class Instagram(Plugin):
     key, name, kind, limit = "instagram", "إنستجرام", "api", 2200
+    icon, auth = "◎", "token"
     media = "image"
     fields = [("token", "رمز وصول الحساب", True),
               ("user", "معرّف حساب إنستجرام التجاري", False)]
