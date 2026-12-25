@@ -106,7 +106,7 @@ class ProviderError(ValueError):
     @property
     def try_next(self):
         """هل يستحق تجربة مزوّد أو مفتاح آخر بعده؟"""
-        return self.cause in ("auth", "quota", "net", "error")
+        return self.cause in ("auth", "quota", "net", "error", "paid")
 
 
 class Media:
