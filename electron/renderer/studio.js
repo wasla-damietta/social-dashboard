@@ -29,6 +29,15 @@
     card.appendChild(head);
     const body = el("div", "card-body");
 
+    const needsBox = el("p", "warn small");
+    const refreshNeeds = () => {
+      const names = ((caps.needsKey || {})[kindSelect.value] || []);
+      const ready = ((caps[kindSelect.value] || []).length > 0);
+      needsBox.textContent = names.length
+        ? "⚠️ محتاج مفتاح " + names[0] + " لتوليد بلا حدود — لحد ما تحطه، التوليد بيمشي على المتاح المجاني."
+        : (ready ? "" : "⚠️ مفيش مزوّد جاهز للنوع ده — حط مفتاح من «المزوّدين».");
+      needsBox.hidden = !needsBox.textContent;
+    };
     const kindRow = el("div", "add-row");
     const kindSelect = el("select");
     const imageOption = el("option", "", "صورة");
@@ -39,7 +48,7 @@
     audioOption.value = "audio";
     kindSelect.appendChild(imageOption);
     kindSelect.appendChild(videoOption);
-    if ((caps.audio || []).length) kindSelect.appendChild(audioOption);
+    kindSelect.appendChild(audioOption);   /* ظاهر دايمًا: لو مفيش مفتاح البانر بيقول كده */
     kindRow.appendChild(el("span", "path-label", "النوع"));
     kindRow.appendChild(kindSelect);
 
@@ -76,7 +85,9 @@
       strip.appendChild(add);
     };
     renderStrip();
-    kindSelect.addEventListener("change", () => { pinned = ""; renderStrip(); });
+    kindSelect.addEventListener("change", () => { pinned = ""; renderStrip(); refreshNeeds(); });
+    refreshNeeds();
+    body.appendChild(needsBox);
     body.appendChild(strip);
 
     const prompt = el("textarea");
