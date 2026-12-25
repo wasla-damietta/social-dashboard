@@ -4,7 +4,7 @@ import time
 
 import app_log
 import gallery_api
-from providers import IMAGE, VIDEO, PROVIDERS, store
+from providers import AUDIO, IMAGE, VIDEO, PROVIDERS, store
 from providers.router import Router
 
 SIZES = [
@@ -37,7 +37,9 @@ def capabilities(_payload=None):
                      "image": [model.id for model in provider.models_of(IMAGE)],
                      "video": [model.id for model in provider.models_of(VIDEO)],
                      "imageDefault": provider.default_model(IMAGE),
-                     "videoDefault": provider.default_model(VIDEO)})
+                     "videoDefault": provider.default_model(VIDEO),
+                     "audio": [model.id for model in provider.models_of(AUDIO)],
+                     "audioDefault": provider.default_model(AUDIO)})
     image = [row["name"] for row in rows if row["image"] and row["ready"]]
     video = [row["name"] for row in rows if row["video"] and row["ready"]]
     last = None
@@ -52,7 +54,8 @@ def capabilities(_payload=None):
                     "prompt": newest.get("prompt") or ""}
     except Exception:  # noqa: BLE001 - آخر مخرج مش حرج
         last = None
-    return {"ok": True, "image": image, "video": video, "audio": [], "last": last,
+    audio = [row["name"] for row in rows if row["audio"] and row["ready"]]
+    return {"ok": True, "image": image, "video": video, "audio": audio, "last": last,
             "providers": rows,
             "sizes": [{"key": key, "label": label, "width": w, "height": h}
                       for key, label, w, h in SIZES],
@@ -110,7 +113,7 @@ def generate(payload):
     prompt = (payload.get("prompt") or "").strip()
     if not prompt:
         return {"ok": False, "message": "اكتب وصف الأول"}
-    if kind not in ("image", "video"):
+    if kind not in ("image", "video", "audio"):
         return {"ok": False, "message": "النوع ده مش متاح في المحرك"}
     prompt_ar = (payload.get("promptAr") or "").strip()
     prompt_en = (payload.get("promptEn") or "").strip()
@@ -133,6 +136,8 @@ def generate(payload):
     try:
         if kind == "video":
             result = router.video(prompt, (chosen[2], chosen[3]))
+        elif kind == "audio":
+            result = router.audio(prompt, voice=(payload.get("voice") or "").strip() or None)
         else:
             result = router.image(prompt, (chosen[2], chosen[3]))
     except Exception as error:  # noqa: BLE001 - السبب بيرجع بالحرف
@@ -144,7 +149,10 @@ def generate(payload):
     extension = (getattr(media, "extension", "png") or "png").lstrip(".") or "png"
     # فحص قبل الحفظ: المزوّد أحيانًا بيرجّع جسم فاضي أو مقطوع، والملف التالف
     # كان بيتحفظ في المكتبة ويظهر في المعرض كصورة مكسورة.
-    ok, reason = gallery_api.check_bytes(payload_bytes)
+    if kind == "audio":   # الصوت مالوش توقيع صورة — بنتأكد إنه WAV سليم
+        ok, reason = (True, "") if payload_bytes[:4] == b"RIFF" else (False, "مش ملف WAV سليم")
+    else:
+        ok, reason = gallery_api.check_bytes(payload_bytes)
     if not ok:
         app_log.log("studio.save.rejected", kind=kind, bytes=len(payload_bytes),
                     provider=result.provider.name, reason=reason)
@@ -152,7 +160,7 @@ def generate(payload):
                 "message": "المزوّد رجّع ملف ناقص أو فاضي (%s) — مش اتحفظ في المكتبة. جرّب تاني."
                            % reason}
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    label = gallery_api.slug(sent_prompt, fallback="صورة" if kind == "image" else "فيديو")
+    label = gallery_api.slug(sent_prompt, fallback={"image": "صورة", "video": "فيديو"}.get(kind, "صوت"))
     name = "%s-%s.%s" % (label, stamp, extension)
     path = os.path.join(media_folder(), name)
     with open(path, "wb") as handle:
