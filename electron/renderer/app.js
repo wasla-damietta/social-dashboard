@@ -519,6 +519,40 @@ const BADGE_COLOR = { "مجاني": "#22E58A", "مفتاح": "#19D3FF", "مدف�
 refreshHealth();
 setInterval(refreshHealth, 5000);  // المحرك ممكن ياخد ثانية يشتغل
 
+/* الجدولة: كل دقيقة بنسأل المحرك لو فيه منشور مجدول ميعاده جه.
+   والإنذارات (فشل نشر / جدولة فاتت / توكن منصة بايظ) بتظهر فقاعة في الشات مرة واحدة. */
+const seenAlerts = new Set();
+
+async function runDueSchedules() {
+  try {
+    const result = await window.api.sidecarCall("/assistant/publish/run-due", "POST", {});
+    for (const item of (result && result.results) || []) {
+      if (item.ok) {
+        bubble("⏰ اتنشر مجدول: " + (((item.item || {}).permalink) || "تم"), false, "الجدولة");
+      } else {
+        bubble("❌ جدولة فشلت: " + (item.message || "سبب غير معروف"), false, "الجدولة");
+      }
+    }
+  } catch (error) { /* المحرك لسه بيقوم */ }
+}
+
+async function loadAlerts() {
+  try {
+    const data = await window.api.sidecarCall("/chat/alerts", "GET");
+    for (const item of (data && data.items) || []) {
+      if (seenAlerts.has(item.key)) continue;
+      seenAlerts.add(item.key);
+      bubble(item.text + (item.hint ? "\n" + item.hint : ""), false,
+             item.level === "bad" ? "إنذار" : "تنبيه");
+    }
+  } catch (error) { /* المحرك لسه بيقوم */ }
+}
+
+setInterval(runDueSchedules, 60000);
+setInterval(loadAlerts, 300000);
+setTimeout(runDueSchedules, 10000);
+setTimeout(loadAlerts, 12000);
+
 /* ── العارض الداخلي: ملفات ومجلدات جوّه التطبيق، مفيش برنامج أو متصفح برّه ── */
 function viewerShell() {
   let back = document.getElementById("viewer-back");
