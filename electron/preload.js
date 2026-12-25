@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld("api", {
   browserIdentity: () => ipcRenderer.invoke("browser:identity"),
   captureKey: () => ipcRenderer.invoke("browser:capture"),
   evalInBrowser: (script) => ipcRenderer.invoke("browser:eval", script),
+  browserSnapshot: () => ipcRenderer.invoke("browser:snapshot"),
+  browserAct: (action) => ipcRenderer.invoke("browser:act", action),
   showBrowser: (visible, box) => ipcRenderer.send("browser:show", visible, box),
   health: () => ipcRenderer.invoke("sidecar:health"),
   providers: () => ipcRenderer.invoke("sidecar:providers"),
