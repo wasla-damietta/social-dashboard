@@ -12,10 +12,27 @@ def _get(url, headers):
     return http("GET", url, headers=headers)
 
 
+GEMINI_NEEDED = ["gemini-3.1-flash-lite-image", "gemini-3.8-flash-lite-tts",
+                 "gemini-flash-latest"]
+
+
 def gemini(creds):
+    """بيرجّع عدد الموديلات، وبعدها بيتأكد إن موديلات الصور والصوت اللي الكود بيستخدمها موجودة."""
     response = _get("https://generativelanguage.googleapis.com/v1beta/models",
                     {"x-goog-api-key": creds.get("key") or ""})
-    return _count(response, "موديل", "Gemini")
+    ok, message = _count(response, "موديل", "Gemini")
+    if not ok:
+        return ok, message
+    try:
+        names = {item.get("name", "").split("/")[-1] for item in (response.json().get("models") or [])}
+    except (ValueError, AttributeError):
+        return ok, message
+    found = [name for name in GEMINI_NEEDED if name in names]
+    missing = [name for name in GEMINI_NEEDED if name not in names]
+    extra = " · موديلات الكود موجودة: " + str(len(found)) + "/" + str(len(GEMINI_NEEDED))
+    if missing:
+        extra += " (الناقص: " + " · ".join(missing) + ")"
+    return ok, message + extra
 
 
 def openai(creds):
