@@ -8,6 +8,7 @@ import json
 import app_log
 from providers import store
 from plugins import PLUGINS
+from plugins.base import Plugin
 from plugins.custom import TEMPLATE, JsonPlugin, parse_spec
 
 import publish_api
@@ -41,6 +42,7 @@ def _row(key, plugin, data, off, custom):
         "key": key, "name": plugin.name, "icon": getattr(plugin, "icon", "◆"),
         "auth": getattr(plugin, "auth", "token"), "state": getattr(plugin, "state", "ready"),
         "mode": getattr(plugin, "mode_label", ""), "canRead": bool(getattr(plugin, "read", None)),
+        "canProbe": plugin.probe.__func__ is not Plugin.probe if hasattr(plugin, "probe") else False,
         "permission": {"ok": ok, "message": message},
         "kind": getattr(plugin, "kind", ""),
         "media": bool(getattr(plugin, "media", False)),
