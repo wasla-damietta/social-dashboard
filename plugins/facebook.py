@@ -6,6 +6,7 @@ GRAPH = "https://graph.facebook.com/v21.0"
 
 class Facebook(Plugin):
     key, name, kind, limit = "facebook", "فيسبوك (صفحة)", "api", 63206
+    icon, auth = "f", "token"
     media = "image"
     fields = [("token", "رمز وصول الصفحة", True),
               ("page", "معرّف الصفحة (Page ID)", False)]
