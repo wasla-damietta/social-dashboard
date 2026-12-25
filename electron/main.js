@@ -407,6 +407,79 @@ ipcMain.handle("browser:capture", async () => {
   }
 });
 
+/* ── مساعد المتصفح: بيقرا الصفحة اللي قدام المستخدم وينفّذ خطوة واحدة في المرة ── */
+const SNAPSHOT_SCRIPT = `(() => {
+  const clean = (t) => String(t || "").replace(/\\s+/g, " ").trim();
+  const fields = [];
+  document.querySelectorAll("input, textarea, select").forEach((el) => {
+    if (el.type === "hidden" || el.disabled) return;
+    const i = fields.length;
+    el.setAttribute("data-sc-i", String(i));
+    fields.push({ i, tag: el.tagName.toLowerCase(), type: el.type || "", name: el.name || "",
+                  placeholder: el.placeholder || "", label: el.getAttribute("aria-label") || "",
+                  value: String(el.value || "").slice(0, 80) });
+  });
+  const buttons = [];
+  document.querySelectorAll("button, a, [role=button], input[type=submit]").forEach((el) => {
+    const text = clean(el.innerText || el.value || el.getAttribute("aria-label")).slice(0, 60);
+    if (!text) return;
+    const i = buttons.length;
+    el.setAttribute("data-sc-b", String(i));
+    buttons.push({ i, text });
+  });
+  const body = document.body ? document.body.innerText : "";
+  return { url: location.href, title: document.title,
+           text: body.replace(/\\n{3,}/g, "\\n\\n").slice(0, 6000),
+           fields: fields.slice(0, 40), buttons: buttons.slice(0, 60) };
+})()`;
+
+ipcMain.handle("browser:snapshot", async () => {
+  if (!view) return { ok: false, message: "المتصفح الداخلي مش مفتوح" };
+  try {
+    const info = await view.webContents.executeJavaScript(SNAPSHOT_SCRIPT, true);
+    return { ok: true, ...info };
+  } catch (error) {
+    return { ok: false, message: error.message };
+  }
+});
+
+ipcMain.handle("browser:act", async (_e, action) => {
+  if (!view) return { ok: false, message: "المتصفح الداخلي مش مفتوح" };
+  const kind = String((action && action.kind) || "");
+  const index = Number((action && action.i) || 0);
+  try {
+    if (kind === "fill") {
+      const value = String((action && action.value) || "");
+      const done = await view.webContents.executeJavaScript(`(() => {
+        const el = document.querySelector('[data-sc-i="${index}"]');
+        if (!el) return false;
+        el.focus();
+        el.value = ${JSON.stringify(value)};
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        return true;
+      })()`, true);
+      return { ok: !!done, kind, i: index, url: view.webContents.getURL() };
+    }
+    if (kind === "click") {
+      const done = await view.webContents.executeJavaScript(`(() => {
+        const el = document.querySelector('[data-sc-b="${index}"]');
+        if (!el) return false;
+        el.scrollIntoView({ block: "center" });
+        el.click();
+        return true;
+      })()`, true);
+      return { ok: !!done, kind, i: index, url: view.webContents.getURL() };
+    }
+    if (kind === "back") { view.webContents.navigationHistory.goBack(); return { ok: true, kind }; }
+    if (kind === "forward") { view.webContents.navigationHistory.goForward(); return { ok: true, kind }; }
+    if (kind === "reload") { view.webContents.reload(); return { ok: true, kind }; }
+    return { ok: false, message: "خطوة مش معروفة: " + kind };
+  } catch (error) {
+    return { ok: false, message: error.message };
+  }
+});
+
 ipcMain.on("browser:show", (_event, visible, box) => {
   if (visible && !view) createBrowserView();
   layoutBrowser(visible, box);
