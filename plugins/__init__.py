@@ -4,6 +4,8 @@ from .discord import Discord
 from .facebook import Facebook
 from .instagram import Instagram
 from .mastodon import Mastodon
+from .metaads import MetaAds
+from .gworkspace import GoogleWorkspace
 from .reddit import Reddit
 from .telegram import Telegram
 from .threads import Threads
@@ -16,4 +18,4 @@ from .custom import JsonPlugin, TEMPLATE, describe, parse_spec, plugin_key
 
 PLUGINS = {p.key: p for p in (Telegram(), Facebook(), Instagram(), TikTok(), YouTube(),
                               Bluesky(), Mastodon(), Discord(), X(), Threads(), WhatsApp(),
-                              Reddit())}
+                              Reddit(), MetaAds(), GoogleWorkspace())}
