@@ -127,6 +127,20 @@ def execute(payload):
 
     names = {"facebook": "فيسبوك", "telegram": "تليجرام", "youtube": "يوتيوب",
              "instagram": "إنستجرام", "tiktok": "تيك توك", "x": "إكس"}
+    # أي منصة ناقصة بيانات → لينك آمن لمرة واحدة (مش سؤال في الشات)
+    link = ""
+    for step in steps:
+        if step["status"] != "needCreds":
+            continue
+        try:
+            import secure_link
+            made = secure_link.start({"platform": step["platform"]})
+            if made.get("ok"):
+                link = made["url"]
+                step["message"] = step["message"] + " — افتح اللينك الآمن وحط البيانات مرة واحدة."
+                break
+        except Exception:  # noqa: BLE001
+            pass
     lines = []
     for step in steps:
         name = names.get(step["platform"], step["platform"])
@@ -137,5 +151,5 @@ def execute(payload):
         else:
             lines.append("❌ " + name + " — " + (step["message"] or "فشل"))
     app_log.log("chat.execute", kind=kind, steps=len(steps))
-    return {"ok": True, "handled": True, "kind": kind, "steps": steps,
+    return {"ok": True, "handled": True, "kind": kind, "steps": steps, "secureLink": link,
             "report": "\n".join(lines) if lines else "مفيش حاجة اتنفّذت"}
