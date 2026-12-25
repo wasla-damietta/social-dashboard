@@ -4,6 +4,7 @@ import base64
 import io as _io
 import wave
 
+from . import quota
 from .base import AUDIO, IMAGE, TEXT, Media, Model, Provider, ProviderError, api_key, check, http
 
 API = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
@@ -21,6 +22,18 @@ def ratio_for(width, height):
     return best[2]
 
 
+def _checked(kind, response):
+    """check() + عدّاد الحصة: نجاح يزوّد العدّاد، و429 يتسجّل كحد مقيس."""
+    try:
+        result = check(response, "Gemini")
+    except ProviderError as error:
+        if error.cause == "quota":
+            quota.record_quota_hit(kind)
+        raise
+    quota.record(kind)
+    return result
+
+
 class Gemini(Provider):
     key, name = "gemini", "Google Gemini"
     site = "aistudio.google.com/apikey"
@@ -35,14 +48,14 @@ class Gemini(Provider):
     help = "مفتاح مجاني من Google AI Studio. في الخطة المجانية قد تستخدم Google المحتوى لتحسين خدماتها."
 
     def chat(self, creds, system, turns, model=None):
-        response = check(http("POST", API.format(model or self.default_model(TEXT)),
+        response = _checked("text", http("POST", API.format(model or self.default_model(TEXT)),
                               headers={"x-goog-api-key": api_key(creds.get("key")),
                                        "content-type": "application/json"},
                               json={"systemInstruction": {"parts": [{"text": system}]},
                                     "contents": [
                                         {"role": "model" if role == "assistant" else "user",
                                          "parts": [{"text": text}]} for role, text in turns],
-                                    "generationConfig": {"maxOutputTokens": 1200}}), "Gemini")
+                                    "generationConfig": {"maxOutputTokens": 1200}}))
         try:
             parts = (response.json()["candidates"][0]["content"]["parts"]) or []
             text = "".join(p.get("text", "") for p in parts).strip()
@@ -58,10 +71,10 @@ class Gemini(Provider):
         body = {"contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {"responseModalities": ["IMAGE"],
                                      "imageConfig": {"aspectRatio": ratio_for(width, height)}}}
-        response = check(http("POST", API.format(model or "gemini-2.5-flash-image"),
-                              headers={"x-goog-api-key": api_key(creds.get("key")),
-                                       "content-type": "application/json"},
-                              json=body), "Gemini")
+        response = _checked("image", http("POST", API.format(model or "gemini-2.5-flash-image"),
+                                          headers={"x-goog-api-key": api_key(creds.get("key")),
+                                                   "content-type": "application/json"},
+                                          json=body))
         try:
             parts = (response.json()["candidates"][0]["content"]["parts"]) or []
         except (KeyError, IndexError, TypeError, ValueError):
@@ -88,10 +101,10 @@ class Gemini(Provider):
                 "generationConfig": {"responseModalities": ["AUDIO"],
                                      "speechConfig": {"voiceConfig": {
                                          "prebuiltVoiceConfig": {"voiceName": voice or "Kore"}}}}}
-        response = check(http("POST", API.format(model or "gemini-2.5-flash-preview-tts"),
-                              headers={"x-goog-api-key": api_key(creds.get("key")),
-                                       "content-type": "application/json"},
-                              json=body), "Gemini")
+        response = _checked("audio", http("POST", API.format(model or "gemini-2.5-flash-preview-tts"),
+                                          headers={"x-goog-api-key": api_key(creds.get("key")),
+                                                   "content-type": "application/json"},
+                                          json=body))
         try:
             parts = (response.json()["candidates"][0]["content"]["parts"]) or []
         except (KeyError, IndexError, TypeError, ValueError):
