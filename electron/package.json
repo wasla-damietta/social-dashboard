@@ -1,6 +1,6 @@
 {
   "name": "socialcounter-desktop",
-  "version": "0.1.39",
+  "version": "0.1.40",
   "description": "Social Counter — واجهة Electron مع محرك بايثون محلي",
   "main": "main.js",
   "private": true,
@@ -47,9 +47,11 @@
         "releaseType": "prerelease"
       }
     ],
-    "artifactName": "SocialCounter-${version}-${arch}.${ext}"
+    "artifactName": "SocialCounter-${version}-${arch}.${ext}",
+    "copyright": "Mohamed ELSHARKAWY 2026©"
   },
   "dependencies": {
     "electron-updater": "^6.3.9"
-  }
+  },
+  "author": "Mohamed ELSHARKAWY"
 }
