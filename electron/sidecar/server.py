@@ -30,6 +30,7 @@ import link_api  # noqa: E402
 import google_link  # noqa: E402
 import publish_assistant  # noqa: E402
 import chat_actions  # noqa: E402
+import auto_refresh  # noqa: E402
 import secure_link  # noqa: E402
 import youtube_upload  # noqa: E402
 import accounts_api  # noqa: E402
@@ -331,6 +332,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(publish_assistant.history())
         if path == "/chat/alerts":
             return self._send(chat_actions.alerts())
+        if path == "/reports/auto":
+            return self._send(auto_refresh.status())
+        if path == "/reports/changes":
+            return self._send(auto_refresh.take_changes())
         if path == "/quota":
             try:
                 import providers.quota as gemini_quota
@@ -434,6 +439,8 @@ class Handler(BaseHTTPRequestHandler):
                   "/link/session/clear": link_api.clear,
                   "/studio/generate": studio_api.generate,
                   "/studio/test": studio_api.test_media,
+                  "/reports/auto": auto_refresh.set_settings,
+                  "/reports/auto/run": auto_refresh.run,
                   "/studio/translate": studio_api.translate,
                   "/accounts/list": accounts_api.list_accounts,
                   "/accounts/add": accounts_api.add_account,
@@ -474,6 +481,10 @@ def main():
         accounts_api.ensure_profile({"name": "ADHAM", "switch": False})
     except Exception as error:  # noqa: BLE001 - مش حرج
         app_log.log("profile.ensure.error", error=str(error)[:120])
+    try:  # التحديث الدوري للأرقام
+        auto_refresh.start()
+    except Exception as error:  # noqa: BLE001 - مش حرج
+        app_log.log("auto_refresh.start.error", error=str(error)[:120])
     try:  # أي مهمة اتقطعت في نصها تتعلّم كده بدل ما تفضل شغالة
         orchestrator.recover()
     except Exception as error:  # noqa: BLE001 - الاستعادة مش حرجة
