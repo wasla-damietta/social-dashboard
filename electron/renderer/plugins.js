@@ -150,6 +150,67 @@
     }
 
     /* إضافة وصفية جديدة */
+    /* كارت تليجرام: ربط + فحص البوت + اختيار القناة + إرسال تجريبي */
+    const tgCard = el("div", "card");
+    const tgHead = el("div", "card-head");
+    tgHead.appendChild(el("h3", "", "✈ تليجرام — ربط وإرسال تجريبي"));
+    tgCard.appendChild(tgHead);
+    const tgBody = el("div", "card-body");
+    const tgState = el("p", "hint small", "");
+    const tgChatInput = el("input");
+    tgChatInput.placeholder = "@channel أو معرّف القناة";
+    const tgChats = el("select");
+    tgBody.appendChild(tgState);
+    tgBody.appendChild(tgChatInput);
+    tgBody.appendChild(tgChats);
+    const tgActions = el("div", "home-actions");
+    const tgTest = el("button", "ghost small", "افحص البوت");
+    const tgChannels = el("button", "ghost small", "هات القنوات");
+    const tgSend = el("button", "primary small", "إرسال تجريبي");
+    tgActions.appendChild(tgTest);
+    tgActions.appendChild(tgChannels);
+    tgActions.appendChild(tgSend);
+    tgBody.appendChild(tgActions);
+    tgCard.appendChild(tgBody);
+    host.appendChild(tgCard);
+
+    async function paintTelegram() {
+      const status = await api.sidecarCall("/telegram/status", "GET");
+      tgState.textContent = status.hasToken
+        ? "البوت محفوظ" + (status.chat ? " · القناة: " + status.chat : " · لسه مفيش قناة محددة")
+        : "مفيش توكن بوت — اضغط «اربط بلينك آمن» في كارت تليجرام تحت، أو الصق التوكن في الحقل.";
+      tgChatInput.value = status.chat || "";
+    }
+    tgTest.addEventListener("click", async () => {
+      tgTest.disabled = true;
+      const result = await api.sidecarCall("/telegram/test", "POST", {});
+      tgTest.disabled = false;
+      toast(host, result.ok ? ("البوت شغال: " + result.bot) : (result.message || "الفحص فشل"), !result.ok);
+    });
+    tgChannels.addEventListener("click", async () => {
+      const result = await api.sidecarCall("/telegram/chats", "POST", {});
+      tgChats.innerHTML = "";
+      for (const item of result.items || []) {
+        const option = document.createElement("option");
+        option.value = item.id;
+        option.textContent = item.title;
+        tgChats.appendChild(option);
+      }
+      if (!(result.items || []).length) toast(host, result.message || "مفيش قنوات ظاهرة — ابعت رسالة في القناة الأول", true);
+    });
+    tgChats.addEventListener("change", () => { tgChatInput.value = tgChats.value; });
+    tgSend.addEventListener("click", async () => {
+      const chat = (tgChatInput.value || "").trim();
+      if (chat) await api.sidecarCall("/telegram/save", "POST", { chat });
+      tgSend.disabled = true;
+      const result = await api.sidecarCall("/telegram/post", "POST",
+        { caption: "اختبار من Social Counter ✅", media: "" });
+      tgSend.disabled = false;
+      toast(host, result.ok ? ("اتبعت: " + (result.url || "تمام")) : (result.message || "الإرسال فشل"), !result.ok);
+      paintTelegram();
+    });
+    paintTelegram();
+
     const addCard = el("div", "card");
     const addHead = el("div", "card-head");
     addHead.appendChild(el("h3", "", "أضف إضافة وصفية"));
