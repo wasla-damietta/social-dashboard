@@ -566,6 +566,50 @@ ipcMain.handle("browser:clear-all", async () => {
   }
 });
 
+/* ── تصدير التقارير: CSV بالعربي، وPDF من نفس كروم التطبيق (خط عربي مظبوط) ── */
+ipcMain.handle("report:export", async (_event, payload) => {
+  const kind = String((payload && payload.kind) || "csv");
+  const name = String((payload && payload.name) || "تقرير").replace(/[\\/:*?"<>|]/g, "-").slice(0, 60);
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+  const folder = path.join(app.getPath("userData"), "exports");
+  try {
+    fs.mkdirSync(folder, { recursive: true });
+  } catch (error) {
+    return { ok: false, message: "مش قادر أعمل مجلد التصدير" };
+  }
+  if (kind === "csv") {
+    const target = path.join(folder, name + "-" + stamp + ".csv");
+    try {
+      // BOM عشان إكسل يفتح العربي صح
+      fs.writeFileSync(target, "\ufeff" + String((payload && payload.csv) || ""), "utf8");
+      return { ok: true, path: target, message: "اتصدّر CSV" };
+    } catch (error) {
+      return { ok: false, message: error.message };
+    }
+  }
+  if (kind === "pdf") {
+    const target = path.join(folder, name + "-" + stamp + ".pdf");
+    const html = String((payload && payload.html) || "");
+    let printer = null;
+    try {
+      printer = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
+      await printer.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      const pdf = await printer.webContents.printToPDF({
+        printBackground: true, pageSize: "A4", margins: { marginType: "custom",
+          top: 0.5, bottom: 0.5, left: 0.4, right: 0.4 },
+      });
+      fs.writeFileSync(target, pdf);
+      return { ok: true, path: target, message: "اتصدّر PDF" };
+    } catch (error) {
+      return { ok: false, message: error.message };
+    } finally {
+      if (printer && !printer.isDestroyed()) printer.destroy();
+    }
+  }
+  return { ok: false, message: "نوع تصدير مش معروف" };
+});
+
 ipcMain.on("browser:show", (_event, visible, box) => {
   if (visible && !view) createBrowserView();
   layoutBrowser(visible, box);
