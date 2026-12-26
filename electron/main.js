@@ -100,6 +100,19 @@ ipcMain.handle("dialog:pickFile", async () => {
    (sidecar /files/read و /files/list). لو حد نادى المسار القديم بيرجع رسالة واضحة. */
 ipcMain.handle("shell:openPath", async () => "");
 
+/* الاستثناء الوحيد: زرار الدعم في «عن التطبيق». بنفتح بريد الجهاز (mailto)
+   أو لينك تليجرام بس، وأي حاجة تانية بترجع مرفوضة. */
+ipcMain.handle("shell:openExternal", async (_event, url) => {
+  const target = String(url || "").trim();
+  let parsed = null;
+  try { parsed = new URL(target); } catch { return { ok: false, message: "لينك مش صالح" }; }
+  const isMail = parsed.protocol === "mailto:";
+  const isTelegram = parsed.protocol === "https:" && parsed.hostname === "t.me";
+  if (!isMail && !isTelegram) return { ok: false, message: "اللينك ده مش مسموح" };
+  await shell.openExternal(target);
+  return { ok: true, url: target };
+});
+
 /* المشاركة من المعرض: مسار في الحافظة، الصورة نفسها في الحافظة، أو إظهار الملف
    في مجلده. مفيش فتح الملف ببرنامج برّه التطبيق. */
 ipcMain.handle("media:copyText", async (_event, value) => {
