@@ -326,6 +326,7 @@ function createWindow() {
     minHeight: 680,
     backgroundColor: "#070B2A",
     title: "Social Counter",
+    icon: path.join(__dirname, process.platform === "win32" ? "adham.ico" : "adham.png"),
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true },
   });
   win.loadFile(path.join(__dirname, "renderer", "index.html"),
