@@ -80,9 +80,9 @@ def post_json(url, payload, headers=None):
     return response
 
 
-def get_json(url, params=None):
+def get_json(url, params=None, headers=None):
     try:
-        response = httpx.get(url, params=params or {}, timeout=30)
+        response = httpx.get(url, params=params or {}, headers=headers or {}, timeout=30)
     except httpx.HTTPError:
         raise PublishError("تعذر الاتصال بالإنترنت")
     if response.status_code in (401, 403):
