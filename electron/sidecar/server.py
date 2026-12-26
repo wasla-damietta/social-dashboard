@@ -31,6 +31,7 @@ import google_link  # noqa: E402
 import publish_assistant  # noqa: E402
 import chat_actions  # noqa: E402
 import auto_refresh  # noqa: E402
+import telegram_bot  # noqa: E402
 import secure_link  # noqa: E402
 import youtube_upload  # noqa: E402
 import accounts_api  # noqa: E402
@@ -332,6 +333,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(publish_assistant.history())
         if path == "/chat/alerts":
             return self._send(chat_actions.alerts())
+        if path == "/telegram/status":
+            return self._send(telegram_bot.status())
         if path == "/reports/auto":
             return self._send(auto_refresh.status())
         if path == "/reports/changes":
@@ -451,6 +454,10 @@ class Handler(BaseHTTPRequestHandler):
                   "/plugins/add": plugins_api.add,
                   "/plugins/delete": plugins_api.delete,
                   "/plugins/check": plugins_api.check,
+                  "/telegram/save": telegram_bot.save,
+                  "/telegram/test": telegram_bot.test,
+                  "/telegram/chats": telegram_bot.chats,
+                  "/telegram/post": telegram_bot.post,
                   "/providers/model": set_pick,
                   "/providers/add-compatible": add_compatible,
                   "/providers/drop-compatible": drop_compatible,
