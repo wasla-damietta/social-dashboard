@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld("api", {
   evalInBrowser: (script) => ipcRenderer.invoke("browser:eval", script),
   browserSnapshot: () => ipcRenderer.invoke("browser:snapshot"),
   browserAct: (action) => ipcRenderer.invoke("browser:act", action),
+  exportReport: (payload) => ipcRenderer.invoke("report:export", payload),
   browserHistory: () => ipcRenderer.invoke("browser:history"),
   clearHistory: (payload) => ipcRenderer.invoke("browser:history/clear", payload),
   clearSiteData: (payload) => ipcRenderer.invoke("browser:clear-site", payload),
