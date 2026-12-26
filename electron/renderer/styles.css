@@ -1004,3 +1004,13 @@ button.small { height: 30px; padding: 0 var(--s3); font-size: var(--fs-label); f
 }
 .agent-line { color: #cfe9ff; }
 .agent-line.bad { color: #ff9d9d; }
+
+/* عن التطبيق: سطر الحقوق */
+.about-copy {
+  margin: 0 0 var(--s2);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: .4px;
+  direction: ltr;
+  text-align: right;
+}
