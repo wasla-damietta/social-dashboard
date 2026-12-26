@@ -39,6 +39,59 @@
     bar.appendChild(state);
     box.appendChild(bar);
 
+    /* تصدير التقرير: CSV لإكسل، وPDF بنفس خط التطبيق */
+    const exportRow = el("div", "add-row");
+    const exportCsv = el("button", "ghost small", "تصدير CSV");
+    const exportPdf = el("button", "ghost small", "تصدير PDF");
+    exportRow.appendChild(exportCsv);
+    exportRow.appendChild(exportPdf);
+    box.appendChild(exportRow);
+
+    let lastData = { rows: [] };
+
+    function csvText(rows) {
+      const head = ["المنصة", "الحساب", "متابعين", "بوستات", "مشاهدات", "لايكات", "كومنتات", "دخل", "آخر تحديث"];
+      const lines = [head.join(",")];
+      for (const row of rows) {
+        const cells = [row.platform, row.name, row.followers, row.posts, row.views,
+                       row.likes, row.comments, row.income, row.updated];
+        lines.push(cells.map((cell) => {
+          const text = cell === null || cell === undefined ? "" : String(cell);
+          return /[",\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+        }).join(","));
+      }
+      return lines.join("\n");
+    }
+
+    function pdfHtml(rows) {
+      const head = ["المنصة", "الحساب", "متابعين", "بوستات", "مشاهدات", "لايكات", "دخل", "آخر تحديث"];
+      const body = rows.map((row) => "<tr>" + [row.platform, row.name, row.followers, row.posts,
+        row.views, row.likes, row.income, row.updated].map((cell) =>
+        "<td>" + (cell === null || cell === undefined ? "—" : String(cell)) + "</td>").join("") + "</tr>").join("");
+      return "<!doctype html><html dir=rtl><meta charset=utf-8><style>" +
+        "body{font-family:'Almarai','Segoe UI',Tahoma,sans-serif;padding:24px;color:#111}" +
+        "h1{font-size:20px;margin:0 0 4px}p{color:#555;font-size:12px;margin:0 0 16px}" +
+        "table{width:100%;border-collapse:collapse;font-size:12px}" +
+        "th,td{border:1px solid #ccc;padding:6px;text-align:right}" +
+        "th{background:#f2f4ff}" +
+        "</style><h1>تقرير الأرقام — Social Counter</h1><p>" +
+        new Date().toLocaleString("ar-EG") + "</p><table><tr>" +
+        head.map((h) => "<th>" + h + "</th>").join("") + "</tr>" + body + "</table></html>";
+    }
+
+    exportCsv.addEventListener("click", async () => {
+      const result = await window.api.exportReport(
+        { kind: "csv", name: "تقرير-الأرقام", csv: csvText(lastData.rows || []) });
+      toast(host, result.ok ? ("اتصدّر: " + result.path) : (result.message || "التصدير فشل"), !result.ok);
+    });
+    exportPdf.addEventListener("click", async () => {
+      exportPdf.disabled = true;
+      const result = await window.api.exportReport(
+        { kind: "pdf", name: "تقرير-الأرقام", html: pdfHtml(lastData.rows || []) });
+      exportPdf.disabled = false;
+      toast(host, result.ok ? ("اتصدّر: " + result.path) : (result.message || "التصدير فشل"), !result.ok);
+    });
+
     /* التحديث الدوري: كل كام ساعة يقرا الأرقام لوحده، والتغيير بيظهر كفقاعة في الشات. */
     const autoBox = el("div", "add-row");
     const autoLabel = el("span", "path-label", "تحديث دوري");
@@ -84,6 +137,7 @@
     host.appendChild(box);
 
     function paint(data) {
+      lastData = data || { rows: [] };
       totalsRow.innerHTML = "";
       for (const metric of data.metrics || []) {
         const cell = el("div", "total-card");
