@@ -223,6 +223,48 @@
     if (!(data.items || []).length) {
       box.appendChild(el("p", "empty", "مفيش محتوى محفوظ لسه."));
     }
+    const preview = el("div", "card studio-preview");
+    preview.hidden = true;
+    box.appendChild(preview);
+
+    async function showPreview(item) {
+      preview.innerHTML = "";
+      preview.hidden = false;
+      const head = el("div", "card-head");
+      head.appendChild(el("h3", "", item.title));
+      head.appendChild(el("span", "muted small",
+        item.kind + " · " + bytes(item.size) + " · " + (item.createdAt || "")));
+      preview.appendChild(head);
+      const body = el("div", "card-body");
+      const file = await api.sidecarCall("/files/read?path=" + encodeURIComponent(item.path), "GET");
+      if (!file.ok) {
+        body.appendChild(el("p", "hint", file.message || "مش قادر أقرا الملف"));
+      } else if (file.kind === "image") {
+        const image = el("img", "studio-image");
+        image.src = file.dataUrl;
+        body.appendChild(image);
+      } else if (file.kind === "audio") {
+        const player = el("audio");
+        player.controls = true;
+        player.src = file.dataUrl;
+        body.appendChild(player);
+      } else if (file.kind === "video") {
+        const player = el("video");
+        player.controls = true;
+        player.style.maxWidth = "100%";
+        player.src = file.dataUrl;
+        body.appendChild(player);
+      } else if (file.body !== undefined) {
+        const pre = el("pre", "small", String(file.body).slice(0, 4000));
+        body.appendChild(pre);
+      }
+      const close = el("button", "ghost small", "إخفاء");
+      close.addEventListener("click", () => { preview.hidden = true; });
+      body.appendChild(close);
+      preview.appendChild(body);
+      preview.scrollIntoView({ block: "nearest" });
+    }
+
     const grid = el("div", "media-grid");
     for (const item of data.items || []) {
       const card = el("div", "media-card");
@@ -230,8 +272,10 @@
       card.appendChild(el("span", "muted", item.kind + " · " + bytes(item.size) + " · " + (item.createdAt || "")));
       if (!item.exists) card.appendChild(el("span", "warn", "الملف مش موجود على الجهاز"));
       const actions = el("div", "add-row");
-      const open = el("button", "mini", "افتح");
-      open.addEventListener("click", () => window.SCOpenFile(item.path));
+      const open = el("button", "mini", "اعرض");
+      open.addEventListener("click", () => { showPreview(item); });
+      const external = el("button", "mini", "افتح في المجلد");
+      external.addEventListener("click", () => window.SCOpenFile(item.path));
       const del = el("button", "mini danger", "احذف");
       del.addEventListener("click", async () => {
         if (!confirm("تحذف العنصر من المكتبة؟ (الملف نفسه مش بيتحذف من الجهاز)")) return;
@@ -240,6 +284,7 @@
         renderLibrary(host);
       });
       actions.appendChild(open);
+      actions.appendChild(external);
       actions.appendChild(del);
       card.appendChild(actions);
       grid.appendChild(card);
