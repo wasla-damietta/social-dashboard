@@ -125,6 +125,8 @@ def post(payload):
     """نشر نص/صورة/فيديو على القناة المحددة."""
     payload = payload or {}
     saved = _bot()
+    if not saved["token"]:
+        return {"ok": False, "message": "مفيش توكن بوت تليجرام محفوظ — حطه من كارت تليجرام"}
     chat = (payload.get("chat") or saved["chat"] or "").strip()
     if not chat:
         return {"ok": False, "message": "مفيش قناة محددة — اختار القناة الأول"}
