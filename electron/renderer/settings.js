@@ -6,7 +6,7 @@
   const ABOUT_COPY = "Mohamed ELSHARKAWY 2026\u00a9";
   const SUPPORT_EMAIL = "agayb.elbahr@gmail.com";
   const SUPPORT_SUBJECT = "\u062f\u0639\u0645 Socialverse";
-  const TELEGRAM_HANDLE = "@username"; /* ← بدّلها لما يوزر تليجرام يبان */
+  const TELEGRAM_HANDLE = "@SocialvSupportBot"; /* ← يوزر بوت الدعم */
 
   function el(tag, cls, text) {
     const node = document.createElement(tag);
@@ -332,17 +332,13 @@
       if (sent && sent.ok) toast(host, "فتحتلك البريد بموضوع: " + SUPPORT_SUBJECT);
       else toast(host, (sent && sent.message) || "مش قادر أفتح برنامج البريد", true);
     });
-    const tgBtn = el("button", "mini", "افتح تليجرام " + TELEGRAM_HANDLE);
-    if (TELEGRAM_HANDLE.replace(/^@/, "") === "username") {
-      tgBtn.disabled = true;
-      tgBtn.title = "هيتفعّل لما يوزر تليجرام يتحط";
-    } else {
-      tgBtn.addEventListener("click", async () => {
-        const link = "https://t.me/" + TELEGRAM_HANDLE.replace(/^@/, "");
-        const sent = await (api.openExternal ? api.openExternal(link) : Promise.resolve({ ok: false }));
-        if (!(sent && sent.ok)) toast(host, (sent && sent.message) || "مش قادر أفتح اللينك", true);
-      });
-    }
+    const tgBtn = el("button", "mini", "تليجرام " + TELEGRAM_HANDLE);
+    tgBtn.addEventListener("click", async () => {
+      const link = "https://t.me/" + TELEGRAM_HANDLE.replace(/^@/, "");
+      const sent = await (api.openExternal ? api.openExternal(link) : Promise.resolve({ ok: false }));
+      if (sent && sent.ok) toast(host, "فتحتلك تليجرام على " + TELEGRAM_HANDLE);
+      else toast(host, (sent && sent.message) || "مش قادر أفتح اللينك", true);
+    });
     aboutRow.appendChild(mailBtn);
     aboutRow.appendChild(tgBtn);
     aboutCard.body.appendChild(aboutRow);
