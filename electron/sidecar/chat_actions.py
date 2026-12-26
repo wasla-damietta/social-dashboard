@@ -286,6 +286,21 @@ def alerts(_payload=None):
                           "hint": "افتح «مساعد النشر ← الجدول»: شوف السبب، أعد المحاولة، أو الغيها."})
             break
     try:
+        import auto_refresh
+        pending = auto_refresh.take_changes({}).get("items") or []
+        if pending:
+            lines = []
+            for item in pending[-4:]:
+                sign = "+" if item["diff"] > 0 else ""
+                lines.append(item["name"] + ": " + item["label"] + " " + sign + str(item["diff"])
+                             + " (" + str(item["to"]) + ")")
+            items.append({"key": "stats:" + str(int(pending[-1].get("to") or 0)) + ":" + str(len(pending)),
+                          "level": "warn",
+                          "text": "أرقام اتغيرت — " + " · ".join(lines),
+                          "hint": "افتح «المحتوى والتقارير» تشوف التفاصيل."})
+    except Exception:  # noqa: BLE001 - الإنذارات مش حرجة
+        pass
+    try:
         import providers.quota as gemini_quota
         state = gemini_quota.summary()
         last_error = state.get("lastError") or {}
