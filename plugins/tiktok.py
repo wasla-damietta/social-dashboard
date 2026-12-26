@@ -1,5 +1,5 @@
 """تيك توك: نشر فيديو برابط عام عبر Content Posting API."""
-from .base import Plugin, PublishError, post_json
+from .base import Plugin, PublishError, get_json, post_json
 
 API = "https://open.tiktokapis.com/v2"
 
@@ -11,6 +11,15 @@ class TikTok(Plugin):
     fields = [("token", "رمز وصول TikTok (OAuth)", True)]
     help = ("تيك توك ينشر فيديو فقط: ضع رابط فيديو عاماً (mp4) في خانة الوسائط. "
             "يحتاج تطبيقاً معتمداً من TikTok، وغير المعتمد يُنشر له كمسودة خاصة.")
+
+    def probe(self, creds):
+        body = get_json(f"{API}/user/info/", {"fields": "open_id,display_name"},
+                        {"authorization": "Bearer " + str((creds or {}).get("token") or "")})
+        error = (body.get("error") or {}).get("code") or ""
+        if error and error != "ok":
+            raise PublishError("تيك توك رفض التوكن (" + str(error) + ")")
+        user = (body.get("data") or {}).get("user") or {}
+        return True, "التوكن شغال: " + str(user.get("display_name") or user.get("open_id") or "")
 
     def publish(self, creds, text, media=""):
         self.check(text)
