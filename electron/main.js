@@ -278,6 +278,13 @@ function createBrowserView() {
     if (win && !win.isDestroyed()) win.webContents.send("browser:auth", { clear: true });
   };
   view.webContents.on("did-start-navigation", authNote);
+  view.webContents.on("did-finish-load", () => {
+    try {
+      rememberVisit(view.webContents.getURL(), view.webContents.getTitle());
+    } catch (error) {
+      // مش حرج
+    }
+  });
   if (win) win.contentView.addChildView(view);  // لازم يتضاف للنافذة وإلا مش بيترسم
   return view;
 }
@@ -475,6 +482,85 @@ ipcMain.handle("browser:act", async (_e, action) => {
     if (kind === "forward") { view.webContents.navigationHistory.goForward(); return { ok: true, kind }; }
     if (kind === "reload") { view.webContents.reload(); return { ok: true, kind }; }
     return { ok: false, message: "خطوة مش معروفة: " + kind };
+  } catch (error) {
+    return { ok: false, message: error.message };
+  }
+});
+
+/* ── سجل التصفح وإدارة الجلسة: كله جوه التطبيق، مفيش متصفح برّه ── */
+function historyPath() {
+  return path.join(app.getPath("userData"), "browser-history.json");
+}
+
+function loadHistory() {
+  try {
+    const raw = fs.readFileSync(historyPath(), "utf8");
+    const items = JSON.parse(raw);
+    return Array.isArray(items) ? items : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function saveHistory(items) {
+  try {
+    fs.writeFileSync(historyPath(), JSON.stringify(items.slice(-300), null, 1), "utf8");
+  } catch (error) {
+    // السجل مش حرج
+  }
+}
+
+function rememberVisit(url, title) {
+  if (!url || !/^https?:/i.test(url)) return;
+  const items = loadHistory().filter((item) => item.url !== url);
+  const now = new Date();
+  const pad = (value) => String(value).padStart(2, "0");
+  const at = now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate()) +
+    " " + pad(now.getHours()) + ":" + pad(now.getMinutes());
+  items.push({ url, title: title || "", at });
+  saveHistory(items);
+}
+
+ipcMain.handle("browser:history", () => loadHistory().slice().reverse());
+
+ipcMain.handle("browser:history/clear", (_event, payload) => {
+  const wanted = String((payload && payload.url) || "");
+  if (!wanted) {
+    saveHistory([]);
+    return { ok: true, count: 0 };
+  }
+  const items = loadHistory().filter((item) => item.url !== wanted);
+  saveHistory(items);
+  return { ok: true, count: items.length };
+});
+
+ipcMain.handle("browser:clear-site", async (_event, payload) => {
+  const raw = String((payload && payload.url) || (view ? view.webContents.getURL() : ""));
+  if (!raw) return { ok: false, message: "مفيش صفحة مفتوحة" };
+  let origin = "";
+  try {
+    origin = new URL(raw).origin;
+  } catch (error) {
+    return { ok: false, message: "رابط غير مفهوم" };
+  }
+  try {
+    await browserSession().clearStorageData({ origin });
+    await browserSession().clearCache();
+    if (view) view.webContents.reload();
+    return { ok: true, origin, message: "اتمسحت بيانات " + origin };
+  } catch (error) {
+    return { ok: false, message: error.message };
+  }
+});
+
+ipcMain.handle("browser:clear-all", async () => {
+  try {
+    await browserSession().clearStorageData();
+    await browserSession().clearCache();
+    await browserSession().clearAuthCache();
+    saveHistory([]);
+    if (view) view.webContents.loadURL("about:blank");
+    return { ok: true, message: "اتمسحت كل الكوكيز والبيانات والسجل" };
   } catch (error) {
     return { ok: false, message: error.message };
   }
