@@ -38,6 +38,45 @@
     bar.appendChild(refresh);
     bar.appendChild(state);
     box.appendChild(bar);
+
+    /* التحديث الدوري: كل كام ساعة يقرا الأرقام لوحده، والتغيير بيظهر كفقاعة في الشات. */
+    const autoBox = el("div", "add-row");
+    const autoLabel = el("span", "path-label", "تحديث دوري");
+    const autoToggle = el("button", "ghost small", "…");
+    const autoHours = el("input");
+    autoHours.type = "number";
+    autoHours.min = "1";
+    autoHours.max = "168";
+    autoHours.style.maxWidth = "80px";
+    const autoInfo = el("span", "hint small", "");
+    autoBox.appendChild(autoLabel);
+    autoBox.appendChild(autoToggle);
+    autoBox.appendChild(el("span", "hint small", "كل"));
+    autoBox.appendChild(autoHours);
+    autoBox.appendChild(el("span", "hint small", "ساعة"));
+    autoBox.appendChild(autoInfo);
+    box.appendChild(autoBox);
+
+    async function paintAuto() {
+      const status = await api.sidecarCall("/reports/auto", "GET");
+      if (!status || !status.ok) { autoBox.hidden = true; return; }
+      autoToggle.textContent = status.enabled ? "شغال — أوقفه" : "متوقف — شغّله";
+      autoHours.value = String(Math.round(status.hours || 6));
+      autoInfo.textContent = status.lastRun
+        ? "آخر قراءة " + status.lastRun + " · الجاية " + status.nextRun
+        : "لسه ما اشتغلش";
+    }
+    autoToggle.addEventListener("click", async () => {
+      const status = await api.sidecarCall("/reports/auto", "GET");
+      await api.sidecarCall("/reports/auto", "POST",
+        { enabled: !(status && status.enabled), hours: Number(autoHours.value) || 6 });
+      paintAuto();
+    });
+    autoHours.addEventListener("change", async () => {
+      await api.sidecarCall("/reports/auto", "POST", { hours: Number(autoHours.value) || 6 });
+      paintAuto();
+    });
+    paintAuto();
     const totalsRow = el("div", "totals");
     const table = el("div", "table");
     box.appendChild(totalsRow);
