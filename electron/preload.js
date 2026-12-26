@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld("api", {
   pickFolder: () => ipcRenderer.invoke("dialog:pickFolder"),
   pickFile: () => ipcRenderer.invoke("dialog:pickFile"),
   openPath: (target) => ipcRenderer.invoke("shell:openPath", target),
+  openExternal: (url) => ipcRenderer.invoke("shell:openExternal", url),
   copyText: (value) => ipcRenderer.invoke("media:copyText", value),
   copyImage: (filePath) => ipcRenderer.invoke("media:copyImage", filePath),
   showInFolder: (filePath) => ipcRenderer.invoke("media:showInFolder", filePath),
