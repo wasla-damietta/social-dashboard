@@ -231,6 +231,50 @@ window.SCOpenAssistant = async (id) => {
   }
 };
 
+/* سجل التصفح وإدارة الجلسة — كل حاجة جوه التطبيق */
+const historyBtn = document.getElementById("browser-history-btn");
+if (historyBtn) {
+  const historyBox = document.getElementById("browser-history");
+  historyBtn.addEventListener("click", async () => {
+    const items = await window.api.browserHistory();
+    historyBox.innerHTML = "";
+    if (!(items || []).length) {
+      historyBox.appendChild(Object.assign(document.createElement("div"), {
+        className: "agent-line", textContent: "مفيش سجل لسه",
+      }));
+    }
+    for (const item of (items || []).slice(0, 40)) {
+      const row = document.createElement("div");
+      row.className = "agent-line";
+      const link = document.createElement("button");
+      link.className = "link";
+      link.textContent = (item.title || item.url).slice(0, 60);
+      link.addEventListener("click", () => open(item.url));
+      row.appendChild(link);
+      row.appendChild(Object.assign(document.createElement("span"), {
+        className: "muted small",
+        textContent: " · " + String(item.at || "").slice(0, 16).replace("T", " "),
+      }));
+      historyBox.appendChild(row);
+    }
+    historyBox.hidden = !historyBox.hidden;
+  });
+
+  document.getElementById("browser-clear-site").addEventListener("click", async () => {
+    const url = await window.api.currentUrl();
+    if (!url) { showBanner("مفيش صفحة مفتوحة"); return; }
+    if (!confirm("هتمسح كوكيز وبيانات الموقع ده بس. تكمّل؟")) return;
+    const result = await window.api.clearSiteData({ url });
+    showBanner(result.ok ? result.message : ("مش قادر: " + (result.message || "")));
+  });
+
+  document.getElementById("browser-clear-all").addEventListener("click", async () => {
+    if (!confirm("هتمسح كل الكوكيز والبيانات والسجل — يعني هتسجّل دخول المنصات من الأول. تكمّل؟")) return;
+    const result = await window.api.clearAllBrowserData();
+    showBanner(result.ok ? result.message : ("مش قادر: " + (result.message || "")));
+  });
+}
+
 const agentRunBtn = document.getElementById("agent-run");
 if (agentRunBtn) {
   agentRunBtn.addEventListener("click", () => { browserAgentRun(); });
