@@ -326,7 +326,6 @@ function createWindow() {
     minHeight: 680,
     backgroundColor: "#070B2A",
     title: "Social Counter",
-    icon: path.join(__dirname, process.platform === "win32" ? "adham.ico" : "adham.png"),
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true },
   });
   win.loadFile(path.join(__dirname, "renderer", "index.html"),
@@ -709,6 +708,35 @@ ipcMain.handle("update:releases", () => ({
   autoCheck: false,
   note: "الفحص التلقائي مقفول. نزّل النسخة الجديدة من صفحة الإصدارات.",
 }));
+
+/* قناة التحديث: بنسأل GitHub عن الـrelease المعلّم «latest» ونقارنه بالنسخة اللي شغالة.
+   القراءة من غير توكن، ومرة واحدة في كل تشغيل. */
+function compareVersions(a, b) {
+  const left = String(a || "").split(".").map((part) => parseInt(part, 10) || 0);
+  const right = String(b || "").split(".").map((part) => parseInt(part, 10) || 0);
+  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
+    const one = left[i] || 0;
+    const two = right[i] || 0;
+    if (one !== two) return one > two ? 1 : -1;
+  }
+  return 0;
+}
+
+ipcMain.handle("update:latest", async () => {
+  const current = versionInfo().version || app.getVersion();
+  try {
+    const response = await fetch(
+      "https://api.github.com/repos/wasla-damietta/social-dashboard/releases/latest",
+      { headers: { "User-Agent": "socialcounter-desktop", Accept: "application/vnd.github+json" } });
+    if (!response.ok) return { ok: false, current, message: "GitHub رد " + response.status };
+    const data = await response.json();
+    const latest = String(data.tag_name || "").replace(/^v/, "");
+    return { ok: true, current, latest, newer: compareVersions(latest, current) > 0,
+             url: data.html_url || updater.RELEASES_PAGE };
+  } catch (error) {
+    return { ok: false, current, message: error.message };
+  }
+});
 
 ipcMain.handle("update:check", async () => {
   const autoUpdater = updaterModule();
