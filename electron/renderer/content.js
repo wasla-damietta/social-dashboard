@@ -184,6 +184,10 @@
                          unsupported: "مش متاح", empty: "لسه ما اتقريتش" };
         statusCell.appendChild(el("span", "chip small " + (row.state === "ok" ? "ok" : "warn"),
           labels[row.state] || row.state || "—"));
+        if (row.stale) {
+          statusCell.appendChild(el("span", "chip small warn", "قديم"));
+          statusCell.title = "آخر تحديث قبل " + Math.round(row.ageHours) + " ساعة";
+        }
         if (row.reason) statusCell.appendChild(el("span", "hint small", row.reason));
         if (row.state !== "ok" && (row.fields || []).length) {
           const set = el("button", "mini", "حط البيانات");
