@@ -223,7 +223,15 @@
       box.appendChild(el("strong", "metric-value", num(value)));
       box.appendChild(el("span", "metric-label", label));
       let note = "غير متاحة";
-      if (key === "comments" && value === null) note = "مفتاح YouTube API";
+      if (key === "comments") {
+        const withComments = rows.filter((r) => r.comments !== null && r.comments !== undefined);
+        const withoutComments = rows.filter((r) => r.comments === null || r.comments === undefined);
+        if (value === null) note = "محتاج توكن أو API";
+        else if (withoutComments.length) {
+          const names = [...new Set(withoutComments.map((r) => plat(r.key)[0]))];
+          note = "جزئي — ناقص " + names.slice(0, 2).join("، ") + (names.length > 2 ? " وغيرها" : "");
+        } else note = "من " + withComments.length + " حساب";
+      }
       else if (key === "followers" && value !== null) note = "مجموع المتابعين";
       else if (value !== null) note = "من " + [...new Set(rows.map((r) => plat(r.key)[0]))].slice(0, 2).join("، ");
       box.appendChild(el("span", "metric-note", note));
