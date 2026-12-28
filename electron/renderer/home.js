@@ -185,14 +185,24 @@
     body.appendChild(head);
 
     /* 4. بانر الحالة */
+    const staleCount = rows.filter((row) => row.stale).length;
     const banner = el("div", "home-status");
     banner.appendChild(el("span", "check", "✓"));
     const bannerText = el("div", "home-status-text");
     const summary = !linked.length ? "اربط حسابك الأول من «ربط حساب جديد»"
-      : "الأرقام متزامنة · " + linked.length + " منصات";
+      : (staleCount ? "الأرقام محتاجة تحديث · " + staleCount + " منصات قديمة"
+                     : "الأرقام متزامنة · " + linked.length + " منصات");
     bannerText.appendChild(el("strong", "", summary));
     bannerText.appendChild(el("span", "muted", "آخر تحديث: " + lastUpdate(rows)));
     banner.appendChild(bannerText);
+    if (staleCount) {
+      const fix = el("button", "link", "حدّث الأرقام");
+      fix.addEventListener("click", async () => {
+        fix.disabled = true;
+        try { await api.sidecarCall("/reports/refresh", "POST", {}); } finally { render(host); }
+      });
+      banner.appendChild(fix);
+    }
     body.appendChild(banner);
 
     /* 5. دوائر المنصات */
@@ -279,6 +289,8 @@
       }
       item.appendChild(stats);
       if (row.error) item.appendChild(el("span", "warn small", "غير مباشر · آخر قراءة معروفة: " + (row.updated || "—")));
+      if (row.stale) item.appendChild(el("span", "warn small",
+        "قديم · آخر تحديث قبل " + Math.round(row.ageHours) + " ساعة"));
       return item;
     });
     if (detailCards.length) detail.body.appendChild(grid(detailCards, 3));
