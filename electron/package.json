@@ -1,6 +1,6 @@
 {
   "name": "socialcounter-desktop",
-  "version": "0.1.42",
+  "version": "0.1.43",
   "description": "Social Counter — واجهة Electron مع محرك بايثون محلي",
   "main": "main.js",
   "private": true,
@@ -20,9 +20,7 @@
       "preload.js",
       "updater.js",
       "renderer/**",
-      "bookmarks.json",
-      "adham.ico",
-      "adham.png"
+      "bookmarks.json"
     ],
     "extraResources": [
       {
@@ -34,15 +32,12 @@
       "target": [
         "nsis",
         "portable"
-      ],
-      "icon": "adham.ico"
+      ]
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "SocialCounter-Setup-${version}.${ext}",
-      "installerIcon": "adham.ico",
-      "uninstallerIcon": "adham.ico"
+      "artifactName": "SocialCounter-Setup-${version}.${ext}"
     },
     "publish": [
       {
