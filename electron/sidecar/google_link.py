@@ -27,7 +27,7 @@ CHANNEL_URL = "https://www.googleapis.com/youtube/v3/channels"
 SCOPES = ["https://www.googleapis.com/auth/youtube.readonly"]
 
 _state = {"server": None, "thread": None, "code": "", "error": "", "state": "",
-          "verifier": "", "redirect": "", "started": 0}
+          "verifier": "", "redirect": "", "started": 0, "workspace": None}
 
 
 def _snapshot():
@@ -116,7 +116,8 @@ def start(_payload=None):
     state = secrets.token_urlsafe(16)
 
     _state.update({"server": server, "code": "", "error": "", "state": state,
-                   "verifier": verifier, "redirect": redirect, "started": time.time()})
+                   "verifier": verifier, "redirect": redirect, "started": time.time(),
+                   "workspace": (store.workspace_id(), store.is_legacy_workspace())})
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     _state["thread"] = thread
@@ -143,6 +144,8 @@ def stop(_payload=None):
 
 def finish(payload=None):
     """يبدّل الكود بتوكن، ويجيب بيانات القناة، ويحفظ الحساب."""
+    if _state.get("workspace") and _state["workspace"] != (store.workspace_id(), store.is_legacy_workspace()):
+        return {"ok": False, "message": "ربط جوجل ده بدأ لمستخدم محلي تاني — ابدأه من حسابك الحالي"}
     creds = client()
     if not creds["id"] or not creds["secret"]:
         return {"ok": False, "message": "محتاج Client ID و Client secret الأول"}
@@ -188,7 +191,7 @@ def finish(payload=None):
     if not isinstance(accounts, dict):
         accounts = snapshot["accounts"] = {}
     accounts["youtube"] = {"name": channel or "قناة يوتيوب", "handle": channel_id,
-                           "profile": "shared", "linked_at": time.strftime("%Y-%m-%d %H:%M"),
+                           "profile": store.workspace_id() or "shared", "linked_at": time.strftime("%Y-%m-%d %H:%M"),
                            "google": True}
     _save(snapshot)
     stop(None)

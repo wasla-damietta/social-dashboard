@@ -1,4 +1,4 @@
-/* المدير العام: عقدة في النص، والمزوّدين والمساعدين حواليها بخطوط حقيقية،
+/* Muse المدير: عقدة في النص، والمزوّدين والمساعدين حواليها بخطوط حقيقية،
    وكل عقدة بتفتح اللوحة الأصلية بتاعتها. مفيش canvas — SVG بيتحسب مع كل رسم. */
 (function () {
   const api = window.api;
@@ -26,23 +26,472 @@
     return "M " + x1 + " " + y1 + " C " + mid + " " + y1 + ", " + mid + " " + y2 + ", " + x2 + " " + y2;
   }
 
+
+  function registryStatus(item) {
+    return item.status || (item.connected ? "connected" : item.configured ? "configured" : "missing");
+  }
+  function registryStatusLabel(status) {
+    return {
+      connected: "مربوط", configured: "مُعدّ", missing: "محتاج ربط",
+      setup_required: "محتاج إعداد", not_connected: "مش مربوط جوه التطبيق",
+      share_only: "يدوي/مشاركة", manual: "يدوي", read_only: "قراءة بس",
+      disabled: "موقوف", wip: "قيد التنفيذ", catalog: "كتالوج فقط",
+    }[status] || status || "غير معروف";
+  }
+  async function registryCard() {
+    const boxCard = el("div", "card");
+    const head = el("div", "card-head");
+    head.appendChild(el("h3", "", "مركز البلجينات والأدوات المربوطة"));
+    head.appendChild(el("p", "hint",
+      "الحالة دي خاصة بالمستخدم الحالي. الدخول/الموافقة في متصفحك الخارجي، والإدارة بعد الربط جوه التطبيق. روابط الكتالوج مش معناها إن الأداة مربوطة، وClaude مش هيختار أداة مش جاهزة."));
+    boxCard.appendChild(head);
+    const body = el("div", "card-body");
+    const controls = el("div", "registry-controls");
+    const search = el("input");
+    search.type = "search"; search.placeholder = "دوّر باسم البلجن أو الأداة…";
+    search.setAttribute("aria-label", "بحث البلجينات والأدوات");
+    const category = el("select"); category.setAttribute("aria-label", "تصنيف الأدوات");
+    const statusFilter = el("select"); statusFilter.setAttribute("aria-label", "حالة الأدوات");
+    controls.append(search, category, statusFilter);
+    body.appendChild(controls);
+    const grid = el("div", "registry-grid");
+    body.appendChild(grid);
+    boxCard.appendChild(body);
+
+    const data = await api.sidecarCall("/manager/registry", "GET");
+    const items = data.items || data.tools || [];
+    const categories = [...new Set(items.map((item) => item.category || item.group || "أدوات"))];
+    category.appendChild(el("option", "", "كل التصنيفات"));
+    category.children[0].value = "";
+    for (const value of categories) {
+      const option = el("option", "", value); option.value = value; category.appendChild(option);
+    }
+    const statuses = [...new Set(items.map(registryStatus))];
+    statusFilter.appendChild(el("option", "", "كل الحالات"));
+    statusFilter.children[0].value = "";
+    for (const value of statuses) {
+      const option = el("option", "", registryStatusLabel(value)); option.value = value;
+      statusFilter.appendChild(option);
+    }
+
+    const draw = () => {
+      const query = search.value.trim().toLowerCase();
+      grid.innerHTML = "";
+      const shown = items.filter((item) => {
+        const hay = [item.name, item.id, item.key, item.category, item.group, item.description, item.line]
+          .filter(Boolean).join(" ").toLowerCase();
+        return (!query || hay.includes(query)) &&
+          (!category.value || (item.category || item.group || "أدوات") === category.value) &&
+          (!statusFilter.value || registryStatus(item) === statusFilter.value);
+      });
+      if (!shown.length) grid.appendChild(el("p", "empty", "مفيش نتائج مطابقة."));
+      for (const item of shown) {
+        const status = registryStatus(item);
+        const cardNode = el("article", "registry-card");
+        const titleRow = el("div", "pc-head");
+        titleRow.appendChild(el("strong", "", item.name || item.id || item.key));
+        titleRow.appendChild(el("span", "chip small status-" + status, item.statusLabel || registryStatusLabel(status)));
+        cardNode.appendChild(titleRow);
+        cardNode.appendChild(el("span", "muted small", item.category || item.group || "أدوات"));
+        if (item.description || item.line) cardNode.appendChild(el("p", "hint small", item.description || item.line));
+        const caps = item.capabilities || item.access || [];
+        if (caps.length) cardNode.appendChild(el("p", "small", "القدرات: " + caps.join(" · ")));
+        const meta = [];
+        if (item.requiredRole) meta.push("الدور: " + item.requiredRole);
+        if (item.approvalRequired) meta.push("محتاج موافقة قبل التنفيذ");
+        if (item.costRisk) meta.push("تكلفة/رصيد: " + item.costRisk);
+        if (item.lastVerifiedAt || item.lastVerified) meta.push("آخر تحقق: " + (item.lastVerifiedAt || item.lastVerified));
+        if (meta.length) cardNode.appendChild(el("p", "muted small", meta.join(" · ")));
+        if (item.lastError) cardNode.appendChild(el("p", "auth-error", item.lastError));
+        if (item.setupStep || item.nextStep || (item.linking && item.linking.nextStep)) {
+          cardNode.appendChild(el("p", "hint small", "الخطوة الجاية: " +
+            (item.setupStep || item.nextStep || item.linking.nextStep)));
+        }
+        if (item.linking) {
+          cardNode.appendChild(el("p", "muted small",
+            item.linking.loginBrowser === "external"
+              ? "الدخول/الموافقة: متصفح خارجي · الإدارة: متصفح داخلي"
+              : "الإعداد/الإدارة: جوه التطبيق بحقول آمنة"));
+        }
+        const actions = el("div", "actions");
+        const go = (section) => document.querySelector('#nav button[data-id="' + section + '"]')?.click();
+        const connect = el("button", "mini", status === "connected" || status === "configured" ? "إدارة الربط" : "ربط/إعداد");
+        connect.addEventListener("click", async () => {
+          connect.disabled = true;
+          try {
+            const plan = await api.sidecarCall("/connections/action", "POST",
+              { id: item.id, action: "connect", approved: true });
+            const descriptor = plan.descriptor || plan.action || plan;
+            if (descriptor && (plan.externalUrl || descriptor.externalUrl) && api.openExternal) {
+              await api.openExternal((plan.externalUrl || descriptor.externalUrl), "auth");
+              alert(descriptor.message || "اتفتح الدخول في متصفحك الخارجي. كمّل وارجع هنا للتحقق.");
+              return;
+            }
+            if (descriptor && (plan.section || descriptor.section)) { go((plan.section || descriptor.section)); return; }
+          } catch (error) { /* fallback below */ }
+          finally { connect.disabled = false; }
+          if (item.key === "facebook") go("settings");
+          else if (item.category === "ai_providers") go("providers");
+          else if (item.category === "meta_tools") go("meta");
+          else if (item.category === "plugins") go("plugins");
+          else if (item.category === "internal") go((item.metadata && item.metadata.section) || "hub");
+          else if (item.url) window.SCOpenUrl && window.SCOpenUrl(item.url);
+          else go("plugins");
+        });
+        actions.appendChild(connect);
+        if (item.category === "plugins") {
+          const test = el("button", "mini", "اختبار");
+          test.addEventListener("click", async () => {
+            const result = await api.sidecarCall("/plugins/check", "POST", { key: item.key || item.id });
+            test.textContent = result.ok ? "شغال" : "فيه مشكلة";
+            test.title = result.message || "";
+          });
+          actions.appendChild(test);
+          if (status === "connected" || status === "configured") {
+            const disconnect = el("button", "mini danger", "فصل");
+            disconnect.addEventListener("click", async () => {
+              if (!confirm("تفصل بيانات ربط " + (item.name || item.key) + " من مساحتك؟")) return;
+              const result = await api.sidecarCall("/plugins/disconnect", "POST", { key: item.key || item.id });
+              if (result.ok) render(document.getElementById("hub-panel"));
+              else alert(result.message || "فشل الفصل");
+            });
+            actions.appendChild(disconnect);
+          }
+        }
+        cardNode.appendChild(actions);
+        grid.appendChild(cardNode);
+      }
+    };
+    search.addEventListener("input", draw);
+    category.addEventListener("change", draw);
+    statusFilter.addEventListener("change", draw);
+    draw();
+    return boxCard;
+  }
+
+
+  async function connectionCard() {
+    const boxCard = el("div", "card");
+    const head = el("div", "card-head");
+    head.appendChild(el("h3", "", "اربط بالشات واكتشف أدوات جديدة"));
+    head.appendChild(el("p", "hint",
+      "قول لـ Muse: «اربط يوتيوب» أو «اربط فيسبوك». هيتحقق من الحالة ويجهّز الطريق الرسمي؛ الدخول/الموافقة خارجي، والإدارة داخلي، والمفاتيح في حقول آمنة مش في الشات."));
+    boxCard.appendChild(head);
+    const body = el("div", "card-body");
+    const row = el("div", "row");
+    const input = el("input"); input.placeholder = "مثال: اربط تيك توك / ابحث عن أدوات جديدة للنشر";
+    input.setAttribute("aria-label", "طلب ربط أو اكتشاف أدوات");
+    const btn = el("button", "primary small", "جهّز الربط");
+    const out = el("div", "hint");
+    row.append(input, btn); body.append(row, out);
+    btn.addEventListener("click", async () => {
+      if (!input.value.trim()) return;
+      btn.disabled = true; out.textContent = "Muse بيتحقق من الحالة والطريق الرسمي…";
+      try {
+        const result = await api.sidecarCall("/connections/intent", "POST", { message: input.value.trim(), approved: true });
+        out.textContent = result.reply || result.nextStep || result.message || "اتجهزت خطة الربط.";
+        const descriptor = result.descriptor || result.action || result;
+        if ((result.externalUrl || descriptor.externalUrl) && api.openExternal) {
+          const opened = await api.openExternal((result.externalUrl || descriptor.externalUrl), "auth");
+          out.textContent += " " + (opened.message || "اتفتح الدخول خارجيًا؛ ارجع هنا بعد الموافقة للتحقق.");
+        } else if ((result.section || descriptor.section)) {
+          document.querySelector('#nav button[data-id="' + (result.section || descriptor.section) + '"]')?.click();
+        }
+      } catch (error) { out.textContent = "تعذر تجهيز الربط: " + error.message; }
+      finally { btn.disabled = false; }
+    });
+    const discoverRow = el("div", "row");
+    const spec = el("textarea");
+    spec.placeholder = "اختياري: الصق رابط وثائق رسمي أو مواصفة Custom JSON لفحصها بأمان قبل أي تثبيت";
+    spec.setAttribute("aria-label", "رابط أو مواصفة أداة جديدة");
+    const validate = el("button", "mini", "افحص كمسودة");
+    const specOut = el("p", "hint small");
+    validate.addEventListener("click", async () => {
+      validate.disabled = true;
+      try {
+        const result = await api.sidecarCall("/connections/discovery/validate", "POST",
+          { input: spec.value.trim() });
+        specOut.textContent = result.message || result.summary ||
+          (result.ok ? "المسودة صالحة وموقوفة لحد موافقة الأدمن على التثبيت/التفعيل." : "المسودة مرفوضة.");
+      } catch (error) { specOut.textContent = error.message; }
+      finally { validate.disabled = false; }
+    });
+    discoverRow.append(spec, validate); body.append(discoverRow, specOut);
+    boxCard.appendChild(body);
+    return boxCard;
+  }
+
+  async function automationCard() {
+    const boxCard = el("div", "card");
+    const head = el("div", "card-head");
+    head.appendChild(el("h3", "", "توليد ونشر تلقائي داخل قواعد معتمدة"));
+    head.appendChild(el("p", "hint",
+      "الأتمتة ما تشتغلش إلا داخل قاعدة وحدود توافق عليها: موضوع/منصة/حساب/معدل/ميزانية/مصدر/ملصق AI. أي خروج عن القاعدة أو نتيجة غير مؤكدة بيوقف للموافقة والتحقق."));
+    boxCard.appendChild(head);
+    const body = el("div", "card-body");
+    const status = el("div", "hint", "بجيب قواعد الأتمتة…");
+    body.appendChild(status);
+    const form = el("div", "registry-controls");
+    const name = el("input"); name.placeholder = "اسم القاعدة";
+    const topic = el("input"); topic.placeholder = "الموضوعات (بفاصلة)";
+    const platform = el("input"); platform.placeholder = "المنصات (facebook, telegram…)";
+    const maxDay = el("input"); maxDay.type = "number"; maxDay.min = "1"; maxDay.value = "3";
+    maxDay.setAttribute("aria-label", "أقصى منشورات في اليوم");
+    const budget = el("input"); budget.type = "number"; budget.min = "0"; budget.step = "0.01"; budget.value = "0";
+    budget.setAttribute("aria-label", "حد الميزانية اليومي");
+    form.append(name, topic, platform, maxDay, budget);
+    body.appendChild(form);
+    const actions = el("div", "actions");
+    const save = el("button", "mini", "احفظ مسودة قاعدة");
+    const dry = el("button", "mini", "معاينة Dry-run");
+    const out = el("p", "hint small");
+    const payload = () => ({ rule: {
+      name: name.value.trim() || "قاعدة أتمتة",
+      topics: topic.value.split(",").map((x) => x.trim()).filter(Boolean),
+      platforms: platform.value.split(",").map((x) => x.trim()).filter(Boolean),
+      maxPostsPerDay: Number(maxDay.value || 3),
+      budgetCapPerDay: Number(budget.value || 0),
+      requireSourceLink: true, requireAiLabel: true, storyCompanion: false, contentTypes: ["post"],
+      accounts: platform.value.split(",").map((x) => x.trim()).filter(Boolean),
+      allowedPlugins: platform.value.split(",").map((x) => x.trim()).filter(Boolean),
+      allowedTools: ["chat", "publish"], budgetCapPerRun: Number(budget.value || 0),
+      hashtags: ["#أوكسجين"],
+      language: "ar-EG", duplicateCheck: true,
+    }});
+    save.addEventListener("click", async () => {
+      const result = await api.sidecarCall("/automation/rules/save", "POST", payload());
+      out.textContent = result.message || (result.ok
+        ? "اتحفظت مسودة. لازم مالك/أدمن يعتمدها قبل أي تشغيل تلقائي."
+        : "تعذر الحفظ.");
+      load();
+    });
+    dry.addEventListener("click", async () => {
+      const result = await api.sidecarCall("/automation/dry-run", "POST", payload());
+      out.textContent = result.message || result.summary ||
+        (result.ok ? "المعاينة جاهزة من غير نشر أو صرف." : "المعاينة وقفت عند بوابة سياسة.");
+    });
+    actions.append(save, dry); body.append(actions, out);
+    async function load() {
+      try {
+        const data = await api.sidecarCall("/automation", "GET");
+        const rules = data.rulesList || (Array.isArray(data.rules) ? data.rules : []) || data.items || [];
+        status.innerHTML = "";
+        if (!rules.length) status.textContent = "مفيش قواعد أتمتة لسه في مساحتك.";
+        for (const rule of rules) {
+          const line = el("div", "row");
+          line.appendChild(el("span", "", (rule.name || rule.id) + " · " + (rule.status || "draft") +
+            " · حد يومي " + (rule.maxPostsPerDay || "—")));
+          const approve = el("button", "mini", "اعتماد");
+          approve.addEventListener("click", async () => {
+            const result = await api.sidecarCall("/automation/rules/approve", "POST", { id: rule.id });
+            out.textContent = result.message || (result.ok ? "اتعتمدت القاعدة." : "تعذر الاعتماد.");
+            load();
+          });
+          const pause = el("button", "mini", rule.status === "paused" ? "استئناف" : "إيقاف مؤقت");
+          pause.addEventListener("click", async () => {
+            const route = rule.status === "paused" ? "/automation/rules/resume" : "/automation/rules/pause";
+            const result = await api.sidecarCall(route, "POST", { id: rule.id });
+            out.textContent = result.message || (result.ok ? "اتحدثت حالة القاعدة." : "تعذر التحديث.");
+            load();
+          });
+          const kill = el("button", "mini danger", "Kill switch");
+          kill.addEventListener("click", async () => {
+            if (!confirm("توقف القاعدة فورًا؟")) return;
+            const result = await api.sidecarCall("/automation/rules/kill", "POST", { id: rule.id });
+            out.textContent = result.message || (result.ok ? "اتوقفت القاعدة." : "تعذر الإيقاف.");
+            load();
+          });
+          line.append(approve, pause, kill);
+          status.appendChild(line);
+        }
+        const runs = data.runsList || (Array.isArray(data.runs) ? data.runs : []);
+        if (runs.length) status.appendChild(el("p", "muted small",
+          "آخر تشغيلات: " + runs.slice(0, 5).map((r) => r.status || r.id).join(" · ")));
+      } catch (error) { status.textContent = "تعذر تحميل الأتمتة: " + error.message; }
+    }
+    load();
+    boxCard.appendChild(body);
+    return boxCard;
+  }
+
+  async function replyCard() {
+    const boxCard = el("div", "card");
+    const head = el("div", "card-head");
+    head.appendChild(el("h3", "", "رد المساعد حسب الصفحة ونوع الرسالة"));
+    head.appendChild(el("p", "hint",
+      "تعليقات الصفحة: auto داخل قاعدة معتمدة فقط. رسائل الصفحة: auto لFAQ/نية معتمدة وغير كده مسودة. واتساب/ماسنجر/تليجرام الشخصي: مسودة وموافقة دائماً. التصعيد يلغي auto."));
+    boxCard.appendChild(head);
+    const body = el("div", "card-body");
+    const status = el("div", "hint", "بجيب قواعد وطابور الردود…");
+    const out = el("p", "hint small");
+    const form = el("div", "registry-controls");
+    const platform = el("input"); platform.placeholder = "المنصة (facebook/telegram)";
+    const pageId = el("input"); pageId.placeholder = "معرف الصفحة/الحساب";
+    const modeComment = el("select");
+    const modeMessage = el("select");
+    for (const [sel, label] of [[modeComment, "تعليقات"], [modeMessage, "رسائل"]]) {
+      for (const value of ["off", "draft", "auto"]) {
+        const opt = el("option", "", label + ": " + value); opt.value = value; sel.appendChild(opt);
+      }
+      sel.value = "draft";
+    }
+    const keywords = el("input"); keywords.placeholder = "كلمات/نوايا (بفاصلة)";
+    form.append(platform, pageId, modeComment, modeMessage, keywords);
+    const actions = el("div", "actions");
+    const save = el("button", "mini", "احفظ مسودة قاعدة رد");
+    save.addEventListener("click", async () => {
+      const result = await api.sidecarCall("/reply/save_rule", "POST", {
+        name: "قاعدة رد " + (platform.value || "صفحة"),
+        sources: [{ platform: platform.value.trim() || "facebook",
+                    pageId: pageId.value.trim(),
+                    modes: { comment: modeComment.value, message: modeMessage.value } }],
+        keywords: keywords.value.split(",").map((x) => x.trim()).filter(Boolean),
+        language: "ar-EG",
+      });
+      out.textContent = result.message || (result.ok
+        ? "اتحفظت مسودة؛ اعتماد مالك/أدمن قبل auto." : "تعذر الحفظ.");
+      load();
+    });
+    actions.appendChild(save);
+    body.append(status, form, actions, out);
+    async function load() {
+      try {
+        const [st, rules, queue] = await Promise.all([
+          api.sidecarCall("/reply/status", "GET"),
+          api.sidecarCall("/reply/list_rules", "POST", {}),
+          api.sidecarCall("/reply/list_queue", "POST", { limit: 20 }),
+        ]);
+        status.innerHTML = "";
+        status.appendChild(el("p", "", "قواعد: " + ((st.rules || {}).total || 0) +
+          " · معتمدة: " + ((st.rules || {}).approved || 0) +
+          " · طابور: " + ((st.queue || {}).total || 0)));
+        for (const rule of rules.items || []) {
+          const line = el("div", "row");
+          line.appendChild(el("span", "", (rule.name || rule.id) + " · " + (rule.status || "draft")));
+          const approve = el("button", "mini", "اعتماد القاعدة");
+          approve.addEventListener("click", async () => {
+            const r = await api.sidecarCall("/reply/approve_rule", "POST", { id: rule.id });
+            out.textContent = r.message || (r.ok ? "اتعتمدت." : "تعذر الاعتماد."); load();
+          });
+          const pause = el("button", "mini", rule.paused ? "استئناف" : "إيقاف");
+          pause.addEventListener("click", async () => {
+            const r = await api.sidecarCall("/reply/pause_rule", "POST",
+              { id: rule.id, paused: !rule.paused });
+            out.textContent = r.message || "اتحدثت."; load();
+          });
+          line.append(approve, pause); status.appendChild(line);
+        }
+        for (const item of queue.items || []) {
+          const line = el("div", "row");
+          line.appendChild(el("span", "", (item.platform || "") + " " + (item.type || "") +
+            " · " + (item.decision || "") + "/" + (item.status || "") +
+            " · " + String(item.originalText || "").slice(0, 60) +
+            " ← " + String(item.proposedReply || "").slice(0, 60)));
+          if (item.status === "pending" || item.status === "approved") {
+            const send = el("button", "mini", item.manualOnly ? "معاينة يدوية" : "اعتماد وإرسال");
+            send.addEventListener("click", async () => {
+              if (!confirm("إرسال الرد ده؟\n" + (item.proposedReply || ""))) return;
+              const r = await api.sidecarCall("/reply/send", "POST",
+                { id: item.id, approved: true });
+              out.textContent = r.message || (r.ok ? "اتبعت الرد." : "تعذر الإرسال.");
+              if (r.draft) out.textContent += " المسودة: " + r.draft;
+              load();
+            });
+            const reject = el("button", "mini danger", "رفض");
+            reject.addEventListener("click", async () => {
+              await api.sidecarCall("/reply/reject_item", "POST", { id: item.id }); load();
+            });
+            line.append(send, reject);
+          }
+          status.appendChild(line);
+        }
+      } catch (error) { status.textContent = "تعذر تحميل الردود: " + error.message; }
+    }
+    load();
+    boxCard.appendChild(body);
+    return boxCard;
+  }
+
+  async function modulesCard() {
+    const boxCard = el("div", "card");
+    const head = el("div", "card-head");
+    head.appendChild(el("h3", "", "الوحدات: وارد موحد · تقويم · تحليلات · معرفة · ميديا · تنبيهات · CRM · تكاليف"));
+    head.appendChild(el("p", "hint",
+      "أساسات شغالة داخل مساحتك؛ المزامنة الحية من المنصات setup-required/API-limited حسب المنصة، والمجهول يظهر مجهول من غير اختراع أرقام أو أسعار."));
+    boxCard.appendChild(head);
+    const body = el("div", "card-body");
+    const status = el("div", "hint", "بجيب حالة الوحدات…");
+    const out = el("p", "hint small");
+    body.append(status, out);
+    const sections = [
+      ["الوارد الموحد", "/modules/list_inbox", "items"],
+      ["التقويم والحملات", "/modules/list_calendar", "items"],
+      ["المهام الأسبوعية", "/modules/weekly_tasks", null],
+      ["التحليلات", "/modules/analytics_summary", null],
+      ["معرفة العلامة", "/modules/list_brands", "items"],
+      ["المكتبة الذكية", "/modules/list_media", "items"],
+      ["التنبيهات", "/modules/list_alerts", "items"],
+      ["CRM / طلبات", "/modules/list_leads", "items"],
+      ["التكاليف والأرباح", "/modules/costs_summary", null],
+      ["طابور الخلفية", "/modules/queue_status", null],
+    ];
+    const actions = el("div", "actions");
+    for (const [label, route, key] of sections) {
+      const btn = el("button", "mini", label);
+      btn.addEventListener("click", async () => {
+        const r = await api.sidecarCall(route, "POST", {});
+        const value = key ? (r[key] || []).length + " عنصر" :
+          JSON.stringify(r).slice(0, 300);
+        out.textContent = label + ": " + (r.message || value);
+      });
+      actions.appendChild(btn);
+    }
+    const evaluate = el("button", "mini", "قيّم التنبيهات");
+    evaluate.addEventListener("click", async () => {
+      const r = await api.sidecarCall("/modules/evaluate_alerts", "POST", {});
+      out.textContent = r.message || "اتقيّمت التنبيهات من الإشارات المتاحة.";
+    });
+    const pauseQ = el("button", "mini", "إيقاف/استئناف طابور الخلفية");
+    pauseQ.addEventListener("click", async () => {
+      const st = await api.sidecarCall("/modules/queue_status", "POST", {});
+      const paused = !!(st.control && st.control.paused);
+      const r = await api.sidecarCall(
+        paused ? "/modules/resume_queue" : "/modules/pause_queue", "POST", {});
+      out.textContent = r.message || (r.ok ? "اتحدث الطابور." : "محتاج أدمن/مالك.");
+    });
+    actions.append(evaluate, pauseQ);
+    body.appendChild(actions);
+    (async () => {
+      try {
+        const st = await api.sidecarCall("/modules/status", "GET");
+        const counts = st.counts || st;
+        status.textContent = "وارد مفتوح: " + (counts.inboxOpen ?? "—") +
+          " · تنبيهات مفتوحة: " + (counts.alertsOpen ?? "—") +
+          " · متابعات CRM: " + (counts.crmFollowUpDue ?? "—") +
+          " · " + (st.note || "الوحدات جاهزة داخل مساحتك.");
+      } catch (error) { status.textContent = "تعذر تحميل الوحدات: " + error.message; }
+    })();
+    boxCard.appendChild(body);
+    return boxCard;
+  }
+
   async function render(host) {
     host.innerHTML = "";
     const head = el("div", "home-head");
     head.appendChild(el("span", "home-ico", "◉"));
     const titles = el("div", "home-titles");
-    titles.appendChild(el("strong", "", "المدير العام"));
-    titles.appendChild(el("span", "muted", "كل المزوّدين والمساعدين في مكان واحد — اضغط أي عقدة تفتح لوحتها"));
+    titles.appendChild(el("strong", "", "Muse — مدير أدوات الذكاء والمهام"));
+    titles.appendChild(el("span", "muted", "يوزّع المهام على المساعدين والبلجينات والأدوات المربوطة فعلًا في مساحتك"));
     head.appendChild(titles);
     host.appendChild(head);
 
     /* مهمة جديدة — الأوركستريتور المحلي */
     const taskCard = el("div", "card task-card");
     const taskHead = el("div", "card-head");
-    taskHead.appendChild(el("h3", "", "مهمة جديدة للمدير العام"));
+    taskHead.appendChild(el("h3", "", "مهمة جديدة لـ Muse"));
     taskCard.appendChild(taskHead);
     const taskBody = el("div", "card-body");
-    taskBody.appendChild(el("p", "hint", "اكتب الأمر، والمدير العام يقسّمه على مساعدين وينفّذ ويجمع النتيجة في ملف واحد في المكتبة."));
+    taskBody.appendChild(el("p", "hint", "اكتب الأمر، وClaude يخطط ويوزّع على المساعدين والأدوات المتاحة. النشر والصرف والحذف وتغيير الحسابات محتاج موافقتك."));
     const taskRow = el("div", "row");
     const taskInput = el("input");
     taskInput.placeholder = "مثال: اكتب بحث مختصر عن القهوة المصرية واعمل منه منشور إنستجرام";
@@ -53,6 +502,12 @@
     taskBody.appendChild(taskList);
     taskCard.appendChild(taskBody);
     host.appendChild(taskCard);
+    try { host.appendChild(await registryCard()); }
+    catch (error) { host.appendChild(el("p", "empty", "تعذّر تحميل مركز البلجينات والأدوات: " + error.message)); }
+    try { host.appendChild(await connectionCard()); } catch (error) { /* optional */ }
+    try { host.appendChild(await automationCard()); } catch (error) { /* optional */ }
+    try { host.appendChild(await replyCard()); } catch (error) { /* optional */ }
+    try { host.appendChild(await modulesCard()); } catch (error) { /* optional */ }
 
     const map = el("div", "hub-map");
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -66,15 +521,15 @@
     const right = el("div", "hub-col hub-col-prov");
     const centre = el("div", "hub-centre");
     const core = el("div", "hub-core");
-    core.appendChild(el("strong", "", "المدير العام"));
+    core.appendChild(el("strong", "", "Muse — مدير أدوات الذكاء والمهام"));
     core.appendChild(el("span", "small", "المزوّدين والمساعدين"));
     centre.appendChild(core);
     mid.append(edgeRight, right, centre, left, edgeLeft);
     const manager = el("button", "hub-manager");
     manager.appendChild(el("span", "hub-manager-ico", "◉"));
     const mgrText = el("span", "hub-manager-text");
-    mgrText.appendChild(el("strong", "", "Instinct"));
-    mgrText.appendChild(el("span", "small", "المدير العام — ياخد طلبك ويقسّمه ويسلّمه للمساعدين ويجمّع النتيجة"));
+    mgrText.appendChild(el("strong", "", "Muse"));
+    mgrText.appendChild(el("span", "small", "مسؤول أدوات الذكاء وتوزيع المهام — يخطط، يسلّم، يتابع، ويجمّع النتيجة"));
     manager.appendChild(mgrText);
     manager.addEventListener("click", () => openInstinct());
     map.append(manager, mid);
@@ -259,6 +714,19 @@
         const progress = task.progress || {};
         line.appendChild(el("span", "muted small",
           (progress.done || 0) + "/" + (progress.total || (task.steps || []).length)));
+        if (task.status === "awaiting_approval") {
+          const approve = el("button", "primary small", "موافقة وتنفيذ");
+          approve.addEventListener("click", async () => {
+            await api.sidecarCall("/tasks/approve", "POST", { id: task.id, step: task.pendingStep });
+            refreshTasks();
+          });
+          const reject = el("button", "mini danger", "رفض الخطوة");
+          reject.addEventListener("click", async () => {
+            await api.sidecarCall("/tasks/reject", "POST", { id: task.id, step: task.pendingStep });
+            refreshTasks();
+          });
+          line.append(approve, reject);
+        }
         if (task.status === "running" || task.status === "queued") {
           const stop = el("button", "link", "إيقاف");
           stop.addEventListener("click", async () => {
@@ -294,7 +762,7 @@
     const refreshTasks = async () => {
       const data = await api.sidecarCall("/tasks", "GET");
       drawTasks(data.items || []);
-      const busy = (data.items || []).some((task) => task.status === "running" || task.status === "queued");
+      const busy = (data.items || []).some((task) => ["running", "queued", "awaiting_approval"].includes(task.status));
       if (busy) runBtn.textContent = "شغالة…";
       if (busy) setTimeout(refreshTasks, 4000);
     };
@@ -374,7 +842,7 @@
     }
   }
 
-  /* ── Instinct: الباب الحقيقي للأوركستريتور (نفس محرك المراحل 1 و2) ── */
+  /* ── Muse: كونسول مدير المهام ── */
   let instPoll = null;
   let instTaskId = "";
   let instNames = {};
@@ -392,7 +860,7 @@
     const head = el("div", "inst-head");
     head.appendChild(el("span", "hub-manager-ico", "◉"));
     const titles = el("div", "inst-titles");
-    titles.appendChild(el("strong", "", "Instinct — المدير العام"));
+    titles.appendChild(el("strong", "", "Muse — مدير أدوات الذكاء والمهام"));
     titles.appendChild(el("span", "muted small", "ياخد طلبك، يخطط، يوزّع على المساعدين، يتابع كل خطوة، ويجمّع النتيجة النهائية"));
     head.appendChild(titles);
     const status = el("span", "chip", "جاهز");
@@ -507,7 +975,7 @@
       return;
     }
     instTaskId = task.id;
-    const live = ["queued", "running", "stopping"].indexOf(task.status) !== -1;
+    const live = ["queued", "running", "stopping", "awaiting_approval"].indexOf(task.status) !== -1;
     status.textContent = task.status;
     const stopBtn = instById("inst-stop");
     const resumeBtn = instById("inst-resume");
@@ -532,8 +1000,29 @@
       line.appendChild(el("span", "inst-num", String(index + 1)));
       line.appendChild(el("strong", "", nameOfRole(step.role)));
       line.appendChild(el("span", "chip small " + (step.status === "done" ? "ok" : step.status === "failed" ? "bad" : step.status === "running" ? "warn" : ""), step.status || "pending"));
-      if (step.provider) line.appendChild(el("span", "muted small", step.provider));
+      if (step.provider) line.appendChild(el("span", "muted small", step.provider + (step.model ? " · " + step.model : "")));
       card.appendChild(line);
+      const meta = [step.tool, step.plugin, step.cost !== undefined && step.cost !== null ? "التكلفة $" + step.cost : "",
+        step.estimatedCost !== undefined && step.estimatedCost !== null ? "تقدير $" + step.estimatedCost : ""]
+        .filter(Boolean).join(" · ");
+      if (meta) card.appendChild(el("div", "muted small", meta));
+      if (task.status === "awaiting_approval" && task.pendingStep === index) {
+        const approval = el("div", "approval-box");
+        approval.appendChild(el("strong", "", "محتاجة موافقتك قبل التنفيذ"));
+        if (step.approvalReason) approval.appendChild(el("span", "small", step.approvalReason));
+        const approve = el("button", "primary small", "موافقة");
+        approve.addEventListener("click", async () => {
+          await api.sidecarCall("/tasks/approve", "POST", { id: task.id, step: index });
+          pollInstinct();
+        });
+        const reject = el("button", "mini danger", "رفض");
+        reject.addEventListener("click", async () => {
+          await api.sidecarCall("/tasks/reject", "POST", { id: task.id, step: index });
+          pollInstinct();
+        });
+        approval.append(approve, reject);
+        card.appendChild(approval);
+      }
       if (step.task) card.appendChild(el("div", "inst-brief", step.task.slice(0, 220)));
       if (step.output) card.appendChild(el("div", "inst-out", step.output.slice(0, 900)));
       if (step.error) card.appendChild(el("div", "inst-err", step.error));
@@ -567,6 +1056,7 @@
   }
 
   window.SCOpenInstinct = openInstinct;
+  window.SCOpenClaudeManager = openInstinct;
 
   function openProvider(item) {
     document.querySelector('#nav button[data-id="providers"]')?.click();
@@ -582,7 +1072,7 @@
   window.SCSections.hub = function (host) {
     render(host).catch((error) => {
       host.innerHTML = "";
-      host.appendChild(el("p", "empty", "تعذّر تحميل المدير العام: " + error.message));
+      host.appendChild(el("p", "empty", "تعذّر تحميل Muse المدير: " + error.message));
     });
   };
 })();

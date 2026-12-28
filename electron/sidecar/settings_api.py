@@ -47,10 +47,10 @@ def state():
         "ok": True,
         "version": _version(),
         "platform": sys.platform,
-        "dataDir": store.folder(),
+        "dataDir": store.workspace_folder(),
         "downloadDir": snapshot.get("downloadDir") or _default_downloads(),
         "profile": snapshot.get("activeProfile") or "shared",
-        "profiles": _profiles(snapshot),
+        "profiles": [p for p in _profiles(snapshot) if p.get("id") == (snapshot.get("activeProfile") or "shared")] or _profiles(snapshot)[:1],
         "logPath": app_log.path(),
         "snapshotPath": store.snapshot_path(),
     }
@@ -97,7 +97,7 @@ def add_profile(payload):
 
 
 def backups():
-    folder = store.folder()
+    folder = store.workspace_folder()
     items = []
     try:
         names = sorted(os.listdir(folder), reverse=True)
@@ -121,7 +121,7 @@ def backups():
 
 def create_backup(_payload):
     snapshot = _snapshot()
-    folder = store.folder()
+    folder = store.workspace_folder()
     os.makedirs(folder, exist_ok=True)
     try:
         result = backup.create(snapshot=snapshot, folder=folder)

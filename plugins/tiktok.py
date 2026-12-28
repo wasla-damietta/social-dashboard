@@ -33,4 +33,5 @@ class TikTok(Plugin):
             publish_id = sent.json()["data"]["publish_id"]
         except (KeyError, TypeError, ValueError):
             raise PublishError("رد غير متوقع من تيك توك")
-        return f"أُرسل الفيديو إلى تيك توك ({publish_id})، وقد يظهر بعد المراجعة"
+        return {"message": f"أُرسل الفيديو إلى تيك توك ({publish_id})، وقد يظهر بعد المراجعة",
+                "postId": str(publish_id), "permalink": ""}

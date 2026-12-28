@@ -2,19 +2,50 @@
 
 جداول: memories (ذاكرة مشتركة مع بحث نصي كامل)، projects (مشاريع)،
 project_files (ملفات مربوطة بمشروع/مهمة)، perms (مين من المساعدين يقرأ إيه).
+
+المساحة القديمة (legacy) بتفضل على قاعدة البيانات الأصلية DB_PATH؛ أي
+مستخدم محلي تاني ليه socialverse.db معزولة جوه مجلد مساحته.
 """
 import os
 import sqlite3
+import sys
 import time
 
 import app_log
+from providers import store
 
 DB_PATH = os.path.join(os.path.expanduser("~"), ".socialcounter", "socialverse.db")
+_DEFAULT_DB_PATH = DB_PATH
+DB_NAME = "socialverse.db"
+
+
+def _default_store_folder():
+    if sys.platform.startswith("win"):
+        base = os.environ.get("APPDATA") or os.path.expanduser("~")
+        return os.path.join(base, "SocialCounter")
+    return os.path.join(os.path.expanduser("~"), ".socialcounter")
+
+
+def db_path():
+    """مسار قاعدة بيانات المساحة الحالية (legacy = المسار الأصلي بالحرف)."""
+    if not store.is_legacy_workspace():
+        return os.path.join(store.workspace_folder(), DB_NAME)
+    if DB_PATH != _DEFAULT_DB_PATH:
+        return DB_PATH  # اتغيّر صراحة (اختبارات/نقل) — نحترمه
+    if os.path.abspath(store.folder()) != os.path.abspath(_default_store_folder()):
+        # مجلد البيانات اتوجّه لمكان تاني (اختبار/بيئة بديلة)
+        return os.path.join(store.folder(), DB_NAME)
+    return DB_PATH
 
 
 def _db():
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, timeout=5)
+    target = db_path()
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    conn = sqlite3.connect(target, timeout=5)
+    try:
+        os.chmod(target, 0o600)
+    except OSError:
+        pass
     conn.row_factory = sqlite3.Row
     conn.executescript("""
         CREATE TABLE IF NOT EXISTS memories (

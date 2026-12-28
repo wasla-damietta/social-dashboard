@@ -89,7 +89,7 @@ def _adopt_orphans():
     """صور سليمة موجودة في المجلد ومش مسجّلة في الفهرس — تتضاف للمعرض."""
     items = store.load_media()
     known = {os.path.abspath(item.get("path") or "") for item in items}
-    folder = os.path.join(store.folder(), "media")
+    folder = os.path.join(store.workspace_folder(), "media")
     added = 0
     if not os.path.isdir(folder):
         return 0
@@ -166,7 +166,7 @@ def clean(_payload=None):
         store.save_media(kept)
     # ملفات تالفة على القرص مش مسجّلة في الفهرس أصلًا (بقايا كتابة قديمة).
     known = {os.path.abspath(item.get("path") or "") for item in kept}
-    folder = os.path.join(store.folder(), "media")
+    folder = os.path.join(store.workspace_folder(), "media")
     removed_orphans = 0
     if os.path.isdir(folder):
         for name in os.listdir(folder):

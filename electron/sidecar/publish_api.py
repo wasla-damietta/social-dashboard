@@ -192,9 +192,12 @@ def publish(payload):
     except Exception as error:  # noqa: BLE001
         app_log.log("publish.error", platform=key, error=str(error)[:120])
         return {"ok": False, "message": str(error) or type(error).__name__}
+    result = message if isinstance(message, dict) else {"message": message}
     post["status"] = "منشور على " + plugin.name
+    if result.get("postId"): post["post_id"] = str(result["postId"])[:200]
+    if result.get("permalink"): post["permalink"] = str(result["permalink"])[:500]
     post["published_at"] = time.strftime("%Y-%m-%d %H:%M")
     data["posts"] = items
     _save(data)
     app_log.log("publish.ok", platform=key)
-    return {"ok": True, "message": message or "اتنشر", "posts": list_posts()["items"]}
+    return {"ok": True, "message": result.get("message") or "اتنشر", "postId": result.get("postId") or "", "permalink": result.get("permalink") or "", "posts": list_posts()["items"]}

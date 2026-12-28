@@ -20,6 +20,7 @@ class Mastodon(Plugin):
         host = creds["instance"].replace("https://", "").replace("http://", "").strip("/")
         if not host or "/" in host:
             raise PublishError("اسم السيرفر غير صحيح")
-        post_json(f"https://{host}/api/v1/statuses", {"status": text},
-                  {"authorization": f"Bearer {creds['token']}"})
-        return "نُشر على Mastodon"
+        body = post_json(f"https://{host}/api/v1/statuses", {"status": text},
+                  {"authorization": f"Bearer {creds['token']}"}).json()
+        return {"message": "نُشر على Mastodon", "postId": str(body.get("id") or ""),
+                "permalink": str(body.get("url") or "")}

@@ -7,6 +7,12 @@ on:
         description: "الفرع اللي فيه كود الإلكترون"
         required: false
         default: "wasla-damietta-patch-1"
+      channel:
+        description: "قناة تحديث سطح المكتب"
+        required: false
+        default: "stable"
+        type: choice
+        options: [stable, beta]
 
 permissions:
   contents: write
@@ -53,6 +59,11 @@ jobs:
             --hidden-import accounts_api --hidden-import content_api \
             --hidden-import publish_api --hidden-import studio_api \
             --hidden-import settings_api --hidden-import chats --hidden-import secure \
+            --hidden-import local_auth --hidden-import facebook_link \
+            --hidden-import manager_registry --hidden-import connection_center \
+            --hidden-import automation --hidden-import automation_runner \
+            --hidden-import messenger_api --hidden-import reply_automation \
+            --hidden-import modules_api \
             electron/sidecar/server.py
           # PyInstaller --onedir بينتج مجلد sidecar جوه sidecar-dist؛ بنفرد محتواه
           # عشان extraResources تنسخه في resources/sidecar/sidecar.exe مباشرة
@@ -196,7 +207,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls electron/dist
-          test -f electron/dist/latest.yml || echo "WARNING: no latest.yml — auto-update metadata missing"
+          # بيانات التحديث التلقائي إلزامية لريلز سطح مكتب: فشل صريح لو ناقصة
+          test -f electron/dist/latest.yml || { echo "ERROR: latest.yml missing"; exit 1; }
+          ls electron/dist/SocialCounter-Setup-*.exe >/dev/null || { echo "ERROR: NSIS installer missing"; exit 1; }
+          ls electron/dist/*.blockmap >/dev/null || { echo "ERROR: blockmap missing"; exit 1; }
+          grep -q "^version:" electron/dist/latest.yml || { echo "ERROR: latest.yml has no version"; exit 1; }
+          grep -q "SocialCounter-Setup-" electron/dist/latest.yml || { echo "ERROR: latest.yml does not reference NSIS installer"; exit 1; }
           # الملفات بتتوسّع في مصفوفة (مش glob جوّه متغيّر — ده اللي كسر خطوة النشر قبل كده)
           FILES=(electron/dist/*.exe SocialCounter-electron-1.zip)
           [ -f electron/dist/latest.yml ] && FILES+=(electron/dist/latest.yml)
@@ -215,3 +231,16 @@ jobs:
             "${FILES[@]}" \
             --prerelease --title "Electron ${{ github.run_number }} — v$VERSION" \
             --notes "نسخة Electron للويندوز: الواجهة جديدة والمحرك بايثون جواها، ومعاها فحص إن المحرك بيقوم وبيرد"
+          # قناة تحديث متدحرجة منفصلة عن أندرويد: desktop-stable / desktop-beta
+          CHANNEL="${{ inputs.channel || 'stable' }}"
+          FEED_TAG="desktop-$CHANNEL"
+          FEED_FILES=(electron/dist/latest.yml electron/dist/SocialCounter-Setup-*.exe electron/dist/*.blockmap)
+          if gh release view "$FEED_TAG" >/dev/null 2>&1; then
+            gh release upload "$FEED_TAG" "${FEED_FILES[@]}" --clobber
+            gh release edit "$FEED_TAG" --title "Social Counter Desktop ($CHANNEL) v$VERSION" \
+              --notes "قناة تحديث سطح المكتب $CHANNEL — latest.yml + مثبت NSIS + blockmap. النسخة غير موقعة رقمياً؛ SmartScreen قد يحذر."
+          else
+            gh release create "$FEED_TAG" "${FEED_FILES[@]}" \
+              --title "Social Counter Desktop ($CHANNEL) v$VERSION" \
+              --notes "قناة تحديث سطح المكتب $CHANNEL — latest.yml + مثبت NSIS + blockmap. النسخة غير موقعة رقمياً؛ SmartScreen قد يحذر."
+          fi

@@ -1014,3 +1014,118 @@ button.small { height: 30px; padding: 0 var(--s3); font-size: var(--fs-label); f
   direction: ltr;
   text-align: right;
 }
+
+/* ---------- دخول المستخدمين المحليين + مركز البلجينات والأدوات ---------- */
+.auth-gate {
+  position: fixed; inset: 0; z-index: 200; display: grid; place-items: center;
+  padding: var(--s4); background: rgba(3, 5, 20, 0.94); backdrop-filter: blur(8px);
+}
+.auth-card {
+  width: min(440px, 100%); display: flex; flex-direction: column; gap: var(--s3);
+  padding: var(--s6); background: var(--surface); border: 1px solid var(--line);
+  border-radius: 18px; box-shadow: var(--shadow);
+}
+.auth-card h2 { margin: 0; font-size: 24px; }
+.auth-logo {
+  width: 48px; height: 48px; display: grid; place-items: center; border-radius: 14px;
+  background: linear-gradient(135deg, var(--accent), #7A3BFF); font-size: 24px;
+}
+.auth-card label { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: var(--fs-label); }
+.auth-card input, .registry-controls input, .registry-controls select {
+  min-height: 42px; padding: 8px 12px; border-radius: var(--radius-sm);
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--text);
+  font: inherit;
+}
+.auth-card input:focus, .registry-controls input:focus, .registry-controls select:focus {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+.auth-error { margin: 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--danger-soft); color: #ffb3b8; }
+.auth-submit { min-height: 44px; }
+.topbar-actions { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+.user-row, .registry-row {
+  display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap;
+  padding: var(--s2) 0; border-bottom: 1px solid var(--line-soft);
+}
+.user-row .grow, .registry-row .grow { flex: 1; min-width: 180px; }
+.registry-controls { display: flex; gap: var(--s2); flex-wrap: wrap; margin-bottom: var(--s3); }
+.registry-controls input { flex: 1; min-width: 220px; }
+.registry-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: var(--s3); }
+.registry-card {
+  display: flex; flex-direction: column; gap: 6px; padding: var(--s3);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.registry-card .actions { display: flex; gap: var(--s2); flex-wrap: wrap; margin-top: auto; padding-top: var(--s2); }
+.status-connected, .status-configured { color: var(--ok); }
+.status-missing, .status-setup_required, .status-not_connected { color: var(--warn); }
+.status-disabled, .status-wip { color: var(--muted); }
+.setup-steps { margin: 0; padding-inline-start: 20px; color: var(--muted); }
+.setup-steps code { direction: ltr; unicode-bidi: embed; color: var(--text); }
+.approval-box {
+  display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap;
+  padding: var(--s2); border: 1px solid rgba(242, 176, 30, .55);
+  background: rgba(242, 176, 30, .08); border-radius: var(--radius-sm);
+}
+
+/* ---------- تنظيم الشكل الحالي: مجموعات، بحث، حالة، تجاوب ---------- */
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+.nav-group {
+  padding: var(--s3) var(--s3) var(--s1); color: var(--muted);
+  font-size: 11px; font-weight: 700; letter-spacing: .2px;
+}
+.nav-group:first-child { padding-top: var(--s1); }
+.command-search { flex: 1; max-width: 460px; min-width: 180px; }
+.command-search input {
+  width: 100%; height: 36px; padding: 0 var(--s3); border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit;
+}
+.command-search input:focus, button:focus-visible, input:focus-visible,
+select:focus-visible, textarea:focus-visible, a:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.chip.status-connected, .chip.status-configured, .chip.status-ready,
+.chip.status-free_ready { color: var(--ok); border-color: rgba(34,197,138,.45); }
+.chip.status-missing, .chip.status-setup_required, .chip.status-not_connected_inside_app,
+.chip.status-catalog_only, .chip.status-share_only { color: var(--warn); border-color: rgba(242,176,30,.45); }
+.chip.status-error, .chip.status-expired, .chip.status-permission_denied {
+  color: #ffb3b8; border-color: rgba(242,84,91,.55);
+}
+.chip.status-disabled, .chip.status-paused, .chip.status-wip { color: var(--muted); }
+.registry-card, .social-card, .plugin-card, .platform-card { min-width: 0; overflow-wrap: anywhere; }
+.registry-controls textarea {
+  flex: 1; min-width: 260px; min-height: 64px; padding: var(--s2) var(--s3);
+  border-radius: var(--radius-sm); border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--text); font: inherit;
+}
+html[data-theme="light"] {
+  --bg: #EEF3FF; --surface: #FFFFFF; --surface-2: #F7F9FF; --surface-3: #E7EEFF;
+  --line: #C7D3F2; --line-soft: rgba(20,40,100,.10); --text: #101A3A;
+  --muted: #52618F; --accent-soft: rgba(46,123,255,.12);
+  --shadow: 0 1px 2px rgba(20,40,100,.10), 0 8px 24px rgba(20,40,100,.10);
+  --shadow-sm: 0 1px 2px rgba(20,40,100,.10);
+}
+html[data-theme="light"] body { background: var(--bg); }
+html[data-theme="light"] .sidebar { background: linear-gradient(180deg,#F8FAFF,#EEF3FF); }
+html[data-theme="light"] .topbar { background: rgba(248,250,255,.92); }
+html[data-theme="light"] nav button:hover { background: rgba(46,123,255,.08); }
+html[data-theme="light"] .auth-gate { background: rgba(238,243,255,.94); }
+@media (max-width: 980px) {
+  .sidebar { width: 76px; flex-basis: 76px; padding-inline: var(--s1); }
+  .brand div, .side-foot, .nav-group, nav button span:not(.ico) { display: none; }
+  .brand { justify-content: center; padding-inline: 0; }
+  nav button { justify-content: center; padding: 0; }
+  .topbar { padding: var(--s3); flex-wrap: wrap; }
+  .command-search { order: 3; max-width: none; flex-basis: 100%; }
+  .content { padding: var(--s4); }
+  .registry-grid { grid-template-columns: 1fr; }
+  .home-layout { flex-direction: column; }
+}
+@media (max-width: 640px) {
+  .sidebar { width: 60px; flex-basis: 60px; }
+  .topbar h1 { font-size: 19px; }
+  .topbar-actions .pill { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .content { padding: var(--s3); }
+  .registry-controls > * { flex-basis: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}

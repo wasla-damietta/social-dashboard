@@ -17,5 +17,9 @@ class Discord(Plugin):
     def publish(self, creds, text, media=""):
         if not creds["webhook"].startswith("https://discord.com/api/webhooks/"):
             raise PublishError("رابط الويب هوك غير صحيح")
-        post_json(creds["webhook"], {"content": text})
-        return "نُشر على Discord"
+        sep = "&" if "?" in creds["webhook"] else "?"
+        resp = post_json(creds["webhook"] + sep + "wait=true", {"content": text})
+        try: body = resp.json()
+        except ValueError: body = {}
+        return {"message": "نُشر على Discord", "postId": str(body.get("id") or ""),
+                "permalink": ""}

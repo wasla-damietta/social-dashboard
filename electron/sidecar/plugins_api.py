@@ -144,3 +144,20 @@ def delete(payload):
     _save(data)
     app_log.log("plugins.delete", plugin=key)
     return plugins()
+
+
+def disconnect(payload):
+    """فصل بيانات ربط بلجن من مساحة المستخدم الحالي من غير حذف البلجن نفسه."""
+    key = ((payload or {}).get("key") or "").strip()
+    if not key:
+        return {"ok": False, "message": "مفيش بلجين"}
+    data = _snapshot()
+    publishers = data.get("publishers") if isinstance(data.get("publishers"), dict) else {}
+    existed = key in publishers
+    publishers.pop(key, None)
+    data["publishers"] = publishers
+    _save(data)
+    app_log.log("plugins.disconnect", plugin=key, existed=existed)
+    result = plugins()
+    result["disconnected"] = key
+    return result

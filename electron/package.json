@@ -1,6 +1,6 @@
 {
   "name": "socialcounter-desktop",
-  "version": "0.1.44",
+  "version": "0.1.45",
   "description": "Social Counter — واجهة Electron مع محرك بايثون محلي",
   "main": "main.js",
   "private": true,
@@ -41,10 +41,8 @@
     },
     "publish": [
       {
-        "provider": "github",
-        "owner": "wasla-damietta",
-        "repo": "social-dashboard",
-        "releaseType": "prerelease"
+        "provider": "generic",
+        "url": "https://github.com/wasla-damietta/social-dashboard/releases/download/desktop-stable/"
       }
     ],
     "artifactName": "SocialCounter-${version}-${arch}.${ext}",

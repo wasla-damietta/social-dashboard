@@ -26,7 +26,7 @@ SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 CHUNK = 4 * 1024 * 1024          # ٤ ميجا للمقطع — يوتيوب بيطلب مضاعفات ٢٥٦ كيلو
 
 _state = {"server": None, "thread": None, "code": "", "error": "", "state": "",
-          "verifier": "", "redirect": "", "started": 0}
+          "verifier": "", "redirect": "", "started": 0, "workspace": None}
 _progress = {"id": "", "percent": 0, "state": "idle", "message": "", "videoId": ""}
 
 
@@ -100,7 +100,8 @@ def start(_payload=None):
               "scope": " ".join(SCOPES), "access_type": "offline", "prompt": "consent",
               "code_challenge": challenge, "code_challenge_method": "S256", "state": state}
     _state.update({"server": server, "thread": thread, "code": "", "error": "", "state": state,
-                   "verifier": verifier, "redirect": redirect, "started": time.time()})
+                   "verifier": verifier, "redirect": redirect, "started": time.time(),
+                   "workspace": (store.workspace_id(), store.is_legacy_workspace())})
     app_log.log("youtube.upload.start")
     return {"ok": True, "authUrl": AUTH_URL + "?" + urllib.parse.urlencode(params)}
 
@@ -109,6 +110,8 @@ def finish(_payload=None):
     """يستبدل الكود بتوكن ويخزنه مشفّر."""
     if not _state.get("started"):
         return {"ok": False, "message": "مفيش عملية ربط شغالة"}
+    if _state.get("workspace") and _state["workspace"] != (store.workspace_id(), store.is_legacy_workspace()):
+        return {"ok": False, "message": "ربط يوتيوب ده بدأ لمستخدم محلي تاني — ابدأه من حسابك الحالي"}
     for _ in range(120):
         if _state.get("code") or _state.get("error"):
             break

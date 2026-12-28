@@ -14,6 +14,10 @@ class Telegram(Plugin):
         return True, "البوت شغال: @" + str(user)
 
     def publish(self, creds, text, media=""):
-        post_json(f"https://api.telegram.org/bot{creds['token']}/sendMessage",
-                  {"chat_id": creds["chat"], "text": text})
-        return "نُشر على تيليجرام"
+        body = post_json(f"https://api.telegram.org/bot{creds['token']}/sendMessage",
+                  {"chat_id": creds["chat"], "text": text}).json()
+        msg = body.get("result") or {}
+        chat = str(creds.get("chat") or "").lstrip("@")
+        mid = msg.get("message_id") or ""
+        link = f"https://t.me/{chat}/{mid}" if chat and mid and not chat.lstrip("-").isdigit() else ""
+        return {"message": "نُشر على تيليجرام", "postId": str(mid), "permalink": link}

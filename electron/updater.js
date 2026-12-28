@@ -147,6 +147,10 @@ function selftest() {
   const dataAfter = JSON.parse(fs.readFileSync(path.join(dataDir, "data.json"), "utf8"));
   const mediaAfter = fs.existsSync(path.join(dataDir, "media", "post-1.md"));
 
+  const feedOk = channelFeed("stable").url.endsWith("/desktop-stable/") &&
+    channelFeed("beta").url.endsWith("/desktop-beta/") &&
+    channelFeed("bogus").channel === "stable";
+  const meta = parseLatestYml("version: 0.2.0\nfiles:\n  - url: SocialCounter-Setup-0.2.0.exe\n    sha512: abc\n    size: 123\npath: SocialCounter-Setup-0.2.0.exe\nsha512: abc\n");
   const result = {
     beforeOk: before.ok,
     backupFiles: backup.files,
@@ -157,9 +161,14 @@ function selftest() {
     keySurvived: Boolean(keysAfter.pollinations && keysAfter.pollinations[0].key === "plain:abc"),
     postsSurvived: Boolean(dataAfter.posts && dataAfter.posts.length === 1),
     mediaSurvived: mediaAfter,
+    feedOk, metadataOk: meta.ok && meta.version === "0.2.0",
+    versionCompareOk: compareVersions("0.2.0", "0.1.44") === 1 &&
+      compareVersions("v34", "0.1.44") === 1,
+    portableOk: isPortable({ PORTABLE_EXECUTABLE_DIR: "C:\\x" }) && !isPortable({}),
   };
   const pass = result.beforeOk && result.brokenDetected && result.afterOk &&
-    result.keySurvived && result.postsSurvived && result.mediaSurvived;
+    result.keySurvived && result.postsSurvived && result.mediaSurvived &&
+    result.feedOk && result.metadataOk && result.versionCompareOk && result.portableOk;
   console.log(JSON.stringify({ pass, ...result }, null, 2));
   fs.rmSync(dir, { recursive: true, force: true });
   return pass;
@@ -176,7 +185,45 @@ function previousRelease(fromVersion) {
   return { url: direct || RELEASES_PAGE, version, direct: Boolean(direct) };
 }
 
-module.exports = { verifyData, backupData, restoreData, selftest, previousRelease, RELEASES_PAGE };
+
+
+/* قنوات سطح المكتب منفصلة عن ريلز الأندرويد: ريلز متدحرج ثابت الاسم
+   desktop-stable/desktop-beta فيه latest.yml والمثبت والblockmap فقط. */
+const FEED_BASE = "https://github.com/wasla-damietta/social-dashboard/releases/download";
+function channelFeed(channel) {
+  const name = channel === "beta" ? "desktop-beta" : "desktop-stable";
+  return { channel: name.replace("desktop-", ""), tag: name,
+           url: FEED_BASE + "/" + name + "/" };
+}
+function compareVersions(a, b) {
+  const clean = (v) => String(v || "").replace(/^v/, "").split("-")[0]
+    .split(".").map((part) => parseInt(part, 10) || 0);
+  const left = clean(a), right = clean(b);
+  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
+    if ((left[i] || 0) !== (right[i] || 0)) return (left[i] || 0) > (right[i] || 0) ? 1 : -1;
+  }
+  return 0;
+}
+function parseLatestYml(text) {
+  const out = { version: "", path: "", sha512: "", files: [] };
+  let current = null;
+  for (const line of String(text || "").split(/\r?\n/)) {
+    const top = line.match(/^(version|path|sha512|releaseDate):\s*(.+)$/);
+    if (top) { out[top[1]] = top[2].trim().replace(/^['"]|['"]$/g, ""); continue; }
+    const file = line.match(/^\s*-\s+url:\s*(.+)$/);
+    if (file) { current = { url: file[1].trim() }; out.files.push(current); continue; }
+    const field = line.match(/^\s+(sha512|size|blockMapSize):\s*(.+)$/);
+    if (field && current) current[field[1]] = field[2].trim();
+  }
+  out.ok = Boolean(out.version && out.path && out.sha512);
+  return out;
+}
+function isPortable(env) {
+  const source = env || process.env;
+  return Boolean(source.PORTABLE_EXECUTABLE_DIR || source.PORTABLE_EXECUTABLE_FILE);
+}
+
+module.exports = { verifyData, backupData, restoreData, selftest, previousRelease, RELEASES_PAGE, channelFeed, compareVersions, parseLatestYml, isPortable, FEED_BASE };
 
 if (require.main === module) {
   const ok = selftest();

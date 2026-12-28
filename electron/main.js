@@ -1,7 +1,5 @@
 // Social Counter — واجهة Electron. المتصفح الداخلي كروم حقيقي (WebContentsView).
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, dialog, clipboard, nativeImage, shell, session } = require("electron");
-/* من غير أي علامة أتمتة: ده اللي بيخلي جوجل تقول "browser or app may not be secure" */
-app.commandLine.appendSwitch("disable-blink-features", "AutomationControlled");
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, Tray, dialog, clipboard, nativeImage, shell, session } = require("electron");
 const updater = require("./updater");
 const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
@@ -16,6 +14,63 @@ let view = null;
 let viewVisible = false;
 let lastBox = null;
 let sidecar = null;
+let localSession = "";
+let browserPartition = "persist:main";
+let browserUserKey = "legacy";
+let tray = null;
+let quitting = false;
+let backgroundSettings = { tray: false, startWithWindows: false, paused: false };
+function backgroundSettingsPath() {
+  return path.join(app.getPath("userData"), "background-settings.json");
+}
+function loadBackgroundSettings() {
+  try {
+    const data = JSON.parse(fs.readFileSync(backgroundSettingsPath(), "utf8"));
+    backgroundSettings = { tray: !!data.tray, startWithWindows: !!data.startWithWindows,
+                           paused: !!data.paused };
+  } catch (error) { /* defaults */ }
+  return backgroundSettings;
+}
+function saveBackgroundSettings() {
+  try {
+    fs.mkdirSync(path.dirname(backgroundSettingsPath()), { recursive: true });
+    fs.writeFileSync(backgroundSettingsPath(), JSON.stringify(backgroundSettings, null, 2), "utf8");
+  } catch (error) { console.error("background settings", error.message); }
+}
+function applyBackgroundSettings() {
+  try {
+    app.setLoginItemSettings({ openAtLogin: !!backgroundSettings.startWithWindows,
+                               openAsHidden: !!backgroundSettings.tray });
+  } catch (error) { /* غير متاح على المنصة */ }
+  if (backgroundSettings.tray && !tray) {
+    try {
+      const icon = nativeImage.createFromPath(path.join(__dirname, "adham.png"));
+      tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon.resize({ width: 16, height: 16 }));
+      tray.setToolTip("Social Counter");
+      tray.setContextMenu(Menu.buildFromTemplate([
+        { label: "فتح Social Counter", click: () => { if (win) { win.show(); win.focus(); } else createWindow(); } },
+        { label: backgroundSettings.paused ? "استئناف الخلفية" : "إيقاف مؤقت للخلفية",
+          click: () => { backgroundSettings.paused = !backgroundSettings.paused; saveBackgroundSettings(); applyBackgroundSettings(); } },
+        { type: "separator" },
+        { label: "خروج", click: () => { quitting = true; app.quit(); } },
+      ]));
+      tray.on("click", () => { if (win) { win.show(); win.focus(); } });
+    } catch (error) { console.error("tray", error.message); }
+  }
+  if (!backgroundSettings.tray && tray) { tray.destroy(); tray = null; }
+}
+ipcMain.handle("app:background", async (_e, payload) => {
+  if (payload && typeof payload === "object") {
+    if ("tray" in payload) backgroundSettings.tray = !!payload.tray;
+    if ("startWithWindows" in payload) backgroundSettings.startWithWindows = !!payload.startWithWindows;
+    if ("paused" in payload) backgroundSettings.paused = !!payload.paused;
+    saveBackgroundSettings();
+    applyBackgroundSettings();
+  }
+  return { ok: true, ...backgroundSettings,
+           platform: process.platform,
+           note: "الخلفية/التراي وبدء ويندوز حسب دعم Electron/Windows؛ الإيقاف المؤقت يوقف الجدولة من الواجهة." };
+});
 
 function sidecarCommand() {
   // في النسخة المبنية: sidecar.exe جوه resources/sidecar (PyInstaller)
@@ -58,6 +113,7 @@ async function sidecarCall(pathname, options = {}) {
     signal: AbortSignal.timeout(120000),
     ...options,
     headers: { "content-type": "application/json", "x-sidecar-token": sidecar.token,
+               ...(localSession ? { "x-local-session": localSession } : {}),
                ...(options.headers || {}) },
   });
   return response.json();
@@ -76,6 +132,28 @@ ipcMain.handle("sidecar:keyDelete", async (_e, payload) =>
   sidecarCall("/keys/delete", { method: "POST", body: JSON.stringify(payload) }));
 ipcMain.handle("sidecar:test", async (_e, payload) =>
   sidecarCall("/test", { method: "POST", body: JSON.stringify(payload) }));
+ipcMain.handle("auth:setSession", async (_e, token, user) => {
+  localSession = typeof token === "string" ? token : "";
+  const legacy = !user || user.legacyWorkspace;
+  const rawKey = legacy ? "legacy" : String(user.id || user.profileId || "user");
+  const nextKey = rawKey.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) || "user";
+  const nextPartition = legacy ? "persist:main" : "persist:user-" + nextKey;
+  if (nextKey !== browserUserKey || nextPartition !== browserPartition) {
+    browserUserKey = nextKey;
+    browserPartition = nextPartition;
+    if (view) {
+      try { win.contentView.removeChildView(view); } catch (error) { /* ignore */ }
+      try { view.webContents.close(); } catch (error) { /* ignore */ }
+      view = null;
+      viewVisible = false;
+    }
+  }
+  if (!localSession && view) {
+    try { view.webContents.loadURL("about:blank"); } catch (error) { /* ignore */ }
+    layoutBrowser(false);
+  }
+  return { ok: true, browserPartition };
+});
 ipcMain.handle("sidecar:call", async (_e, pathname, method, payload) => {
   const options = method === "POST"
     ? { method: "POST", body: JSON.stringify(payload === undefined ? {} : payload) }
@@ -100,18 +178,49 @@ ipcMain.handle("dialog:pickFile", async () => {
    (sidecar /files/read و /files/list). لو حد نادى المسار القديم بيرجع رسالة واضحة. */
 ipcMain.handle("shell:openPath", async () => "");
 
-/* الاستثناء الوحيد: زرار الدعم في «عن التطبيق». بنفتح بريد الجهاز (mailto)
-   أو لينك تليجرام بس، وأي حاجة تانية بترجع مرفوضة. */
-ipcMain.handle("shell:openExternal", async (_event, url) => {
-  const target = String(url || "").trim();
-  let parsed = null;
-  try { parsed = new URL(target); } catch { return { ok: false, message: "لينك مش صالح" }; }
-  const isMail = parsed.protocol === "mailto:";
-  const isTelegram = parsed.protocol === "https:" && parsed.hostname === "t.me";
-  if (!isMail && !isTelegram) return { ok: false, message: "اللينك ده مش مسموح" };
-  await shell.openExternal(target);
-  return { ok: true, url: target };
-});
+/* الدخول/الموافقة/كلمة المرور/2FA/passkey في متصفح النظام الخارجي.
+   الإدارة واللوحات والوثائق بعد الربط في المتصفح الداخلي. الفتح الخارجي
+   مقصور على HTTPS لجهات رسمية معروفة (أو mailto للدعم)، من غير بيانات
+   دخول في الرابط أو عناوين محلية/خاصة. */
+const EXTERNAL_HOST_SUFFIXES = [
+  "google.com", "youtube.com", "facebook.com", "instagram.com", "threads.net",
+  "threads.com", "meta.com", "tiktok.com", "x.com", "twitter.com",
+  "linkedin.com", "reddit.com", "apple.com", "microsoft.com", "github.com",
+  "telegram.org", "t.me", "discord.com", "bsky.app", "mastodon.social",
+  "openai.com", "anthropic.com", "ai.google.dev", "groq.com", "mistral.ai",
+  "cohere.com", "deepseek.com", "x.ai", "huggingface.co", "replicate.com",
+  "stability.ai", "elevenlabs.io", "runwayml.com", "canva.com", "vidiq.com",
+  "adobe.com", "cloudflare.com", "openrouter.ai", "together.ai",
+  "fireworks.ai", "perplexity.ai", "character.ai", "leonardo.ai",
+  "ideogram.ai", "play.ht", "pollinations.ai", "ollama.com", "lmstudio.ai",
+  "snapchat.com", "pinterest.com", "twitch.tv", "bsky.app", "tumblr.com",
+  "bere.al", "clubhouse.com", "quora.com", "truthsocial.com", "nextdoor.com",
+  "lemmy.world", "weibo.com", "kuaishou.com", "naver.com", "zalo.me",
+  "kakao.com", "line.me", "wechat.com", "vk.com", "lemon8-app.com",
+  "whatsapp.com", "developers.facebook.com", "business.facebook.com",
+];
+function externalUrlAllowed(raw) {
+  let parsed;
+  try { parsed = new URL(String(raw || "").trim()); } catch { return null; }
+  if (parsed.protocol === "mailto:") return parsed;
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password) return null;
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+  if (!host || host === "localhost" || host.endsWith(".local") ||
+      host.endsWith(".internal") || /^\d+\.\d+\.\d+\.\d+$/.test(host) ||
+      host.includes(":")) return null;
+  const allowed = EXTERNAL_HOST_SUFFIXES.some((suffix) =>
+    host === suffix || host.endsWith("." + suffix));
+  return allowed ? parsed : null;
+}
+async function openExternalAllowed(raw, purpose) {
+  const parsed = externalUrlAllowed(raw);
+  if (!parsed) return { ok: false, external: false, message: "اللينك الخارجي ده مش من جهة رسمية مسموحة" };
+  await shell.openExternal(parsed.toString());
+  return { ok: true, external: true, purpose: purpose || "auth", url: parsed.toString(),
+           message: "اتفتح في متصفحك الخارجي للدخول/الموافقة. كمّل هناك وارجع للتطبيق؛ الربط هيتأكد هنا قبل ما يبقى متصل." };
+}
+ipcMain.handle("shell:openExternal", async (_event, url, purpose) =>
+  openExternalAllowed(url, purpose));
 
 /* المشاركة من المعرض: مسار في الحافظة، الصورة نفسها في الحافظة، أو إظهار الملف
    في مجلده. مفيش فتح الملف ببرنامج برّه التطبيق. */
@@ -139,7 +248,7 @@ ipcMain.handle("media:showInFolder", async (_event, filePath) => {
 });
 
 function bookmarksPath() {
-  return path.join(app.getPath("userData"), "bookmarks.json");
+  return path.join(app.getPath("userData"), browserUserKey === "legacy" ? "bookmarks.json" : "bookmarks-" + browserUserKey + ".json");
 }
 
 function loadBookmarks() {
@@ -162,18 +271,9 @@ function saveBookmarks(items) {
   }
 }
 
-/* المتصفح الداخلي بيتقدّم لمواقع كروم عادي، مش Electron: كتير من المواقع
-   (Cloudflare وغيرها) بترجّع صفحات ناقصة أو غريبة لما تشوف توكين Electron. */
-const UA_PLATFORM = {
-  win32: "Windows NT 10.0; Win64; x64",
-  darwin: "Macintosh; Intel Mac OS X 10_15_7",
-  linux: "X11; Linux x86_64",
-}[process.platform] || "X11; Linux x86_64";
-const BROWSER_UA = "Mozilla/5.0 (" + UA_PLATFORM + ") AppleWebKit/537.36 (KHTML, like Gecko) "
-  + "Chrome/" + (process.versions.chrome || "130.0.0.0") + " Safari/537.36";
-/* كل الطلبات اللي بتطلع من التطبيق (بما فيها نافذة الواجهة) بتقدّم نفسها كروم عادي */
-app.userAgentFallback = BROWSER_UA;
-
+/* المتصفح الداخلي للإدارة بعد الربط، وبيقدّم نفسه بصدق كمتصفح Electron.
+   مفيش تزييف User-Agent أو client hints لتجاوز قيود الدخول المدمج؛
+   الدخول نفسه بيروح لمتصفح النظام الخارجي. */
 /* ── تسجيل الدخول وOAuth: بيتم في متصفح النظام، مش جوه التطبيق ──
    جوجل وميتا بيرفضوا الدخول من أي متصفح مدمج ("This browser or app may not be
    secure")، وتغيير الـUser-Agent لوحده مش بيكفي. فبنحوّل أي صفحة دخول/موافقة
@@ -210,48 +310,32 @@ function authProvider(raw) {
   return "";
 }
 
-/* مفيش فتح في متصفح النظام خالص: الدخول بيحصل جوه التطبيق، ولو جوجل رفضت
-   الواجهة بتعرض رسالة واضحة وخانة لصق للمفتاح/الكود. */
-function notifyAuthPage(url, provider) {
+function notifyAuthPage(url, provider, external) {
   const who = provider || authProvider(url);
   if (win && !win.isDestroyed()) {
-    win.webContents.send("browser:auth", { url, provider: who, label: AUTH_LABELS[who] || "المنصة" });
+    win.webContents.send("browser:auth", { url, provider: who, external: !!external,
+      label: AUTH_LABELS[who] || "المنصة",
+      message: external
+        ? "اتفتح الدخول في متصفحك الخارجي. كمّل الموافقة هناك وارجع هنا؛ Muse هيتحقق قبل ما يقول متصل."
+        : "صفحة دخول/موافقة: هتتفتح في متصفحك الخارجي، والإدارة بعد الربط هتفضل جوه التطبيق." });
   }
 }
-
-/* جوجل وميتا بترفض المتصفحات المدمجة. بنشيل كل علامة بتقول إن ده Electron أو
-   متصفح مُدار: UA كامل لكروم عادي، client hints بتقول Chrome، ومن غير أي
-   AutomationControlled. الجلسة مستقلة عن defaultSession. */
-const CHROME_MAJOR = String(process.versions.chrome || "130.0.0.0").split(".")[0];
-const CH_UA_PLATFORM = { win32: "Windows", darwin: "macOS", linux: "Linux" }[process.platform] || "Linux";
-const CH_UA = '"Google Chrome";v="' + CHROME_MAJOR + '", "Chromium";v="' + CHROME_MAJOR
-  + '", "Not_A Brand";v="24"';
+async function routeAuthExternal(url, provider) {
+  const result = await openExternalAllowed(url, "auth");
+  notifyAuthPage(url, provider, result.ok);
+  return result;
+}
 
 function browserSession() {
-  const ses = session.fromPartition("persist:main");
-  if (!ses.__scConfigured) {
-    ses.__scConfigured = true;
-    ses.setUserAgent(BROWSER_UA);
-    ses.webRequest.onBeforeSendHeaders((details, callback) => {
-      const headers = Object.assign({}, details.requestHeaders || {});
-      headers["User-Agent"] = BROWSER_UA;
-      headers["sec-ch-ua"] = CH_UA;
-      headers["sec-ch-ua-mobile"] = "?0";
-      headers["sec-ch-ua-platform"] = '"' + CH_UA_PLATFORM + '"';
-      delete headers["X-Requested-With"];
-      callback({ requestHeaders: headers });
-    });
-  }
-  return ses;
+  return session.fromPartition(browserPartition);
 }
 
 function createBrowserView() {
   if (view) return view;
   browserSession();
   view = new WebContentsView({
-    webPreferences: { sandbox: true, contextIsolation: true, partition: "persist:main" },
+    webPreferences: { sandbox: true, contextIsolation: true, partition: browserPartition },
   });
-  view.webContents.setUserAgent(BROWSER_UA);
   /* لو الصفحة اللي وصلناها مش HTML (CSS أو JS أو JSON)، مش بنعرضها كصفحة:
      بنبعت نصها للتطبيق يعرضه في عارض نصي مفهوم. */
   view.webContents.on("did-finish-load", async () => {
@@ -279,18 +363,23 @@ function createBrowserView() {
     }
   });
   view.webContents.setWindowOpenHandler(({ url }) => {
+    const provider = authProvider(url);
+    if (provider) { routeAuthExternal(url, provider); return { action: "deny" }; }
     view.webContents.loadURL(url);
     return { action: "deny" };
   });
-  /* صفحة دخول/موافقة: بنسيبها تفتح جوه التطبيق، وبس بنبلّغ الواجهة تعرض
-     الإرشاد وخانة اللصق لو المنصة رفضت الدخول من جوه التطبيق. */
-  const authNote = (_event, url, _inPlace, isMainFrame) => {
-    if (isMainFrame === false) return;
+  const interceptAuth = (event, url) => {
     const provider = authProvider(url);
-    if (provider) { notifyAuthPage(url, provider); return; }
-    if (win && !win.isDestroyed()) win.webContents.send("browser:auth", { clear: true });
+    if (!provider) return;
+    event.preventDefault();
+    routeAuthExternal(url, provider);
   };
-  view.webContents.on("did-start-navigation", authNote);
+  view.webContents.on("will-navigate", interceptAuth);
+  view.webContents.on("will-redirect", interceptAuth);
+  view.webContents.on("did-start-navigation", (_event, url, _inPlace, isMainFrame) => {
+    if (isMainFrame === false || authProvider(url)) return;
+    if (win && !win.isDestroyed()) win.webContents.send("browser:auth", { clear: true });
+  });
   view.webContents.on("did-finish-load", () => {
     try {
       rememberVisit(view.webContents.getURL(), view.webContents.getTitle());
@@ -333,6 +422,9 @@ function createWindow() {
                  ? { query: { section: process.env.SHOT_SECTION || "", demo: process.env.SHOT_DEMO || "" } }
                  : undefined);
   win.on("resize", () => layoutBrowser(viewVisible));
+  win.on("close", (event) => {
+    if (backgroundSettings.tray && !quitting) { event.preventDefault(); win.hide(); }
+  });
   win.on("closed", () => {
     win = null;
     view = null;
@@ -361,12 +453,16 @@ ipcMain.handle("bookmarks:rename", (_event, url, name) => {
   return items;
 });
 
-ipcMain.handle("browser:open", (_event, url) => {
+ipcMain.handle("browser:open", async (_event, url) => {
   const provider = authProvider(url);
+  if (provider) {
+    const result = await routeAuthExternal(url, provider);
+    return { ...result, provider, label: AUTH_LABELS[provider] || "المنصة" };
+  }
   if (!view) createBrowserView();
-  view.webContents.loadURL(url);
-  if (provider) notifyAuthPage(url, provider);
-  return { ok: true, external: false, url: view.webContents.getURL() || url };
+  await view.webContents.loadURL(url);
+  return { ok: true, external: false, internal: true, url: view.webContents.getURL() || url,
+           message: "اتفتح في المتصفح الداخلي للإدارة." };
 });
 
 ipcMain.handle("browser:current", () => (view ? view.webContents.getURL() : ""));
@@ -500,9 +596,9 @@ ipcMain.handle("browser:act", async (_e, action) => {
   }
 });
 
-/* ── سجل التصفح وإدارة الجلسة: كله جوه التطبيق، مفيش متصفح برّه ── */
+/* ── سجل التصفح الداخلي وإدارة الجلسة لكل مستخدم محلي ── */
 function historyPath() {
-  return path.join(app.getPath("userData"), "browser-history.json");
+  return path.join(app.getPath("userData"), browserUserKey === "legacy" ? "browser-history.json" : "browser-history-" + browserUserKey + ".json");
 }
 
 function loadHistory() {
@@ -673,14 +769,64 @@ function checkIntegrityAfterUpdate() {
   sendUpdateState();
 }
 
+let updateSettings = { autoCheck: true, autoDownload: true, channel: "stable",
+                       installOnQuit: false, skipVersion: "" };
+function updateSettingsPath() { return path.join(app.getPath("userData"), "update-settings.json"); }
+function loadUpdateSettings() {
+  try {
+    const data = JSON.parse(fs.readFileSync(updateSettingsPath(), "utf8"));
+    updateSettings = { autoCheck: data.autoCheck !== false,
+      autoDownload: data.autoDownload !== false,
+      channel: data.channel === "beta" ? "beta" : "stable",
+      installOnQuit: !!data.installOnQuit,
+      skipVersion: String(data.skipVersion || "") };
+  } catch (error) { /* defaults */ }
+  return updateSettings;
+}
+function saveUpdateSettings() {
+  try { fs.writeFileSync(updateSettingsPath(), JSON.stringify(updateSettings, null, 2), "utf8"); }
+  catch (error) { console.error("update settings", error.message); }
+}
+function applyUpdateSettings(autoUpdater) {
+  const feed = updater.channelFeed(updateSettings.channel);
+  autoUpdater.setFeedURL({ provider: "generic", url: feed.url, channel: "latest" });
+  autoUpdater.autoDownload = !!updateSettings.autoDownload && !updater.isPortable();
+  autoUpdater.autoInstallOnAppQuit = !!updateSettings.installOnQuit && !updater.isPortable();
+  autoUpdater.allowPrerelease = updateSettings.channel === "beta";
+  updateState.channel = feed.channel;
+  updateState.feed = feed.url;
+  updateState.portable = updater.isPortable();
+  return feed;
+}
+let updateTimer = null;
+function scheduleUpdateChecks(autoUpdater) {
+  if (updateTimer) clearInterval(updateTimer);
+  if (!app.isPackaged || !updateSettings.autoCheck) return;
+  const check = () => autoUpdater.checkForUpdates().catch((error) => {
+    updateState.status = "error"; updateState.message = error.message; sendUpdateState();
+  });
+  setTimeout(check, 15000);
+  updateTimer = setInterval(check, 6 * 60 * 60 * 1000);
+}
 function setupUpdater() {
+  loadUpdateSettings();
   const autoUpdater = updaterModule();
   if (!autoUpdater) return null;
-  autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = false;
+  applyUpdateSettings(autoUpdater);
   autoUpdater.on("checking-for-update", () => { updateState.status = "checking"; sendUpdateState(); });
   autoUpdater.on("update-available", (info) => {
-    updateState.status = "available"; updateState.version = info.version; sendUpdateState();
+    updateState.version = info.version;
+    updateState.releaseNotes = typeof info.releaseNotes === "string" ? info.releaseNotes.slice(0, 4000) : "";
+    if (updateSettings.skipVersion && info.version === updateSettings.skipVersion) {
+      updateState.status = "skipped";
+      updateState.message = "تخطيت الإصدار " + info.version;
+    } else if (updater.isPortable()) {
+      updateState.status = "available-portable";
+      updateState.message = "نسخة محمولة: نزّل المثبت الجديد يدوياً من صفحة الإصدارات؛ التثبيت التلقائي للمثبت NSIS فقط";
+    } else {
+      updateState.status = "available";
+    }
+    sendUpdateState();
   });
   autoUpdater.on("update-not-available", () => { updateState.status = "current"; sendUpdateState(); });
   autoUpdater.on("download-progress", (progress) => {
@@ -692,21 +838,48 @@ function setupUpdater() {
   autoUpdater.on("error", (error) => {
     updateState.status = "error"; updateState.message = (error && error.message) || "خطأ تحديث"; sendUpdateState();
   });
-  /* الفحص التلقائي مقفول عن قصد: مستودع واحد فيه ريلز الأندرويد بتاجات v34/v35،
-     وGitHub بيعتبر أحدث ريلز كامل هو "latest"، فالمحدّث كان بيدوّر على
-     v34/latest.yml ويجيب 404. التحديث بقى يدوي من الإعدادات ← صفحة الإصدارات. */
+  /* قناة سطح مكتب منفصلة desktop-stable/beta؛ ريلز الأندرويد لا تتدخل. */
+  scheduleUpdateChecks(autoUpdater);
   return autoUpdater;
 }
 
 ipcMain.handle("update:status", () => ({ ...updateState, version: app.getVersion(),
-  packaged: app.isPackaged, dataDir: dataDirPath() }));
+  packaged: app.isPackaged, portable: updater.isPortable(),
+  settings: { ...updateSettings }, dataDir: dataDirPath(),
+  signingNote: "النسخة غير موقعة رقمياً حالياً؛ ويندوز SmartScreen قد يحذر عند التثبيت" }));
+ipcMain.handle("update:settings", async (_e, payload) => {
+  loadUpdateSettings();
+  if (payload && typeof payload === "object") {
+    if ("autoCheck" in payload) updateSettings.autoCheck = !!payload.autoCheck;
+    if ("autoDownload" in payload) updateSettings.autoDownload = !!payload.autoDownload;
+    if ("installOnQuit" in payload) updateSettings.installOnQuit = !!payload.installOnQuit;
+    if (payload.channel) updateSettings.channel = payload.channel === "beta" ? "beta" : "stable";
+    if ("skipVersion" in payload) updateSettings.skipVersion = String(payload.skipVersion || "");
+    saveUpdateSettings();
+    const autoUpdater = updaterModule();
+    if (autoUpdater) { applyUpdateSettings(autoUpdater); scheduleUpdateChecks(autoUpdater); }
+  }
+  return { ok: true, settings: { ...updateSettings }, portable: updater.isPortable(),
+           feed: updater.channelFeed(updateSettings.channel) };
+});
+ipcMain.handle("update:download", async () => {
+  const autoUpdater = updaterModule();
+  if (!autoUpdater || !app.isPackaged) return { ok: false, message: "التنزيل التلقائي في النسخة المثبتة فقط" };
+  if (updater.isPortable()) return { ok: false, portable: true, message: "نسخة محمولة: نزّل يدوياً من الإصدارات" };
+  try { await autoUpdater.downloadUpdate(); return { ok: true }; }
+  catch (error) { return { ok: false, message: error.message }; }
+});
 
 ipcMain.handle("update:releases", () => ({
   ok: true,
   version: versionInfo().version,
   url: updater.RELEASES_PAGE,
-  autoCheck: false,
-  note: "الفحص التلقائي مقفول. نزّل النسخة الجديدة من صفحة الإصدارات.",
+  autoCheck: updateSettings.autoCheck,
+  channel: updateSettings.channel,
+  portable: updater.isPortable(),
+  note: updater.isPortable()
+    ? "نسخة محمولة: إشعار وتنزيل يدوي؛ التثبيت التلقائي للمثبت NSIS فقط"
+    : "قناة سطح مكتب منفصلة desktop-" + updateSettings.channel,
 }));
 
 /* قناة التحديث: بنسأل GitHub عن الـrelease المعلّم «latest» ونقارنه بالنسخة اللي شغالة.
@@ -742,7 +915,8 @@ ipcMain.handle("update:check", async () => {
   const autoUpdater = updaterModule();
   if (!autoUpdater) return { ok: false, message: "مكتبة التحديث مش مثبتة في النسخة دي" };
   if (!app.isPackaged) return { ok: false, message: "التحديث بيشتغل في النسخة المثبتة بس" };
-  try { await autoUpdater.checkForUpdates(); return { ok: true }; }
+  loadUpdateSettings(); applyUpdateSettings(autoUpdater);
+  try { await autoUpdater.checkForUpdates(); return { ok: true, channel: updateSettings.channel }; }
   catch (error) { return { ok: false, message: error.message }; }
 });
 
@@ -768,6 +942,8 @@ ipcMain.handle("update:install", async () => {
 });
 
 app.whenReady().then(async () => {
+  loadBackgroundSettings();
+  applyBackgroundSettings();
   await startSidecar();
   createWindow();
   setupUpdater();
@@ -811,8 +987,8 @@ function stopSidecar() {
   }
 }
 
-app.on("window-all-closed", () => app.quit());
-app.on("before-quit", stopSidecar);
+app.on("window-all-closed", () => { if (!backgroundSettings.tray) app.quit(); });
+app.on("before-quit", () => { quitting = true; stopSidecar(); });
 app.on("will-quit", stopSidecar);
 process.on("exit", stopSidecar);
 process.on("SIGINT", () => { stopSidecar(); app.quit(); });

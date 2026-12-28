@@ -23,8 +23,12 @@ class Facebook(Plugin):
         self.check(text)
         token, page = creds["token"], (creds.get("page") or "").strip()
         if media:
-            post_json(f"{GRAPH}/{page}/photos",
-                      {"url": media, "caption": text, "access_token": token})
-            return "نُشرت الصورة على صفحة فيسبوك"
-        post_json(f"{GRAPH}/{page}/feed", {"message": text, "access_token": token})
-        return "نُشر على صفحة فيسبوك"
+            body = post_json(f"{GRAPH}/{page}/photos",
+                      {"url": media, "caption": text, "access_token": token}).json()
+            post_id = str(body.get("post_id") or body.get("id") or "")
+            return {"message": "نُشرت الصورة على صفحة فيسبوك", "postId": post_id,
+                    "permalink": ("https://www.facebook.com/" + post_id) if post_id else ""}
+        body = post_json(f"{GRAPH}/{page}/feed", {"message": text, "access_token": token}).json()
+        post_id = str(body.get("id") or "")
+        return {"message": "نُشر على صفحة فيسبوك", "postId": post_id,
+                "permalink": ("https://www.facebook.com/" + post_id) if post_id else ""}
