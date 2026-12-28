@@ -4,6 +4,7 @@
 data.json تحت مفتاح stats، فالشاشة بتفتح على آخر أرقام معروفة وتحدّثها بطلب.
 """
 import os
+import time as _time
 
 import app_log
 import secure
@@ -21,6 +22,17 @@ METRICS = [
 
 def _base(key):
     return (key or "").split("#")[0].strip().lower()
+
+
+STALE_HOURS = 24  # بعد كده بنقول للمستخدم إن الأرقام قديمة
+
+
+def _age_hours(stamp):
+    """عمر آخر قراءة بالساعات من نص «YYYY-MM-DD HH:MM»، أو None لو مش معروف."""
+    try:
+        return round((_time.time() - _time.mktime(_time.strptime(stamp, "%Y-%m-%d %H:%M"))) / 3600, 1)
+    except (TypeError, ValueError):
+        return None
 
 
 def _snapshot():
@@ -83,6 +95,8 @@ def _rows():
             "handle": numbers.get("handle") or "",
             "error": numbers.get("error") or "",
             "updated": numbers.get("updated") or "",
+            "ageHours": _age_hours(numbers.get("updated")),
+            "stale": bool((_age_hours(numbers.get("updated")) or 0) >= STALE_HOURS),
         })
     rows.sort(key=lambda row: (row["platform"], row["name"]))
     return rows
