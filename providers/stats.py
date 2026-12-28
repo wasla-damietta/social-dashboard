@@ -41,7 +41,8 @@ for number, other in enumerate(OTHERS):
 FIELDS = {
     "youtube": [("channel", "رابط القناة أو @الاسم"), ("key", "مفتاح API (اختياري)")],
     "telegram": [("chat", "رابط القناة العامة أو @الاسم")],
-    "facebook": [("token", "رمز وصول الصفحة (Page Access Token)")],
+    "facebook": [("page", "اسم الصفحة أو رابطها"), ("token", "رمز وصول الصفحة (اختياري)"),
+                  ("manual", "رقم المتابعين يدوي (اختياري)")],
     "instagram": [("token", "رمز وصول Instagram (حساب أعمال أو صانع محتوى)")],
 }
 HELP = {
@@ -83,6 +84,9 @@ HELP.update({
     "discord": "https://discord.com/developers/applications",
 })
 SECRET_FIELDS = {"key", "token", "client_secret", "bot", "secret"}
+
+# منصات بتقرأ من الصفحة العامة لو مفيش توكن، فالحقل ده بيغني عن السر.
+PUBLIC_OK = {"facebook": "page"}
 RELIABLE = set(FIELDS)  # منصات لها قراءة مخصصة، والباقي قراءة عامة تجريبية
 AUTO = set(FIELDS)
 
@@ -206,11 +210,32 @@ def fetch_telegram(c):
     return {"followers": parse_telegram(response.text)}
 
 def fetch_facebook(c):
+    """فيسبوك: بتوكن صفحة (أرقام + تعليقات)، أو من الصفحة العامة، أو رقم يدوي."""
+    if not (c.get("token") or "").strip():
+        try:
+            return fetch_facebook_public(c)
+        except ValueError:
+            manual = (c.get("manual") or "").replace(",", "").strip()
+            if manual.isdecimal():
+                return {"followers": int(manual),
+                        "handle": last_part(c.get("page") or "")}
+            raise
     result = get_json("https://graph.facebook.com/me",
-                      {"fields": "followers_count", "access_token": c["token"]})
+                      {"fields": "followers_count,fan_count", "access_token": c["token"]})
     if "followers_count" not in result:
         raise ValueError("استخدم رمز وصول صفحة وليس حساباً شخصياً")
-    return {"followers": int(result["followers_count"])}
+    data = {"followers": int(result["followers_count"])}
+    if result.get("fan_count") is not None:
+        data["likes"] = int(result["fan_count"])
+    try:  # تعليقات آخر 50 منشور
+        posts = get_json("https://graph.facebook.com/me/posts",
+                         {"fields": "comments.summary(true).limit(0)", "limit": 50,
+                          "access_token": c["token"]})
+        data["comments"] = sum(int((post.get("comments") or {}).get("summary", {})
+                                   .get("total_count", 0)) for post in posts.get("data", []))
+    except (ValueError, KeyError, TypeError):
+        pass
+    return data
 
 def fetch_instagram(c):
     if not c.get("token"):
@@ -336,6 +361,37 @@ def fetch_threads(c):
 def fetch_instagram_public(c):
     return fetch_og(f"https://www.instagram.com/{last_part(c['user']).lstrip('@')}/", "Followers")
 
+# فيسبوك بيقفل الصفحة على المتصفح العادي، لكن بيرد على وكيل المعاينة بتاعه
+# بصفحة كاملة فيها عدد المتابعين — ده مسار القراءة العام (من غير توكن).
+FB_PREVIEW = {"User-Agent": "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)",
+              "Accept-Language": "en-US,en;q=0.9"}
+
+def fetch_facebook_public(c):
+    handle = last_part(c.get("page") or c.get("user") or c.get("handle") or "").lstrip("@")
+    if not handle:
+        raise ValueError("اكتب اسم الصفحة أو رابطها")
+    try:
+        response = httpx.get(f"https://www.facebook.com/{handle}", headers=FB_PREVIEW,
+                             timeout=25, follow_redirects=True)
+    except ProviderError:
+        raise
+    except httpx.HTTPError:
+        raise ValueError("تعذر الاتصال بالإنترنت")
+    if response.status_code != 200:
+        raise ValueError("فيسبوك رفض قراءة الصفحة من غير تسجيل دخول. حط رمز وصول الصفحة، "
+                         "أو اكتب رقم المتابعين في خانة الرقم اليدوي")
+    html = response.text
+    data = {"handle": handle}
+    followers = re.search(r"([\d.,]+[KMB]?)\s*(?:followers|متابع)", html, re.I)
+    if followers:
+        data["followers"] = number(followers.group(1))
+    likes = re.search(r"([\d.,]+[KMB]?)\s*(?:likes|إعجاب)", html, re.I)
+    if likes:
+        data["likes"] = number(likes.group(1))
+    if "followers" not in data:
+        raise ValueError("فيسبوك مش بيرجّع الرقم للزوار. حط رمز وصول الصفحة، "
+                         "أو اكتب رقم المتابعين في خانة الرقم اليدوي")
+    return data
 def get_json_h(url, params, headers):
     """GET مع هيدرز (توكن/Client-Id) ورسائل خطأ عربية."""
     try:
