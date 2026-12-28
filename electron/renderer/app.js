@@ -915,3 +915,34 @@ if (window.api && window.api.appVersion) {
     slot.title = "Electron " + (info.electron || "");
   }).catch(() => {});
 }
+
+/* قناة التحديث: بعد ما التطبيق يفتح، بنسأل عن آخر إصدار معلّم latest ونعرض
+   شريط لو فيه أحدث من اللي شغال. مرة واحدة في التشغيل، ومش بيوقف أي حاجة. */
+function newVersionBanner(info) {
+  if (!info || !info.newer) return;
+  if (document.getElementById("update-banner")) return;
+  const bar = document.createElement("div");
+  bar.id = "update-banner";
+  bar.className = "update-banner";
+  const text = document.createElement("span");
+  text.textContent = "فيه نسخة جديدة " + info.latest + " (إنت على " + info.current + ")";
+  const open = document.createElement("button");
+  open.className = "primary";
+  open.textContent = "افتح صفحة الإصدارات";
+  open.addEventListener("click", () => window.SCOpenUrl && window.SCOpenUrl(info.url));
+  const close = document.createElement("button");
+  close.className = "mini";
+  close.textContent = "✕";
+  close.title = "اقفل التنبيه";
+  close.addEventListener("click", () => bar.remove());
+  bar.appendChild(text);
+  bar.appendChild(open);
+  bar.appendChild(close);
+  document.body.appendChild(bar);
+}
+
+if (window.api && window.api.latestRelease) {
+  setTimeout(() => {
+    window.api.latestRelease().then(newVersionBanner).catch(() => {});
+  }, 5000);
+}
