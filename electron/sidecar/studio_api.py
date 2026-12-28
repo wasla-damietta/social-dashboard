@@ -19,7 +19,7 @@ def keys():
 
 
 def media_folder():
-    folder = os.path.join(store.folder(), "media")
+    folder = os.path.join(store.workspace_folder(), "media")
     os.makedirs(folder, exist_ok=True)
     return folder
 

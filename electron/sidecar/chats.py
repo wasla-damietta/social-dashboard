@@ -1,10 +1,13 @@
 """محادثات الشات: محفوظة على القرص + مساعدين متعددين.
 
-كل حاجة في مجلد بيانات التطبيق (نفس مجلد المفاتيح): chats.json و assistants.json.
-الكتابة ذرّية (ملف مؤقت ثم استبدال) عشان ما نضيّعش محادثة لو التطبيق قفل فجأة.
+المساحة القديمة (legacy): chats.json و assistants.json في مجلد بيانات
+التطبيق زي ما هي. أي مستخدم محلي تاني: نفس الأسماء جوه مجلد مساحته
+المعزولة (providers.store.workspace_folder). الكتابة ذرّية (ملف مؤقت ثم
+استبدال) عشان ما نضيّعش محادثة لو التطبيق قفل فجأة.
 """
 import json
 import os
+import secrets
 import time
 
 from providers import store
@@ -68,7 +71,9 @@ DEFAULT_ASSISTANTS = [
 
 
 def _path(name):
-    return os.path.join(store.folder(), name)
+    # legacy: المجلد الأصلي؛ غيره: مجلد مساحة المستخدم المعزولة
+    base = store.folder() if store.is_legacy_workspace() else store.workspace_folder()
+    return os.path.join(base, name)
 
 
 def _read(name, fallback):
@@ -81,11 +86,24 @@ def _read(name, fallback):
 
 
 def _write(name, data):
-    os.makedirs(store.folder(), exist_ok=True)
-    temp = _path(name) + ".tmp"
-    with open(temp, "w", encoding="utf-8") as handle:
-        json.dump(data, handle, ensure_ascii=False)
-    os.replace(temp, _path(name))
+    target = _path(name)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    temp = "%s.tmp-%d-%s" % (target, os.getpid(), secrets.token_hex(4))
+    try:
+        with open(temp, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            os.chmod(temp, 0o600)
+        except OSError:
+            pass
+        os.replace(temp, target)
+    finally:
+        try:
+            os.remove(temp)
+        except OSError:
+            pass
 
 
 def _now():

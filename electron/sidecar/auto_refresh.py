@@ -8,6 +8,7 @@ import time
 
 import app_log
 import content_api
+import local_auth
 from providers import store
 
 DEFAULT_HOURS = 6
@@ -113,10 +114,15 @@ def _loop():
     """خيط خفيف: كل ٥ دقايق يشوف إذا الميعاد جه."""
     while not _state["stop"]:
         try:
+            # مفيش تحديث خلفي من غير مستخدم محلي داخل ومساحته مفعّلة.
+            if not store.workspace_id() or not local_auth.workspace_session_active():
+                raise RuntimeError("no active local user")
             conf = _settings(_snapshot())
             if conf["enabled"] and (not conf["last_run"] or
                                     time.time() >= conf["last_run"] + conf["hours"] * 3600):
                 run({})
+        except RuntimeError:
+            pass
         except Exception as error:  # noqa: BLE001 - الخيط ميفشلش التطبيق
             app_log.log("auto_refresh.loop.error", error=str(error)[:160])
         for _ in range(60):     # ٥ دقايق على شكل ثواني عشان الإيقاف يبقى سريع

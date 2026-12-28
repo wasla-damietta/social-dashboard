@@ -33,6 +33,52 @@
     head.appendChild(titles);
     host.appendChild(head);
 
+
+    /* ماسنجر: شخصي وصفحات منفصلين */
+    try {
+      const ms = await api.sidecarCall("/messenger/status", "GET");
+      const msCard = el("div", "card");
+      const msHead = el("div", "card-head");
+      msHead.appendChild(el("h3", "", "ماسنجر: شخصي وصفحاتي"));
+      msCard.appendChild(msHead);
+      const msBody = el("div", "card-body");
+      const personal = ms.personal || {};
+      const page = ms.page || {};
+      msBody.appendChild(el("p", "hint",
+        "الشخصي: " + (personal.status || "not_linked") + " — messenger.com في المتصفح الداخلي بجلسة معزولة، إرسال بموافقتك. " +
+        "الصفحات: " + (page.status || "setup_required") + (page.pageName ? " · " + page.pageName : "") +
+        " — Graph بتوكن الصفحة وpages_messaging داخل قواعد ميتا."));
+      const msActions = el("div", "home-actions");
+      const openPersonal = el("button", "primary small", "افتح ماسنجر الشخصي");
+      openPersonal.addEventListener("click", async () => {
+        await api.sidecarCall("/messenger/personal/status", "POST", { status: "waiting_login" });
+        if (window.SCOpenMessengerPersonal) window.SCOpenMessengerPersonal();
+      });
+      const markLinked = el("button", "ghost small", "أنا دخلت — علّم مرتبط");
+      markLinked.addEventListener("click", async () => {
+        await api.sidecarCall("/messenger/personal/status", "POST", { status: "linked" });
+        render(host);
+      });
+      const clearPersonal = el("button", "ghost small", "افصل وامسح الجلسة");
+      clearPersonal.addEventListener("click", async () => {
+        await api.sidecarCall("/messenger/personal/clear", "POST", {});
+        if (window.SCClearMessengerSession) await window.SCClearMessengerSession();
+        render(host);
+      });
+      const inbox = el("button", "ghost small", "محادثات الصفحة");
+      const inboxOut = el("pre", "meta-out");
+      inbox.addEventListener("click", async () => {
+        const result = await api.sidecarCall("/messenger/page/conversations", "POST", { limit: 20 });
+        inboxOut.textContent = result.ok
+          ? (result.items || []).map((x) => (x.participants || []).map((p) => p.name).join("، ") + " — " + (x.snippet || "")).join("\n") || "مفيش محادثات"
+          : (result.message || "تعذر القراءة");
+      });
+      msActions.append(openPersonal, markLinked, clearPersonal, inbox);
+      msBody.append(msActions, inboxOut);
+      msCard.appendChild(msBody);
+      host.appendChild(msCard);
+    } catch (error) { /* اختياري */ }
+
     /* حالة البيانات: الرمز والمعرّفات */
     const credsCard = el("div", "card");
     const credsHead = el("div", "card-head");

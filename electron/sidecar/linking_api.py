@@ -14,7 +14,7 @@ def listing(_payload=None):
 
 def export(_payload=None):
     body = linking_guide.markdown()
-    folder = os.path.join(store.folder(), "exports")
+    folder = os.path.join(store.workspace_folder(), "exports")
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "linking-guide.md")
     with open(path, "w", encoding="utf-8") as handle:

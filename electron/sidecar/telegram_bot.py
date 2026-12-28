@@ -5,6 +5,7 @@
 مع كابشن، وعدد أعضاء القناة للعدّاد.
 """
 import os
+import time
 
 import httpx
 
@@ -79,9 +80,43 @@ def save(payload):
     return status()
 
 
+PERSONAL_URL = "https://web.telegram.org/"
+PERSONAL_STATUSES = ("not_linked", "waiting_login", "linked", "expired", "disconnected")
+
+
 def status(_payload=None):
     saved = _bot()
-    return {"ok": True, "hasToken": bool(saved["token"]), "chat": saved["chat"]}
+    personal = _snapshot().get("telegram_personal") or {}
+    return {"ok": True, "hasToken": bool(saved["token"]), "chat": saved["chat"],
+            "personal": {"kind": "personal", "label": "تليجرام شخصي",
+                         "status": personal.get("status") if personal.get("status") in PERSONAL_STATUSES else "not_linked",
+                         "updatedAt": personal.get("updatedAt") or 0,
+                         "url": PERSONAL_URL, "browser": "internal", "automatic": False,
+                         "note": "Telegram Web الرسمي في المتصفح الداخلي بجلسة معزولة؛ تأكيد QR/كود منك، والتطبيق لا يقرأ الكود أو الجلسة. الإرسال مسودة/بموافقة."},
+            "bot": {"kind": "bot", "label": "قنواتي بالبوت",
+                    "status": "configured" if saved["token"] else "setup_required",
+                    "hasToken": bool(saved["token"]), "chat": saved["chat"],
+                    "automatic": False,
+                    "note": "Bot API للقنوات/المجموعات؛ نشر ورد داخل قواعد معتمدة وحدود تليجرام."}}
+
+
+def set_personal_status(payload):
+    value = str((payload or {}).get("status") or "").strip()
+    if value not in PERSONAL_STATUSES:
+        return {"ok": False, "message": "حالة تليجرام الشخصي غير معروفة"}
+    data = _snapshot()
+    data["telegram_personal"] = {"status": value, "updatedAt": int(time.time())}
+    _save(data)
+    return status()
+
+
+def clear_personal(_payload=None):
+    data = _snapshot()
+    data["telegram_personal"] = {"status": "disconnected", "updatedAt": int(time.time())}
+    _save(data)
+    result = status()
+    result["clearBrowserSession"] = True
+    return result
 
 
 def test(_payload=None):

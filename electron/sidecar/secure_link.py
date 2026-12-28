@@ -13,10 +13,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import accounts_api
 import app_log
 import telegram_bot
+from providers import store
 
 SESSION_TTL = 300
 _state = {"server": None, "thread": None, "token": "", "platform": "", "fields": [],
-          "used": False, "started": 0, "message": ""}
+          "used": False, "started": 0, "message": "", "workspace": None}
 
 FIELD_LABELS = {
     "facebook": [("token", "Page Access Token"), ("page", "Page ID")],
@@ -62,7 +63,21 @@ color:#fff;font-size:15px;cursor:pointer">احفظ واقفل الصفحة</butt
 
 
 def _store(platform, values):
-    """بيخزن في نفس المخزن اللي بيقرأ منه التطبيق — مفيش مخزن تاني."""
+    """بيخزن في مساحة المستخدم اللي بدأ اللينك، حتى لو الكول باك في خيط تاني."""
+    workspace = _state.get("workspace")
+    previous = (store.workspace_id(), store.is_legacy_workspace())
+    if workspace and workspace[0]:
+        store.set_workspace(workspace[0], legacy=workspace[1])
+    try:
+        return _store_inner(platform, values)
+    finally:
+        if previous[0]:
+            store.set_workspace(previous[0], legacy=previous[1])
+        elif workspace and workspace[0]:
+            store.clear_workspace()
+
+
+def _store_inner(platform, values):
     platform = (platform or "").strip().lower()
     if platform == "telegram":
         return telegram_bot.save({"token": values.get("token", ""), "chat": values.get("chat", "")})
@@ -148,11 +163,17 @@ def start(payload):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     _state.update({"server": server, "thread": thread, "token": token, "platform": platform,
-                   "fields": fields, "used": False, "started": time.time(), "message": ""})
+                   "fields": fields, "used": False, "started": time.time(), "message": "",
+                   "workspace": (store.workspace_id(), store.is_legacy_workspace())})
     app_log.log("secure_link.start", platform=platform, fields=",".join(f[0] for f in fields))
     return {"ok": True, "url": "http://127.0.0.1:%d/?t=%s" % (port, token),
             "platform": platform, "expiresIn": SESSION_TTL,
             "fields": [{"name": f[0], "label": f[1]} for f in fields]}
+
+
+def stop(_payload=None):
+    _close()
+    return {"ok": True}
 
 
 def status(_payload=None):

@@ -25,8 +25,11 @@ class Bluesky(Plugin):
         if not token or not did:
             raise PublishError("رد غير متوقع من Bluesky")
         now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-        post_json(f"{HOST}/com.atproto.repo.createRecord", {
+        created = post_json(f"{HOST}/com.atproto.repo.createRecord", {
             "repo": did, "collection": "app.bsky.feed.post",
             "record": {"$type": "app.bsky.feed.post", "text": text, "createdAt": now}},
-            {"authorization": f"Bearer {token}"})
-        return "نُشر على Bluesky"
+            {"authorization": f"Bearer {token}"}).json()
+        uri = str(created.get("uri") or "")
+        rkey = uri.rsplit("/", 1)[-1] if uri else ""
+        link = f"https://bsky.app/profile/{creds['handle']}/post/{rkey}" if rkey else ""
+        return {"message": "نُشر على Bluesky", "postId": uri, "permalink": link}

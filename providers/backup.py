@@ -62,11 +62,41 @@ def strip_accounts(accounts):
     return safe, relink
 
 
+def _strip_value(name, value):
+    if isinstance(value, dict):
+        kept, had = {}, False
+        for key, item in value.items():
+            clean, secret = _strip_value(key, item)
+            had = had or secret
+            if not secret or isinstance(item, (dict, list)):
+                kept[key] = clean
+        return kept, had
+    if _is_secret(name, value) and not isinstance(value, list):
+        return None, True
+    if isinstance(value, list):
+        kept, had = [], False
+        for item in value:
+            clean, secret = _strip_value(name, item)
+            had = had or secret
+            if not secret or isinstance(item, (dict, list)):
+                kept.append(clean)
+        return kept, had
+    return value, False
+
+
 def strip_snapshot(snapshot):
     data = dict(snapshot or {})
     accounts, relink = strip_accounts(data.get("accounts"))
-    data["accounts"] = accounts
-    return data, relink
+    cleaned = {}
+    for key, value in data.items():
+        if key == "accounts":
+            continue
+        clean, _secret = _strip_value(key, value)
+        # Drop whole credential containers if every meaningful field was secret;
+        # keep harmless metadata such as selected Page name/id for relink guidance.
+        cleaned[key] = clean
+    cleaned["accounts"] = accounts
+    return cleaned, relink
 
 
 def latest(folder=None):
@@ -175,3 +205,95 @@ def restore(path, folder=None):
             "media_index": len(index), "missing": meta.get("missing_media") or [],
             "relink": relink, "skipped": skipped,
             "settings": meta.get("settings") or {}}
+
+
+# ── نسخة مشفرة بكلمة سر المستخدم (encrypt-then-MAC, stdlib only) ──
+# scrypt KDF + HMAC-SHA256 counter keystream + HMAC tag. كلمة السر لا تُحفظ
+# ولا تُسجل. المحتوى نفسه نسخة backup.create العادية (الأسرار مجردة أصلاً).
+import hashlib
+import hmac
+import secrets as _secrets
+import tempfile
+
+ENC_MAGIC = b"SCENC1\n"
+
+
+def _derive(password, salt):
+    master = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=32768, r=8, p=1,
+                            dklen=64, maxmem=128 * 1024 * 1024)
+    enc_key = hmac.new(master, b"socialcounter-enc", hashlib.sha256).digest()
+    mac_key = hmac.new(master, b"socialcounter-mac", hashlib.sha256).digest()
+    return enc_key, mac_key
+
+
+def _keystream(key, nonce, length):
+    out = bytearray()
+    counter = 0
+    while len(out) < length:
+        out.extend(hmac.new(key, nonce + counter.to_bytes(8, "big"),
+                            hashlib.sha256).digest())
+        counter += 1
+    return bytes(out[:length])
+
+
+def encrypt_bytes(data, password):
+    salt, nonce = _secrets.token_bytes(16), _secrets.token_bytes(16)
+    enc_key, mac_key = _derive(password, salt)
+    stream = _keystream(enc_key, nonce, len(data))
+    cipher = bytes(a ^ b for a, b in zip(data, stream))
+    header = ENC_MAGIC + salt + nonce
+    tag = hmac.new(mac_key, header + cipher, hashlib.sha256).digest()
+    return header + tag + cipher
+
+
+def decrypt_bytes(blob, password):
+    if not blob.startswith(ENC_MAGIC) or len(blob) < len(ENC_MAGIC) + 64:
+        raise ValueError("الملف مش نسخة Social Counter مشفرة")
+    offset = len(ENC_MAGIC)
+    salt, nonce = blob[offset:offset + 16], blob[offset + 16:offset + 32]
+    tag, cipher = blob[offset + 32:offset + 64], blob[offset + 64:]
+    enc_key, mac_key = _derive(password, salt)
+    expected = hmac.new(mac_key, blob[:offset + 32] + cipher, hashlib.sha256).digest()
+    if not hmac.compare_digest(tag, expected):
+        raise ValueError("كلمة سر النسخة غلط أو الملف اتعدل")
+    stream = _keystream(enc_key, nonce, len(cipher))
+    return bytes(a ^ b for a, b in zip(cipher, stream))
+
+
+def create_encrypted(password, confirm_sensitive=False, folder=None):
+    """نسخة مشفرة لمساحة المستخدم الحالية. الأسرار مجردة قبل التشفير."""
+    if not confirm_sensitive:
+        return {"ok": False, "needsConfirmation": True,
+                "message": "أكد إنك فاهم: النسخة فيها بياناتك، وكلمة السر لو ضاعت مفيش استرجاع"}
+    if len(password or "") < 10:
+        return {"ok": False, "message": "كلمة سر النسخة لازم 10 حروف على الأقل"}
+    folder = folder or store.workspace_folder()
+    os.makedirs(folder, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        zip_path, relink, missing = create(folder=tmp)
+        with open(zip_path, "rb") as handle:
+            raw = handle.read()
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    dest = os.path.join(folder, f"{PREFIX}encrypted-{stamp}.scbackup")
+    with open(dest, "wb") as handle:
+        handle.write(encrypt_bytes(raw, password))
+    return {"ok": True, "path": dest, "relink": relink, "missing": missing,
+            "secretsIncluded": False,
+            "message": "اتعملت نسخة مشفرة؛ مفاتيح/توكنز/باسوردات مش جواها"}
+
+
+def restore_encrypted(path, password, confirm_sensitive=False):
+    if not confirm_sensitive:
+        return {"ok": False, "needsConfirmation": True,
+                "message": "الاستعادة هتستبدل بيانات مساحتك الحالية؛ أكد الأول"}
+    try:
+        with open(path, "rb") as handle:
+            raw = decrypt_bytes(handle.read(), password or "")
+    except (OSError, ValueError) as error:
+        return {"ok": False, "message": str(error)}
+    with tempfile.TemporaryDirectory() as tmp:
+        zip_path = os.path.join(tmp, "restore.zip")
+        with open(zip_path, "wb") as handle:
+            handle.write(raw)
+        report = restore(zip_path, folder=store.workspace_folder())
+    return {"ok": True, **report}

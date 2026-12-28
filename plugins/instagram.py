@@ -35,9 +35,10 @@ class Instagram(Plugin):
             status = get_json(f"{GRAPH}/{container}",
                               {"fields": "status_code", "access_token": token})
             if status.get("status_code") == "FINISHED":
-                post_json(f"{GRAPH}/{user}/media_publish",
-                          {"creation_id": container, "access_token": token})
-                return "نُشرت الصورة على إنستجرام"
+                body = post_json(f"{GRAPH}/{user}/media_publish",
+                          {"creation_id": container, "access_token": token}).json()
+                return {"message": "نُشرت الصورة على إنستجرام",
+                        "postId": str(body.get("id") or ""), "permalink": ""}
             if status.get("status_code") == "ERROR":
                 raise PublishError("رفض إنستجرام الصورة، جرّب صورة أخرى")
             time.sleep(3)

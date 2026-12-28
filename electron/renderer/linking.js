@@ -97,25 +97,25 @@
     head.appendChild(close);
     box.appendChild(head);
 
-    box.appendChild(el("p", "hint", "المدير بيفتح الصفحة جوّه التطبيق وبيقرا حالتها ويقولك خطوتك. "
-      + "كلمة السر وأكواد التحقق إنت اللي بتكتبها، مفيش أي قراءة أو كتابة لها."));
+    box.appendChild(el("p", "hint", "الدخول/الموافقة في متصفحك الخارجي، والإدارة بعد الربط في المتصفح الداخلي. "
+      + "كلمة السر وأكواد التحقق إنت اللي بتكتبها برّه، ومفيش أي قراءة أو كتابة لها هنا."));
 
     const stateLine = el("p", "guide-state", "لسه ما فتحناش الصفحة");
     box.appendChild(stateLine);
 
     const steps = el("ol", "guide-steps-list");
     for (const text of [
-      "اضغط «افتح الصفحة» فبتتفتح جوّه التطبيق في تبويب المتصفح.",
-      "سجّل دخولك بنفسك (اسم المستخدم وكلمة السر منك).",
-      "لو طلب كود تحقق، اكتبه إنت كمان.",
-      "ارجع هنا: المدير هيقولك إذا كان الدخول تم، وبعدها «علّمها مربوط».",
+      "اضغط «افتح الدخول خارجيًا» فتتفتح صفحة المنصة الرسمية في متصفح النظام.",
+      "سجّل دخولك ووافق بنفسك (كلمة السر/2FA/passkey برّه التطبيق).",
+      "ارجع هنا وأكّد إنك خلصت؛ دي جلسة يدوية، مش اتصال API متحقق منه.",
+      "الإدارة والداشبورد بعد كده من المتصفح الداخلي.",
     ]) steps.appendChild(el("li", "", text));
     box.appendChild(steps);
 
     const actions = el("div", "home-actions");
-    const openBtn = el("button", "primary small", "افتح الصفحة");
-    const checkBtn = el("button", "ghost small", "اتأكد من الدخول");
-    const markBtn = el("button", "ghost small", "علّمها مربوط");
+    const openBtn = el("button", "primary small", "افتح الدخول خارجيًا");
+    const checkBtn = el("button", "ghost small", "أنا رجعت — فعّل التأكيد");
+    const markBtn = el("button", "ghost small", "علّمها جلسة يدوية");
     const unmarkBtn = el("button", "mini danger", "شيل الربط");
     markBtn.disabled = true;
     unmarkBtn.hidden = !info.connected;
@@ -156,9 +156,9 @@
     }
 
     async function check() {
-      const result = await window.api.evalInBrowser(DETECT);
-      apply(result);
-      return result;
+      stateLine.textContent = "لو خلصت الدخول في المتصفح الخارجي، أكّد تحت. Muse مش هيقول API متصل من غير تحقق فعلي.";
+      markBtn.disabled = false;
+      return { ok: true };
     }
 
     openBtn.addEventListener("click", async () => {
@@ -166,11 +166,14 @@
         stateLine.textContent = "مفيش صفحة دخول معروفة للمنصة دي، افتحها من تبويب المتصفح وارجع.";
         return;
       }
-      await window.SCOpenUrl(info.login);
-      document.querySelector('#nav button[data-id="browser"]')?.click();
-      stop();
-      timer = setInterval(check, 3000);
-      stateLine.textContent = "الصفحة اتفتحت في تبويب المتصفح، سجّل دخولك وارجع هنا.";
+      const opened = window.api.openExternal
+        ? await window.api.openExternal(info.login, "auth") : { ok: false };
+      if (!opened.ok) {
+        stateLine.textContent = opened.message || "اللينك الخارجي مش مسموح؛ افتح موقع المنصة الرسمي بنفسك وارجع.";
+        return;
+      }
+      stateLine.textContent = opened.message || "اتفتح الدخول خارجيًا؛ كمّل وارجع هنا.";
+      markBtn.disabled = false;
     });
 
     checkBtn.addEventListener("click", check);
@@ -183,7 +186,7 @@
       if (result && result.ok) {
         stop();
         overlay.remove();
-        toast(host, "تم تعليم " + name + " كمربوطة، هتلاقيها «مربوط» في الكروت");
+        toast(host, "اتسجلت " + name + " كجلسة يدوية في مساحتك؛ ده مش تحقق API");
         render(host);
       } else {
         stateLine.textContent = (result && result.message) || "مش قادر أسجّل الربط";
@@ -313,7 +316,7 @@
     const titles = el("div", "home-titles");
     titles.appendChild(el("strong", "", "ربط المنصات"));
     titles.appendChild(el("span", "muted",
-      "منصات السوشيال بس: نوع المحتوى اللي تنفع له وحالة الربط. زرار الربط بيفتح صفحة المنصة جوّه التطبيق."));
+      "منصات السوشيال بس: نوع المحتوى وحالة الربط. الدخول خارجي، والإدارة داخلي."));
     head.appendChild(titles);
     host.appendChild(head);
 

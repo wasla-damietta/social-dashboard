@@ -136,20 +136,15 @@
     const history = reports.history || {};
     const linked = rows.map((row) => row.key);
 
-    /* 1. شريط المستخدمين */
+    /* 1. المستخدم المحلي الحالي — البروفايل مربوط به ولا يتبدل من الرئيسية */
     const users = el("div", "user-bar");
-    for (const profile of profiles) {
-      const chip = el("button", "chip user" + (profile.id === active ? " on" : ""), profile.name);
-      chip.addEventListener("click", async () => {
-        if (profile.id === active) return;
-        await api.sidecarCall("/settings/profile", "POST", { id: profile.id });
-        render(host);
-      });
-      users.appendChild(chip);
-    }
-    const addUser = el("button", "chip user add", "＋ مستخدم جديد");
-    addUser.addEventListener("click", () => document.querySelector('#nav button[data-id="settings"]')?.click());
-    users.appendChild(addUser);
+    const current = window.SCCurrentUser ? window.SCCurrentUser() : null;
+    users.appendChild(el("span", "chip user on",
+      current ? (current.displayName || current.username) + " · " + current.role : activeName));
+    const manageUsers = el("button", "chip user add", "المستخدمون والإعدادات");
+    manageUsers.addEventListener("click", () =>
+      document.querySelector('#nav button[data-id="settings"]')?.click());
+    users.appendChild(manageUsers);
     body.appendChild(users);
 
     /* 2. سطر حالة المزوّدين */
@@ -204,6 +199,33 @@
       banner.appendChild(fix);
     }
     body.appendChild(banner);
+
+    /* ملخص تشغيل Muse: موافقات، ربط، أتمتة، أخطاء */
+    try {
+      const [tasks, registry, automation, alerts] = await Promise.all([
+        api.sidecarCall("/tasks", "GET"),
+        api.sidecarCall("/manager/registry", "GET"),
+        api.sidecarCall("/automation", "GET"),
+        api.sidecarCall("/chat/alerts", "GET"),
+      ]);
+      const ops = card("حالة Muse والتشغيل", "✦");
+      const pending = (tasks.items || []).filter((x) => x.status === "awaiting_approval").length;
+      const items = registry.items || [];
+      const connected = items.filter((x) => ["connected", "configured", "ready", "free_ready"].includes(x.status)).length;
+      const problems = items.filter((x) => ["error", "expired", "permission_denied"].includes(x.status)).length;
+      const rules = automation.rulesList || (Array.isArray(automation.rules) ? automation.rules : []);
+      const activeRules = rules.filter((x) => x.status === "approved" && x.enabled !== false).length;
+      const unknown = (automation.runsList || (Array.isArray(automation.runs) ? automation.runs : [])).filter((x) => x.status === "unknown_outcome").length;
+      ops.body.appendChild(el("p", "hint",
+        "موافقات مهام منتظرة: " + pending + " · أدوات جاهزة: " + connected + "/" + items.length +
+        " · مشاكل ربط: " + problems + " · قواعد أتمتة معتمدة: " + activeRules +
+        " · نتائج نشر غير مؤكدة: " + unknown + " · تنبيهات: " + ((alerts.items || []).length)));
+      const goHub = el("button", "primary small", "افتح مدير Muse والأتمتة");
+      goHub.addEventListener("click", () =>
+        document.querySelector('#nav button[data-id="hub"]')?.click());
+      ops.body.appendChild(goHub);
+      body.appendChild(ops.box);
+    } catch (error) { /* الملخص اختياري */ }
 
     /* 5. دوائر المنصات */
     const circles = el("div", "home-circles");

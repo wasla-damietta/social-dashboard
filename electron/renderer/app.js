@@ -1,23 +1,23 @@
 // واجهة الهيكل: سايدبار + تبديل أقسام + شريط مفضلة للمتصفح الداخلي
 const SECTIONS = [
-  { id: "home", label: "الرئيسية", icon: "⌂" },
-  { id: "agents", label: "قائمة المحادثات", icon: "☰" },
-  { id: "hub", label: "المدير العام", icon: "◉" },
-  { id: "control", label: "لوحة التحكم", icon: "▤" },
-  { id: "providers", label: "المزوّدين", icon: "⚿" },
-  { id: "tools", label: "الأدوات", icon: "✦" },
-  { id: "meta", label: "أدوات ميتا", icon: "Ⓜ" },
-  { id: "platforms", label: "الحسابات والمنصات", icon: "◎" },
-  { id: "linking", label: "ربط المنصات", icon: "⛓" },
-  { id: "plugins", label: "البلجينات", icon: "⧉" },
-  { id: "content", label: "المحتوى والتقارير", icon: "▤" },
-  { id: "games", label: "الألعاب والبث", icon: "◈" },
-  { id: "studio", label: "استوديو التوليد", icon: "✦" },
-  { id: "publish", label: "بنشات النشر", icon: "➤" },
-  { id: "assistantPublish", label: "مساعد النشر", icon: "✎" },
-  { id: "browser", label: "المتصفح", icon: "🌐" },
-  { id: "media", label: "معرض الصور", icon: "▷" },
-  { id: "settings", label: "الإعدادات", icon: "⚙" },
+  { id: "home", label: "الرئيسية", icon: "⌂", group: "الرئيسية" },
+  { id: "hub", label: "Muse — المدير", icon: "✦", group: "مدير Muse" },
+  { id: "agents", label: "قائمة المحادثات", icon: "☰", group: "مدير Muse" },
+  { id: "control", label: "لوحة التحكم", icon: "▤", group: "مدير Muse" },
+  { id: "content", label: "المحتوى والتقارير", icon: "▤", group: "المحتوى والنشر" },
+  { id: "studio", label: "استوديو التوليد", icon: "✦", group: "المحتوى والنشر" },
+  { id: "publish", label: "بنشات النشر", icon: "➤", group: "المحتوى والنشر" },
+  { id: "assistantPublish", label: "مساعد النشر والأتمتة", icon: "✎", group: "الأتمتة" },
+  { id: "media", label: "معرض الصور", icon: "▷", group: "المحتوى والنشر" },
+  { id: "games", label: "الألعاب والبث", icon: "◈", group: "المحتوى والنشر" },
+  { id: "linking", label: "ربط المنصات", icon: "⛓", group: "الربط والأدوات" },
+  { id: "plugins", label: "البلجينات", icon: "⧉", group: "الربط والأدوات" },
+  { id: "providers", label: "المزوّدين", icon: "⚿", group: "الربط والأدوات" },
+  { id: "tools", label: "الأدوات", icon: "✦", group: "الربط والأدوات" },
+  { id: "meta", label: "أدوات ميتا", icon: "Ⓜ", group: "الربط والأدوات" },
+  { id: "platforms", label: "الحسابات والمنصات", icon: "◎", group: "المنصات" },
+  { id: "browser", label: "المتصفح الداخلي للإدارة", icon: "🌐", group: "المتصفح" },
+  { id: "settings", label: "المستخدمون والإعدادات", icon: "⚙", group: "المستخدمون والإعدادات" },
 ];
 
 const nav = document.getElementById("nav");
@@ -83,27 +83,33 @@ window.SCMountChat = mountChat;
 
 let active = "home";
 let ctxUrl = "";
-
-const GROUPS = ["home", "content", "studio", "browser", "settings"];
+let currentLocalUser = null;
+let authNeedsSetup = false;
+let appBooted = false;
+window.SCCurrentUser = () => currentLocalUser;
 
 function renderNav() {
   nav.innerHTML = "";
-  let lastGroup = -1;
+  let lastGroup = "";
   for (const section of SECTIONS) {
+    if (section.group !== lastGroup) {
+      const label = document.createElement("div");
+      label.className = "nav-group";
+      label.textContent = section.group;
+      nav.appendChild(label);
+      lastGroup = section.group;
+    }
     const button = document.createElement("button");
     button.dataset.id = section.id;
-    const groupIndex = GROUPS.indexOf(section.id);
-    if (groupIndex > 0 && groupIndex !== lastGroup) button.classList.add("new-group");
-    if (groupIndex >= 0) lastGroup = groupIndex;
-    button.className = (section.id === active ? "active " : "") + button.className;
-    button.innerHTML = `<span class="ico">${section.icon}</span><span>${section.label}</span>`;
+    button.className = section.id === active ? "active" : "";
+    button.setAttribute("aria-current", section.id === active ? "page" : "false");
+    button.innerHTML = `<span class="ico" aria-hidden="true">${section.icon}</span><span>${section.label}</span>`;
     button.addEventListener("click", () => select(section.id));
     nav.appendChild(button);
     if (section.id === "providers") {
-      /* اختصار ثابت لـMuse: هو مزوّد مش مساعد، وكان صعب الوصول له من غير ما تدور. */
       const muse = document.createElement("button");
       muse.dataset.id = "muse-shortcut";
-      muse.innerHTML = '<span class="ico">✦</span><span>Muse</span>';
+      muse.innerHTML = '<span class="ico" aria-hidden="true">✦</span><span>Muse</span>';
       muse.addEventListener("click", async () => {
         await select("providers");
         setTimeout(() => {
@@ -118,6 +124,7 @@ function renderNav() {
 }
 
 async function select(id) {
+  if (!currentLocalUser) { showAuthGate(); return; }
   active = id;
   const section = SECTIONS.find((item) => item.id === id);
   title.textContent = section.label;
@@ -288,9 +295,23 @@ window.SCOpenUrl = async (url) => {
   await select("browser");
   await open(url);
 };
+/* واتساب/ماسنجر الشخصي: إدارة داخل المتصفح الداخلي بجلسة المستخدم المحلي
+   المعزولة. الربط يتم على الموقع الرسمي نفسه (QR/كود ربط أو دخول ميتا)،
+   والتطبيق لا يقرأ كلمة مرور أو كوداً أو جلسة. */
+window.SCOpenWhatsAppPersonal = async () => window.SCOpenUrl("https://web.whatsapp.com/");
+window.SCOpenTelegramPersonal = async () => window.SCOpenUrl("https://web.telegram.org/");
+window.SCClearTelegramSession = async () =>
+  window.api.clearSiteData ? window.api.clearSiteData({ url: "https://web.telegram.org/" }) : { ok: false };
+window.SCOpenMessengerPersonal = async () => window.SCOpenUrl("https://www.messenger.com/");
+window.SCClearWhatsAppSession = async () =>
+  window.api.clearSiteData ? window.api.clearSiteData({ url: "https://web.whatsapp.com/" }) : { ok: false };
+window.SCClearMessengerSession = async () => {
+  if (!window.api.clearSiteData) return { ok: false };
+  await window.api.clearSiteData({ url: "https://www.messenger.com/" });
+  return window.api.clearSiteData({ url: "https://www.facebook.com/" });
+};
 
-/* مفيش فتح في متصفح خارجي: الدخول بيحصل جوه التطبيق. الشريط ده بيظهر لما
-   الصفحة تكون صفحة دخول/موافقة، وبيقول للمستخدم يعمل إيه لو المنصة رفضت. */
+/* الدخول/الموافقة في متصفح النظام الخارجي، والإدارة بعد الربط جوه التطبيق. */
 const authBar = document.getElementById("browser-auth-bar");
 const authBarText = document.getElementById("browser-auth-text");
 let authBarUrl = "";
@@ -300,8 +321,9 @@ function showAuthBar(payload) {
   authBarUrl = (payload && payload.url) || "";
   const who = (payload && payload.label) || "المنصة";
   if (authBarText) {
-    authBarText.textContent = "صفحة دخول " + who + ". لو ظهرت رسالة إن المتصفح مش آمن: "
-      + "سجّل دخولك في متصفحك بنفسك، وارجع بالمفتاح أو الكود والصقه في خانة المفتاح هنا.";
+    authBarText.textContent = (payload && payload.message) ||
+      ("صفحة دخول " + who + " هتتفتح في متصفحك الخارجي. كمّل هناك وارجع هنا؛ "
+       + "الإدارة بعد الربط هتفضل في المتصفح الداخلي، وكلمة المرور/الكود ما يتبعتوش في الشات.");
   }
   authBar.hidden = false;
 }
@@ -369,18 +391,154 @@ document.addEventListener("click", (event) => {
   if (!ctx.contains(event.target)) ctx.hidden = true;
 });
 
+const commandSearch = document.getElementById("command-search");
+if (commandSearch) {
+  commandSearch.addEventListener("keydown", async (event) => {
+    if (event.key !== "Enter") return;
+    const query = commandSearch.value.trim();
+    if (!query) return;
+    const section = SECTIONS.find((item) => item.label.includes(query) || item.id === query.toLowerCase());
+    if (section) { await select(section.id); commandSearch.value = ""; return; }
+    await select("hub");
+    const input = document.querySelector(".task-card input");
+    if (input) { input.value = query; input.focus(); }
+    commandSearch.value = "";
+  });
+}
+const themeToggle = document.getElementById("theme-toggle");
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme === "light" ? "light" : "dark";
+  localStorage.setItem("scTheme", document.documentElement.dataset.theme);
+  if (themeToggle) themeToggle.textContent = document.documentElement.dataset.theme === "light" ? "داكن" : "فاتح";
+}
+applyTheme(localStorage.getItem("scTheme") || "dark");
+if (themeToggle) themeToggle.addEventListener("click", () =>
+  applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light"));
+const approvalsPill = document.getElementById("approvals-pill");
+async function refreshApprovals() {
+  if (!approvalsPill || !currentLocalUser) return;
+  try {
+    const [tasks, automation] = await Promise.all([
+      window.api.sidecarCall("/tasks", "GET"),
+      window.api.sidecarCall("/automation", "GET"),
+    ]);
+    const taskCount = (tasks.items || []).filter((x) => x.status === "awaiting_approval").length;
+    const runCount = (automation.runs || []).filter((x) =>
+      ["awaiting_approval", "needs_approval", "unknown_outcome"].includes(x.status)).length;
+    const total = taskCount + runCount;
+    approvalsPill.hidden = !total;
+    approvalsPill.textContent = "موافقات منتظرة: " + total;
+  } catch (error) { approvalsPill.hidden = true; }
+}
+if (approvalsPill) approvalsPill.addEventListener("click", () => select("hub"));
+setInterval(refreshApprovals, 30000);
+
 const params = new URLSearchParams(location.search);
 const startSection = params.get("section") || "home";
 renderNav();
-select(SECTIONS.some((item) => item.id === startSection) ? startSection : "home");
-refreshBookmarks();
-if (params.get("demo") === "chat") {
-  // لقطة للمراجعة فقط: نبعت رسالة حقيقية للمحرك ونصوّر الرد
-  setTimeout(async () => {
-    chatInput.value = "السلام عليكم، عرّفني بنفسك في سطر";
-    await sendChat();
-  }, 1500);
+
+function roleLabel(role) {
+  return { owner: "مالك", admin: "مدير", editor: "محرر", viewer: "مشاهد" }[role] || role || "";
 }
+
+function showAuthGate(message) {
+  const gate = document.getElementById("auth-gate");
+  const error = document.getElementById("auth-error");
+  document.getElementById("auth-title").textContent = authNeedsSetup ? "إنشاء حساب المالك" : "تسجيل الدخول";
+  document.getElementById("auth-note").textContent = authNeedsSetup
+    ? "أول حساب هيبقى المالك وهيستلم البيانات والحسابات الموجودة حاليًا على الجهاز."
+    : "حسابات محلية على الجهاز ده بس. كل مستخدم له مساحته وحساباته وأدواته منفصلة.";
+  document.getElementById("auth-name-wrap").hidden = !authNeedsSetup;
+  document.getElementById("auth-email-wrap").hidden = !authNeedsSetup;
+  document.getElementById("auth-password").autocomplete = authNeedsSetup ? "new-password" : "current-password";
+  document.getElementById("auth-submit").textContent = authNeedsSetup ? "إنشاء الحساب والدخول" : "دخول";
+  error.hidden = !message;
+  error.textContent = message || "";
+  gate.hidden = false;
+  setTimeout(() => document.getElementById(authNeedsSetup ? "auth-name" : "auth-identity").focus(), 30);
+}
+window.SCShowAuthGate = showAuthGate;
+
+function setCurrentUser(user) {
+  currentLocalUser = user || null;
+  const slot = document.getElementById("current-user");
+  const lock = document.getElementById("lock-app");
+  const logout = document.getElementById("logout-app");
+  slot.hidden = !currentLocalUser;
+  lock.hidden = !currentLocalUser;
+  logout.hidden = !currentLocalUser;
+  if (currentLocalUser) {
+    slot.textContent = (currentLocalUser.displayName || currentLocalUser.username || "مستخدم") +
+      " · " + roleLabel(currentLocalUser.role);
+  }
+}
+
+async function bootAuthenticated(user) {
+  setCurrentUser(user);
+  document.getElementById("auth-gate").hidden = true;
+  document.getElementById("auth-password").value = "";
+  refreshHealth();
+  refreshBookmarks();
+  await select(SECTIONS.some((item) => item.id === startSection) ? startSection : "home");
+  if (!appBooted && params.get("demo") === "chat") {
+    setTimeout(async () => {
+      chatInput.value = "السلام عليكم، عرّفني بنفسك في سطر";
+      await sendChat();
+    }, 1500);
+  }
+  appBooted = true;
+}
+
+async function initAuth() {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    try {
+      const status = await window.api.sidecarCall("/auth/status", "GET");
+      if (status && status.ok) {
+        authNeedsSetup = Boolean(status.needsSetup || status.setupRequired);
+        if (status.authenticated && status.user) await bootAuthenticated(status.user);
+        else showAuthGate();
+        return;
+      }
+    } catch (error) { /* المحرك لسه بيقوم */ }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  showAuthGate("المحرك المحلي مش بيرد. اقفل التطبيق وافتحه تاني.");
+}
+
+document.getElementById("auth-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const submit = document.getElementById("auth-submit");
+  submit.disabled = true;
+  try {
+    const identity = document.getElementById("auth-identity").value.trim();
+    const payload = authNeedsSetup ? {
+      displayName: document.getElementById("auth-name").value.trim(),
+      username: identity,
+      email: document.getElementById("auth-email").value.trim(),
+      password: document.getElementById("auth-password").value,
+    } : { identity, username: identity, password: document.getElementById("auth-password").value };
+    const result = await window.api.sidecarCall(authNeedsSetup ? "/auth/setup" : "/auth/login", "POST", payload);
+    if (!result.ok) { showAuthGate(result.message || "الدخول فشل"); return; }
+    if (result.sessionToken && window.api.setLocalSession) await window.api.setLocalSession(result.sessionToken, result.user || null);
+    authNeedsSetup = false;
+    await bootAuthenticated(result.user);
+  } catch (error) {
+    showAuthGate("تعذّر تسجيل الدخول: " + error.message);
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+async function endLocalSession(pathname) {
+  try { await window.api.sidecarCall(pathname, "POST", {}); } catch (error) { /* نقفل محليًا برضه */ }
+  if (window.api.setLocalSession) await window.api.setLocalSession("");
+  setCurrentUser(null);
+  window.api.showBrowser(false, { left: 0, top: 0, width: 0 });
+  showAuthGate();
+}
+document.getElementById("lock-app").addEventListener("click", () => endLocalSession("/auth/lock"));
+document.getElementById("logout-app").addEventListener("click", () => endLocalSession("/auth/logout"));
+initAuth();
 
 
 /* ---------- الشات ---------- */
@@ -537,6 +695,19 @@ async function sendChat() {
   if (result.ok) {
     hideBanner();
     bubble(result.reply, false, "المزوّد: " + result.provider + " · " + result.model);
+    if (result.linking) {
+      const descriptor = result.linking.descriptor || result.linking.action || result.linking;
+      if ((result.externalUrl || descriptor.externalUrl) && window.api.openExternal) {
+        const opened = await window.api.openExternal((result.externalUrl || descriptor.externalUrl), "auth");
+        bubble(opened.message || "اتفتح الدخول في متصفحك الخارجي؛ كمّل وارجع هنا للتحقق.", false, "ربط خارجي للدخول");
+      } else if (result.linking.internalUrl) {
+        bubble("فتحت الموقع الرسمي في المتصفح الداخلي بجلسة مستخدمك المعزولة.", false, "إدارة داخلية");
+        window.SCOpenUrl(result.linking.internalUrl);
+      } else if ((result.section || descriptor.section)) {
+        bubble("فتحتلك قسم الإعداد/الإدارة جوه التطبيق. المفاتيح تتحط في الحقول الآمنة هناك، مش في الشات.", false, "ربط داخلي للإدارة");
+        select((result.section || descriptor.section));
+      }
+    }
     await loadChatList();
   } else {
     // رسالة واحدة بس فوق الشات — مش فقاعة خطأ مع كل رسالة
@@ -569,14 +740,14 @@ document.getElementById("placeholder-action").addEventListener("click", () => se
 
 const BADGE_COLOR = { "مجاني": "#22E58A", "مفتاح": "#19D3FF", "مدفوع": "#FFB020" };
 
-refreshHealth();
-setInterval(refreshHealth, 5000);  // المحرك ممكن ياخد ثانية يشتغل
+setInterval(() => { if (currentLocalUser) refreshHealth(); }, 5000);
 
 /* الجدولة: كل دقيقة بنسأل المحرك لو فيه منشور مجدول ميعاده جه.
    والإنذارات (فشل نشر / جدولة فاتت / توكن منصة بايظ) بتظهر فقاعة في الشات مرة واحدة. */
 const seenAlerts = new Set();
 
 async function runDueSchedules() {
+  if (!currentLocalUser || currentLocalUser.role === "viewer") return;
   try {
     const result = await window.api.sidecarCall("/assistant/publish/run-due", "POST", {});
     for (const item of (result && result.results) || []) {
@@ -590,6 +761,7 @@ async function runDueSchedules() {
 }
 
 async function loadAlerts() {
+  if (!currentLocalUser) return;
   try {
     const data = await window.api.sidecarCall("/chat/alerts", "GET");
     for (const item of (data && data.items) || []) {

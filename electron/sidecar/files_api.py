@@ -18,7 +18,11 @@ MAX_MEDIA_BYTES = 40 * 1024 * 1024   # الصوت والفيديو أكبر بط
 
 
 def root():
-    return os.path.abspath(store.folder())
+    return os.path.abspath(store.workspace_folder())
+
+
+SENSITIVE_NAMES = {"local_users.json", "ai_keys.dat", "data.json",
+                   "media_index.json", "socialverse.db"}
 
 
 def _safe(path):
@@ -44,6 +48,8 @@ def listing(payload=None):
     except OSError as error:
         return {"ok": False, "message": "مش قادر أقرا المجلد: " + error.strerror}
     for name in names:
+        if name.lower() in SENSITIVE_NAMES or name.lower().endswith((".dat", ".db")):
+            continue
         full = os.path.join(folder, name)
         try:
             is_dir = os.path.isdir(full)
@@ -52,7 +58,7 @@ def listing(payload=None):
             continue
         items.append({"name": name, "path": full, "dir": is_dir, "size": size})
     items.sort(key=lambda item: (not item["dir"], item["name"]))
-    return {"ok": True, "path": folder, "root": root(), "parent": os.path.dirname(folder),
+    return {"ok": True, "path": folder, "root": root(), "parent": os.path.dirname(folder) if folder != root() else root(),
             "items": items}
 
 
@@ -62,6 +68,8 @@ def read(payload):
         target = _safe((payload or {}).get("path") or "")
     except ValueError as error:
         return {"ok": False, "message": str(error)}
+    if os.path.basename(target).lower() in SENSITIVE_NAMES or target.lower().endswith((".dat", ".db")):
+        return {"ok": False, "message": "الملف ده بيانات داخلية حساسة ومش بيُعرض من عارض الملفات"}
     if not os.path.isfile(target):
         return {"ok": False, "message": "الملف مش موجود"}
     ext = os.path.splitext(target)[1].lower()
