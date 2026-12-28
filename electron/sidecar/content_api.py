@@ -39,8 +39,13 @@ def _rows():
         fetcher = stats_engine.FETCHERS.get(platform)
         spec = stats_engine.FIELDS.get(platform) or []
         have = creds or {}
+        public_field = stats_engine.PUBLIC_OK.get(platform)
+        has_public = bool(public_field and (have.get(public_field) or "").strip())
         missing = [label for name, label in spec
-                   if name in stats_engine.SECRET_FIELDS and not (have.get(name) or "").strip()]
+                   if name in stats_engine.SECRET_FIELDS and not (have.get(name) or "").strip()
+                   and not has_public]
+        if platform == "facebook" and not has_public and not (have.get("token") or "").strip():
+            missing = ["اسم الصفحة أو رابطها"]
         if not fetcher:
             state = "unsupported"
             reason = ("المنصة دي مفيش لها قراءة رسمية للأرقام، فمش بنجيبها. "
