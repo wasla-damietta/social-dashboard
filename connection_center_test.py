@@ -451,5 +451,44 @@ class DiscoveryTest(unittest.TestCase):
         self.assertEqual(event["role"], "admin")
 
 
+class LinkGuideHealthTest(unittest.TestCase):
+    def setUp(self):
+        self.cat = cc.catalog(actor=ADMIN, snapshot=snapshot(), keys=KEYS)
+        self.by_id = {item["id"]: item for item in self.cat["items"]}
+
+    def test_every_item_has_arabic_guide_and_health_label(self):
+        for item in self.cat["items"]:
+            guide = item["linkGuide"]
+            self.assertIn(guide["type"],
+                          ("oauth", "token", "qr", "manual", "catalog"))
+            self.assertTrue(guide["steps"], item["id"])
+            self.assertTrue(item["health"]["label"], item["id"])
+            self.assertIn(item["health"]["severity"],
+                          ("ok", "warn", "danger", "muted"))
+
+    def test_guide_types_match_route(self):
+        self.assertEqual(self.by_id["plugin:facebook"]["linkGuide"]["type"],
+                         "oauth")
+        self.assertEqual(self.by_id["oauth:youtube"]["linkGuide"]["type"],
+                         "oauth")
+        self.assertEqual(self.by_id["plugin:tiktok"]["linkGuide"]["type"],
+                         "token")
+        self.assertEqual(self.by_id["plugin:x"]["linkGuide"]["type"],
+                         "manual")
+        self.assertEqual(self.by_id["provider:groq"]["linkGuide"]["type"],
+                         "catalog")
+        blob = json.dumps(self.cat, ensure_ascii=False)
+        self.assertNotIn("SECRET_TG_TOKEN", blob)
+        self.assertNotIn("SECRET_APP_SECRET", blob)
+
+    def test_alerts_and_counts_present(self):
+        self.assertIn("alerts", self.cat)
+        self.assertEqual(self.cat["counts"]["needsAttention"],
+                         len(self.cat["alerts"]))
+        for alert in self.cat["alerts"]:
+            self.assertTrue(alert["label"])
+            self.assertIn(alert["action"], ("relink", "test", "connect", ""))
+
+
 if __name__ == "__main__":
     unittest.main()

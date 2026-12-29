@@ -958,6 +958,90 @@ def _actions_for(item, route, snapshot, facebook, google):
     return actions
 
 
+HEALTH_LABELS = {
+    "oauth_completed_unverified_live": ("موافقة مكتملة — اختبرها حيًا", "ok", "test"),
+    "configured_unverified": ("مُعدّ — لم يُختبر حيًا بعد", "warn", "test"),
+    "manual_mark_unverified": ("جلسة يدوية مؤكدة منك — مش API", "warn", "relink"),
+    "setup_incomplete": ("الإعداد ناقص", "warn", "connect"),
+    "not_connected": ("مش مربوط داخل التطبيق", "muted", "connect"),
+    "expired": ("انتهت الصلاحية — أعد الربط", "danger", "relink"),
+    "error": ("فيه خطأ — أعد الاختبار أو الربط", "danger", "relink"),
+    "share_only": ("مشاركة يدوية فقط", "muted", ""),
+    "disabled": ("موقوف", "muted", ""),
+    "unknown": ("الحالة غير مؤكدة", "muted", "test"),
+}
+
+
+def _finish_health(health):
+    label, severity, action = HEALTH_LABELS.get(
+        health.get("state") or "unknown", HEALTH_LABELS["unknown"])
+    health["label"] = label
+    health["severity"] = severity
+    health["action"] = action
+    health["needsAttention"] = bool(
+        health.get("reconnectRequired") or
+        health.get("state") in ("expired", "error"))
+    return health
+
+
+def _link_guide(item, route, health):
+    """دليل ربط عربي خطوة بخطوة حسب نوع الطريق — من غير أي سر."""
+    name = item.get("name") or item.get("key") or "العنصر"
+    key = item.get("key") or ""
+    warn = "متبعتش كلمة سر/توكن/كود تحقق في الشات أبدًا."
+    if key == "whatsapp" or "whatsapp" in key:
+        return {"type": "qr", "title": "ربط واتساب كجهاز مرتبط (QR/كود إقران)",
+                "steps": ["افتح WhatsApp Web الرسمي داخل التطبيق.",
+                          "من هاتفك: الإعدادات ← الأجهزة المرتبطة ← ربط جهاز.",
+                          "امسح QR أو اكتب كود الإقران في هاتفك نفسه.",
+                          "ارجع هنا وعلّم الحالة «مربوط» بعد ظهور المحادثات."],
+                "warning": "رقم الهاتف وحده لا يكفي، و" + warn}
+    if route == "oauth_external":
+        steps = ["اضغط «ربط/إعداد» فيفتح الدخول الرسمي في متصفحك الخارجي.",
+                 "سجّل دخولك ووافق على الصلاحيات بنفسك (كلمة السر و2FA برّه التطبيق).",
+                 "اختار الحساب/الصفحة/القناة المطلوبة لو اتطلب اختيار.",
+                 "ارجع هنا واضغط «اختبر» للتأكد الحي قبل الاعتماد على الربط."]
+        if key == "facebook":
+            steps.insert(0, "جهّز تطبيق Meta وحط redirect URI بالحرف، واحفظ "
+                            "App ID/Secret في النموذج الآمن داخل التطبيق.")
+        return {"type": "oauth", "title": "موافقة OAuth رسمية — دخول خارجي",
+                "steps": steps, "warning": warn}
+    if route == "secure_key":
+        return {"type": "token", "title": "توكن/مفتاح في نموذج آمن داخل التطبيق",
+                "steps": ["افتح صفحة المطوّرين/الإعدادات الرسمية لـ" + name + " من زر التوثيق.",
+                          "أنشئ التوكن/المفتاح بأقل صلاحيات لازمة بس.",
+                          "الصقه في النموذج الآمن داخل التطبيق (مش في الشات).",
+                          "اضغط «اختبر»؛ لو فشل راجع الصلاحيات وتاريخ الانتهاء."],
+                "warning": warn + " التوكن زي كلمة السر: ما تشاركهوش مع حد."}
+    if route == "browser_session_manual":
+        return {"type": "manual", "title": "جلسة متصفح يدوية",
+                "steps": ["افتح الدخول الرسمي في متصفحك الخارجي وسجّل بنفسك.",
+                          "ارجع هنا وأكّد يدويًا؛ العلامة دي مش تحقق API.",
+                          "الإدارة بعد كده من المتصفح الداخلي."],
+                "warning": warn}
+    if route == "share_only":
+        return {"type": "manual", "title": "مشاركة يدوية — مفيش ربط API",
+                "steps": ["جهّز النص/المحتوى داخل التطبيق.",
+                          "افتح صفحة المشاركة الرسمية لـ" + name + ".",
+                          "راجع واضغط نشر بنفسك."],
+                "warning": "ده مش نشر تلقائي ومش اتصال API."}
+    if route == "custom_json":
+        return {"type": "token", "title": "وصفة JSON تصريحية — من غير تنفيذ كود",
+                "steps": ["راجع الوصفة والرابط الرسمي قبل التثبيت.",
+                          "ثبّتها موقوفة بموافقة admin/owner، وبعدين فعّلها بموافقة منفصلة.",
+                          "حط بياناتها في النموذج الآمن واختبرها."],
+                "warning": warn}
+    if route == "internal":
+        return {"type": "manual", "title": "قدرة داخلية في التطبيق",
+                "steps": ["مفيش ربط خارجي مطلوب؛ افتح قسمها من التنقّل."],
+                "warning": ""}
+    return {"type": "catalog", "title": "كتالوج/اكتشاف فقط — لسه مش مربوط",
+            "steps": ["ده ظهور في الكتالوج بس، مش تكامل شغال داخل التطبيق.",
+                      "استخدم الموقع/التطبيق الرسمي يدويًا دلوقتي.",
+                      "الربط الحقيقي محتاج محوّل تنفيذ وموافقتك أولًا."],
+            "warning": "متعتبرهوش مربوط ولا تلقائي لحد ما يتنفذ محوّل ويتختبر."}
+
+
 def _health_for(item, route, facebook, google, mark):
     health = {
         "state": "unknown", "lastVerifiedAt": item.get("lastVerifiedAt") or "",
@@ -976,7 +1060,7 @@ def _health_for(item, route, facebook, google, mark):
             health["state"] = "setup_incomplete"
         else:
             health["state"] = "not_connected"
-        return health
+        return _finish_health(health)
     if item.get("category") == "plugins" and item.get("key") == "facebook":
         health["lastVerifiedAt"] = facebook["connectedAt"]
         if facebook["oauthConnected"]:
@@ -989,12 +1073,12 @@ def _health_for(item, route, facebook, google, mark):
             health["state"] = "setup_incomplete"
         else:
             health["state"] = "not_connected"
-        return health
+        return _finish_health(health)
     if mark and mark.get("marked"):
         health.update({"state": "manual_mark_unverified",
                        "lastVerifiedAt": mark.get("at") or "",
                        "reconnectRequired": None})
-        return health
+        return _finish_health(health)
     status = item.get("status") or ""
     if status in ("connected", "configured", "ready", "free_ready"):
         health["state"] = "configured_unverified"
@@ -1008,7 +1092,7 @@ def _health_for(item, route, facebook, google, mark):
         health["state"] = "not_connected"
     elif status == "error":
         health.update({"state": "error", "reconnectRequired": True})
-    return health
+    return _finish_health(health)
 
 
 def _next_step(item, route, facebook, google, mark):
@@ -1093,6 +1177,7 @@ def _transform(item, snapshot, facebook, google, marks, actor):
         metadata["outsideAppConnectionTransfers"] = False
 
     connect_action = next((a for a in actions if a["id"] == "connect"), None)
+    health = _health_for(item, route, facebook, google, mark)
     return {
         "id": item.get("id") or "", "key": key, "name": item.get("name") or key,
         "category": item.get("category") or "", "source": item.get("source") or "",
@@ -1125,7 +1210,8 @@ def _transform(item, snapshot, facebook, google, marks, actor):
         "managementUrl": official[1] or "",
         "loginUrl": official[2] or (item.get("url") or ""
                                     if route == "browser_session_manual" else ""),
-        "health": _health_for(item, route, facebook, google, mark),
+        "health": health,
+        "linkGuide": _link_guide(item, route, health),
         "sessionMark": mark,
         "actions": actions,
         "nextStep": _next_step(item, route, facebook, google, mark),
@@ -1185,6 +1271,7 @@ def _youtube_item(snapshot, google, actor):
     item["loginUrl"] = OFFICIAL["youtube"][2]
     item["verification"] = "oauth_completed" if linked else "none"
     item["connected"] = linked
+    item["linkGuide"] = _link_guide(base, "oauth_external", item["health"])
     return item
 
 
@@ -1276,6 +1363,12 @@ def catalog(actor=None, snapshot=None, keys=None, query="", category=None,
     routes = {}
     for item in items:
         routes[item["route"]] = routes.get(item["route"], 0) + 1
+    alerts = [{
+        "id": item["id"], "key": item["key"], "name": item["name"],
+        "state": item["health"]["state"], "label": item["health"]["label"],
+        "severity": item["health"]["severity"],
+        "action": item["health"]["action"], "nextStep": item["nextStep"],
+    } for item in items if item.get("health", {}).get("needsAttention")]
     return {
         "ok": True, "source": source, "actor": info, "profileId": profile,
         "browserPolicy": dict(BROWSER_POLICY), "routes": routes,
@@ -1288,7 +1381,15 @@ def catalog(actor=None, snapshot=None, keys=None, query="", category=None,
             "catalogOnly": sum(1 for i in items
                                if i["route"] in ("catalog_only", "setup_required")),
             "manualMarks": sum(1 for i in items if i.get("sessionMark")),
+            "needsAttention": len(alerts),
+            "expired": sum(1 for i in items
+                           if i["health"]["state"] == "expired"),
+            "unverified": sum(1 for i in items if i["health"]["state"] in
+                              ("configured_unverified",
+                               "oauth_completed_unverified_live",
+                               "manual_mark_unverified")),
         },
+        "alerts": alerts,
         "facebook": {k: v for k, v in facebook.items() if k != "scopes"},
         "google": {k: google[k] for k in
                    ("clientConfigured", "readLinked", "readExpired",
@@ -1819,9 +1920,12 @@ def discovery_catalog(query="", actor=None):
             "browserMode": "internal", "loginBrowser": "external",
             "managementBrowser": "internal", "officialUrl": docs,
             "managementUrl": "", "loginUrl": "",
-            "health": {"state": "not_connected", "lastVerifiedAt": "",
-                       "expiresAt": None, "expiryKnown": False,
-                       "reconnectRequired": None, "lastError": ""},
+            "health": _finish_health(
+                {"state": "not_connected", "lastVerifiedAt": "",
+                 "expiresAt": None, "expiryKnown": False,
+                 "reconnectRequired": None, "lastError": ""}),
+            "linkGuide": _link_guide({"name": name, "key": key},
+                                     "catalog_only", {}),
             "sessionMark": None,
             "actions": [_descriptor(
                 "open_docs", "فتح التوثيق الرسمي", kind="open_internal",

@@ -396,6 +396,12 @@ def _connection_plan_result(intent, user, approved=False):
     result["plan"] = plan
     descriptor = plan.get("descriptor") or {}
     result["descriptor"] = descriptor
+    if not plan.get("ok"):
+        # ما نوعدش بتجهيز ربط ما اتجهزش: نقول السبب والخطوة اليدوية.
+        result["reply"] = ((plan.get("message") or "مش قادر أجهّز الربط ده دلوقتي")
+                           + " — جرّب من قسم «ربط المنصات» أو أعد تشغيل التطبيق، "
+                             "ولو استمرت ابعتلي اسم المنصة بالظبط.")
+        return result
     result["reply"] = plan.get("nextStep") or result["reply"]
     if plan.get("blockedReason") and not approved:
         result["reply"] = plan["blockedReason"] + " — " + (plan.get("steps") or [""])[0]
