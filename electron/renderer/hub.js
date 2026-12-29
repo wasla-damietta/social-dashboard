@@ -58,8 +58,21 @@
     body.appendChild(grid);
     boxCard.appendChild(body);
 
-    const data = await api.sidecarCall("/manager/registry", "GET");
+    const [data, connections] = await Promise.all([
+      api.sidecarCall("/manager/registry", "GET"),
+      api.sidecarCall("/connections", "GET").catch(() => ({ items: [], alerts: [] })),
+    ]);
     const items = data.items || data.tools || [];
+    const connById = new Map((connections.items || []).map((row) => [row.id, row]));
+    const connByKey = new Map((connections.items || []).map(
+      (row) => [(row.category || "") + ":" + (row.key || ""), row]));
+    if ((connections.alerts || []).length) {
+      const banner = el("div", "banner conn-alerts");
+      banner.appendChild(el("strong", "", "تنبيهات ربط محتاجة تدخلك: "));
+      banner.appendChild(el("span", "", connections.alerts.map(
+        (alert) => alert.name + " — " + alert.label).join(" · ")));
+      body.insertBefore(banner, controls);
+    }
     const categories = [...new Set(items.map((item) => item.category || item.group || "أدوات"))];
     category.appendChild(el("option", "", "كل التصنيفات"));
     category.children[0].value = "";
@@ -113,6 +126,28 @@
               ? "الدخول/الموافقة: متصفح خارجي · الإدارة: متصفح داخلي"
               : "الإعداد/الإدارة: جوه التطبيق بحقول آمنة"));
         }
+        const conn = connById.get(item.id) ||
+          connByKey.get((item.category || "") + ":" + (item.key || ""));
+        if (conn && conn.health) {
+          const healthRow = el("div", "pc-row");
+          healthRow.appendChild(el("span",
+            "chip small health-" + (conn.health.severity || "muted"),
+            "الصحة: " + (conn.health.label || conn.health.state)));
+          if (conn.health.expiresAt) {
+            healthRow.appendChild(el("span", "muted small",
+              "الانتهاء: " + conn.health.expiresAt));
+          }
+          cardNode.appendChild(healthRow);
+        }
+        if (conn && conn.linkGuide) {
+          const guide = el("details", "link-guide-box");
+          guide.appendChild(el("summary", "", "خطوات الربط: " + conn.linkGuide.title));
+          const steps = el("ol", "guide-steps-list");
+          for (const step of conn.linkGuide.steps || []) steps.appendChild(el("li", "", step));
+          guide.appendChild(steps);
+          if (conn.linkGuide.warning) guide.appendChild(el("p", "warn small", conn.linkGuide.warning));
+          cardNode.appendChild(guide);
+        }
         const actions = el("div", "actions");
         const go = (section) => document.querySelector('#nav button[data-id="' + section + '"]')?.click();
         const connect = el("button", "mini", status === "connected" || status === "configured" ? "إدارة الربط" : "ربط/إعداد");
@@ -140,11 +175,17 @@
         });
         actions.appendChild(connect);
         if (item.category === "plugins") {
-          const test = el("button", "mini", "اختبار");
+          const test = el("button", "mini", "إعادة اختبار الربط");
           test.addEventListener("click", async () => {
-            const result = await api.sidecarCall("/plugins/check", "POST", { key: item.key || item.id });
-            test.textContent = result.ok ? "شغال" : "فيه مشكلة";
-            test.title = result.message || "";
+            test.disabled = true; test.textContent = "بيختبر…";
+            try {
+              const result = await api.sidecarCall("/plugins/check", "POST", { key: item.key || item.id });
+              test.textContent = result.ok ? "شغال ✓ إعادة اختبار" : "فيه مشكلة — أعد الربط";
+              test.title = result.message || "";
+            } catch (error) {
+              test.textContent = "تعذر الاختبار — حاول تاني";
+              test.title = error.message || "";
+            } finally { test.disabled = false; }
           });
           actions.appendChild(test);
           if (status === "connected" || status === "configured") {

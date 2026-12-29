@@ -1,6 +1,7 @@
 // Social Counter — واجهة Electron. المتصفح الداخلي كروم حقيقي (WebContentsView).
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, Tray, dialog, clipboard, nativeImage, shell, session } = require("electron");
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, Tray, dialog, clipboard, nativeImage, shell, session, safeStorage } = require("electron");
 const updater = require("./updater");
+const { createRememberLogin } = require("./remember_login");
 const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const path = require("node:path");
@@ -153,6 +154,26 @@ ipcMain.handle("auth:setSession", async (_e, token, user) => {
     layoutBrowser(false);
   }
   return { ok: true, browserPartition };
+});
+/* «تذكّر بيانات الدخول»: اسم المستخدم + توكن الجلسة مشفّرًا بـsafeStorage
+   (تخزين نظام التشغيل). كلمة السر لا تُحفظ أبدًا، والتوكن لا يرجع للواجهة. */
+function rememberStore() {
+  return createRememberLogin({
+    filePath: path.join(app.getPath("userData"), "remember-login.json"),
+    safeStorage,
+  });
+}
+ipcMain.handle("auth:rememberSave", async (_e, username) =>
+  rememberStore().save(username, localSession));
+ipcMain.handle("auth:rememberLoad", async () => {
+  const loaded = rememberStore().load();
+  if (loaded.sessionToken && !localSession) localSession = loaded.sessionToken;
+  return { ok: true, username: loaded.username,
+           hasSession: Boolean(loaded.sessionToken) };
+});
+ipcMain.handle("auth:rememberClear", async (_e, keepUsername) => {
+  if (keepUsername) return rememberStore().clearSession();
+  return rememberStore().clear();
 });
 ipcMain.handle("sidecar:call", async (_e, pathname, method, payload) => {
   const options = method === "POST"

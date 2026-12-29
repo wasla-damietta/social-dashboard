@@ -208,5 +208,33 @@ class PlatformsTest(unittest.TestCase):
             self.assertNotIn(field, state["whatsappPersonal"])
 
 
+class LinkGuideTest(unittest.TestCase):
+    def setUp(self):
+        store.clear_workspace()
+        store.save_snapshot({
+            "activeProfile": "shared",
+            "profiles": [{"id": "shared", "name": "حساباتي"}],
+            "accounts": {}, "publishers": {}, "plugin_off": [],
+            "custom_plugins": [],
+        })
+
+    def test_guides_by_auth_type(self):
+        data = platforms_api.listing()
+        by_key = {item["key"]: item for item in data["items"]}
+        for item in data["items"]:
+            self.assertTrue(item["linkGuide"]["steps"], item["key"])
+        self.assertEqual(by_key["whatsapp"]["linkGuide"]["type"], "qr")
+        self.assertEqual(by_key["facebook"]["linkGuide"]["type"], "oauth")
+        self.assertEqual(by_key["telegram"]["linkGuide"]["type"], "token")
+        self.assertEqual(by_key["x"]["linkGuide"]["type"], "manual")
+        self.assertEqual(data["alerts"], [])
+
+    def test_whatsapp_expired_alert(self):
+        platforms_api.set_whatsapp_status({"status": "expired"})
+        data = platforms_api.listing()
+        self.assertEqual(len(data["alerts"]), 1)
+        self.assertEqual(data["alerts"][0]["action"], "relink")
+
+
 if __name__ == "__main__":
     unittest.main()

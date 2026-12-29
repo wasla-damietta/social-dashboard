@@ -490,6 +490,16 @@ async function bootAuthenticated(user) {
 }
 
 async function initAuth() {
+  try {
+    if (window.api.rememberLoginLoad) {
+      const remembered = await window.api.rememberLoginLoad();
+      if (remembered && remembered.username) {
+        document.getElementById("auth-identity").value = remembered.username;
+        document.getElementById("auth-remember").checked = true;
+        document.getElementById("auth-remember-clear").hidden = false;
+      }
+    }
+  } catch (error) { /* التذكّر اختياري */ }
   for (let attempt = 0; attempt < 20; attempt += 1) {
     try {
       const status = await window.api.sidecarCall("/auth/status", "GET");
@@ -520,6 +530,13 @@ document.getElementById("auth-form").addEventListener("submit", async (event) =>
     const result = await window.api.sidecarCall(authNeedsSetup ? "/auth/setup" : "/auth/login", "POST", payload);
     if (!result.ok) { showAuthGate(result.message || "الدخول فشل"); return; }
     if (result.sessionToken && window.api.setLocalSession) await window.api.setLocalSession(result.sessionToken, result.user || null);
+    try {
+      if (document.getElementById("auth-remember").checked && window.api.rememberLoginSave) {
+        await window.api.rememberLoginSave(identity);
+      } else if (window.api.rememberLoginClear) {
+        await window.api.rememberLoginClear(false);
+      }
+    } catch (error) { /* التذكّر اختياري ومش بيوقف الدخول */ }
     authNeedsSetup = false;
     await bootAuthenticated(result.user);
   } catch (error) {
@@ -531,11 +548,23 @@ document.getElementById("auth-form").addEventListener("submit", async (event) =>
 
 async function endLocalSession(pathname) {
   try { await window.api.sidecarCall(pathname, "POST", {}); } catch (error) { /* نقفل محليًا برضه */ }
+  try {
+    if (window.api.rememberLoginClear) {
+      // القفل يمسح الجلسة المحفوظة ويحتفظ باسم المستخدم؛ الخروج يمسح الكل.
+      await window.api.rememberLoginClear(pathname === "/auth/lock");
+    }
+  } catch (error) { /* اختياري */ }
   if (window.api.setLocalSession) await window.api.setLocalSession("");
   setCurrentUser(null);
   window.api.showBrowser(false, { left: 0, top: 0, width: 0 });
   showAuthGate();
 }
+document.getElementById("auth-remember-clear").addEventListener("click", async () => {
+  try { if (window.api.rememberLoginClear) await window.api.rememberLoginClear(false); } catch (error) { /* اختياري */ }
+  document.getElementById("auth-identity").value = "";
+  document.getElementById("auth-remember").checked = false;
+  document.getElementById("auth-remember-clear").hidden = true;
+});
 document.getElementById("lock-app").addEventListener("click", () => endLocalSession("/auth/lock"));
 document.getElementById("logout-app").addEventListener("click", () => endLocalSession("/auth/logout"));
 initAuth();

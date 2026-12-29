@@ -269,6 +269,13 @@
     filters.appendChild(clearFilters);
     wrap.appendChild(filters);
 
+    if ((platforms.alerts || []).length) {
+      const banner = el("div", "banner conn-alerts");
+      banner.appendChild(el("strong", "", "تنبيه ربط: "));
+      banner.appendChild(el("span", "", platforms.alerts.map(
+        (alert) => alert.name + " — " + alert.label).join(" · ")));
+      wrap.appendChild(banner);
+    }
     const whatsappBox = el("div");
     wrap.appendChild(whatsappBox);
     const body = el("div");
@@ -470,6 +477,15 @@
       }
       if (key === "facebook" && lastPost && lastPost.created_at) {
         card.appendChild(el("span", "pc-meta muted", "آخر منشور: " + lastPost.created_at));
+      }
+      if (item.linkGuide) {
+        const guide = el("details", "link-guide-box");
+        guide.appendChild(el("summary", "", "خطوات الربط: " + item.linkGuide.title));
+        const steps = el("ol", "guide-steps-list");
+        for (const step of item.linkGuide.steps || []) steps.appendChild(el("li", "", step));
+        guide.appendChild(steps);
+        if (item.linkGuide.warning) guide.appendChild(el("p", "warn small", item.linkGuide.warning));
+        card.appendChild(guide);
       }
 
       const actions = el("div", "add-row");
@@ -689,7 +705,7 @@
       card.appendChild(draft);
       const preview = el("p", "hint small", "");
       const approvalRow = el("div", "add-row");
-      const approval = el("input");
+      const approval = el("input", "sc-checkbox");
       approval.type = "checkbox";
       const approvalLabel = el("label", "small",
         "راجعت المعاينة وموافق أفتح واتساب وأرسل بنفسي لجهة واحدة");

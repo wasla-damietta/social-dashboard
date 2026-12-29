@@ -663,6 +663,43 @@ def _status_for(key, snapshot, account_linked, configured, enabled,
     return "catalog", False
 
 
+def _link_guide(auth_method, status, name):
+    """دليل عربي خطوة بخطوة حسب نوع الربط — صادق مع حالة الكتالوج."""
+    warn = "متبعتش كلمة سر/توكن/كود تحقق في الشات أبدًا."
+    method = auth_method or "catalog_manual"
+    if method == "whatsapp_web_linked_device":
+        return {"type": "qr", "title": "جهاز مرتبط عبر WhatsApp Web الرسمي",
+                "steps": ["افتح WhatsApp Web الرسمي داخل التطبيق.",
+                          "من هاتفك: الأجهزة المرتبطة ← ربط جهاز.",
+                          "امسح QR أو اكتب كود الإقران في هاتفك.",
+                          "علّم الحالة «مربوط» بعد ظهور المحادثات."],
+                "warning": "رقم الهاتف وحده لا يكفي، و" + warn}
+    if "oauth" in method:
+        return {"type": "oauth", "title": "موافقة OAuth رسمية — دخول خارجي",
+                "steps": ["ابدأ الربط فيفتح الدخول الرسمي في متصفحك الخارجي.",
+                          "سجّل ووافق بنفسك على أقل صلاحيات لازمة.",
+                          "اختار الحساب/الصفحة/القناة لو اتطلب.",
+                          "ارجع واضغط «اختبر» للتأكد الحي."],
+                "warning": warn}
+    if method in ("bot_token", "webhook", "app_password", "access_token",
+                  "meta_token", "custom_json", "whatsapp_business_cloud_api"):
+        return {"type": "token", "title": "بيانات ربط في نموذج آمن داخل التطبيق",
+                "steps": ["جهّز البيانات من الإعدادات الرسمية لـ" + name + ".",
+                          "الصقها في النموذج الآمن داخل التطبيق بس.",
+                          "اضغط «اختبر» وراجع الصلاحيات لو فشل."],
+                "warning": warn + " التوكن زي كلمة السر."}
+    if method == "manual_share" or status == "manual":
+        return {"type": "manual", "title": "مشاركة/نشر يدوي — مفيش API مربوط",
+                "steps": ["جهّز المحتوى داخل التطبيق.",
+                          "افتح صفحة النشر الرسمية.",
+                          "راجع واضغط نشر بنفسك."],
+                "warning": "ده مش نشر تلقائي."}
+    return {"type": "catalog", "title": "كتالوج فقط — لسه مش مربوط",
+            "steps": ["افتح الموقع/التطبيق الرسمي يدويًا دلوقتي.",
+                      "أي أتمتة محتاجة API رسمي وموافقة وتنفيذ محوّل أولًا."],
+            "warning": "متعتبرهاش مربوطة ولا تلقائية."}
+
+
 def _item(row, snapshot, grouped, favorites, recent_keys, off, whatsapp_state,
           custom=None):
     key, en, ar, about, color, letters, category, site, login = row
@@ -716,6 +753,8 @@ def _item(row, snapshot, grouped, favorites, recent_keys, off, whatsapp_state,
         "approval": meta.get("approval") or "",
         "limits": meta.get("limits") or "",
         "nextStep": meta.get("nextStep") or "",
+        "linkGuide": _link_guide(meta.get("authMethod"), status,
+                                 ARABIC_NAMES.get(key) or ar or en),
         "status": status, "statusLabel": STATUS_LABELS[status],
         "automaticPublish": bool(automatic),
         "configured": bool(configured), "enabled": bool(enabled),
@@ -769,4 +808,9 @@ def listing(payload=None):
         "favorites": favorites, "recent": recent_keys,
         "recentEntries": recent_entries,
         "whatsappPersonal": whatsapp_state,
+        "alerts": ([{"key": "whatsapp", "name": "واتساب الشخصي",
+                     "state": whatsapp_state.get("status"),
+                     "label": "انتهت جلسة واتساب — أعد الربط بـQR/كود إقران",
+                     "severity": "danger", "action": "relink"}]
+                   if whatsapp_state.get("status") == "expired" else []),
     }
