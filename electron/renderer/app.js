@@ -400,8 +400,17 @@ if (commandSearch) {
     const section = SECTIONS.find((item) => item.label.includes(query) || item.id === query.toLowerCase());
     if (section) { await select(section.id); commandSearch.value = ""; return; }
     await select("hub");
-    const input = document.querySelector(".task-card input");
-    if (input) { input.value = query; input.focus(); }
+    /* «اربط يوتيوب» من بحث الأوامر لازم يشتغل فعلاً: يروح لحقل الربط
+       ويتنفّذ، مش يتعبّى في حقل مهمة المدير ويقف. */
+    const linkInput = document.querySelector(".connection-intent-input");
+    const linkBtn = document.querySelector(".connection-intent-btn");
+    if (linkInput && /(اربط|ربط|connect|link|اكتشف|ابحث عن أدوات)/i.test(query)) {
+      linkInput.value = query;
+      if (linkBtn) linkBtn.click(); else linkInput.focus();
+    } else {
+      const input = document.querySelector(".task-card input");
+      if (input) { input.value = query; input.focus(); }
+    }
     commandSearch.value = "";
   });
 }
@@ -725,16 +734,22 @@ async function sendChat() {
     hideBanner();
     bubble(result.reply, false, "المزوّد: " + result.provider + " · " + result.model);
     if (result.linking) {
-      const descriptor = result.linking.descriptor || result.linking.action || result.linking;
-      if ((result.externalUrl || descriptor.externalUrl) && window.api.openExternal) {
-        const opened = await window.api.openExternal((result.externalUrl || descriptor.externalUrl), "auth");
+      /* الخادم بيحط externalUrl/section/internalUrl على كائن linking نفسه،
+         مش على الرد ولا على descriptor — قراءتها من مكان غلط كانت بتخلي
+         الربط الآلي من الشات ما يفتحش أي حاجة. */
+      const linking = result.linking;
+      const descriptor = linking.descriptor || {};
+      const externalUrl = result.externalUrl || linking.externalUrl || descriptor.externalUrl;
+      const section = result.section || linking.section || descriptor.section;
+      if (externalUrl && window.api.openExternal) {
+        const opened = await window.api.openExternal(externalUrl, "auth");
         bubble(opened.message || "اتفتح الدخول في متصفحك الخارجي؛ كمّل وارجع هنا للتحقق.", false, "ربط خارجي للدخول");
-      } else if (result.linking.internalUrl) {
+      } else if (linking.internalUrl) {
         bubble("فتحت الموقع الرسمي في المتصفح الداخلي بجلسة مستخدمك المعزولة.", false, "إدارة داخلية");
-        window.SCOpenUrl(result.linking.internalUrl);
-      } else if ((result.section || descriptor.section)) {
+        window.SCOpenUrl(linking.internalUrl);
+      } else if (section) {
         bubble("فتحتلك قسم الإعداد/الإدارة جوه التطبيق. المفاتيح تتحط في الحقول الآمنة هناك، مش في الشات.", false, "ربط داخلي للإدارة");
-        select((result.section || descriptor.section));
+        select(section);
       }
     }
     await loadChatList();

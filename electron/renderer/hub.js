@@ -220,9 +220,10 @@
     boxCard.appendChild(head);
     const body = el("div", "card-body");
     const row = el("div", "row");
-    const input = el("input"); input.placeholder = "مثال: اربط تيك توك / ابحث عن أدوات جديدة للنشر";
+    const input = el("input", "connection-intent-input");
+    input.placeholder = "مثال: اربط تيك توك / ابحث عن أدوات جديدة للنشر";
     input.setAttribute("aria-label", "طلب ربط أو اكتشاف أدوات");
-    const btn = el("button", "primary small", "جهّز الربط");
+    const btn = el("button", "primary small connection-intent-btn", "جهّز الربط");
     const out = el("div", "hint");
     row.append(input, btn); body.append(row, out);
     btn.addEventListener("click", async () => {
@@ -235,6 +236,8 @@
         if ((result.externalUrl || descriptor.externalUrl) && api.openExternal) {
           const opened = await api.openExternal((result.externalUrl || descriptor.externalUrl), "auth");
           out.textContent += " " + (opened.message || "اتفتح الدخول خارجيًا؛ ارجع هنا بعد الموافقة للتحقق.");
+        } else if (result.internalUrl && window.SCOpenUrl) {
+          window.SCOpenUrl(result.internalUrl);
         } else if ((result.section || descriptor.section)) {
           document.querySelector('#nav button[data-id="' + (result.section || descriptor.section) + '"]')?.click();
         }
