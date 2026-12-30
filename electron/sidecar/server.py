@@ -28,6 +28,7 @@ import publish_api  # noqa: E402
 import studio_api  # noqa: E402
 import gallery_api  # noqa: E402
 import pro_studio_api  # noqa: E402
+import templates_api  # noqa: E402
 import link_api  # noqa: E402
 import google_link  # noqa: E402
 import publish_assistant  # noqa: E402
@@ -721,6 +722,7 @@ class Handler(BaseHTTPRequestHandler):
             "/gallery": gallery_api.gallery,
             "/pro-studio": pro_studio_api.listing,
             "/pro-studio/presets": pro_studio_api.presets,
+            "/pro-studio/templates": templates_api.listing,
             "/studio": studio_api.capabilities,
             "/accounts": lambda: accounts_api.list_accounts({"profile": user["profileId"]}),
             "/control": control_api.panel,
@@ -1038,6 +1040,10 @@ class Handler(BaseHTTPRequestHandler):
                   "/pro-studio/update": pro_studio_api.update,
                   "/pro-studio/delete": pro_studio_api.delete,
                   "/pro-studio/logo": pro_studio_api.save_logo,
+                  "/pro-studio/templates/favorite": templates_api.toggle_favorite,
+                  "/pro-studio/templates/propose": templates_api.propose,
+                  "/pro-studio/templates/decide": templates_api.decide_proposal,
+                  "/pro-studio/templates/suggest": templates_api.generate_suggestions,
                   "/assistant/publish/caption": publish_assistant.caption,
                   "/assistant/publish/token": publish_assistant.token_info,
                   "/chat/execute": chat_actions.execute,

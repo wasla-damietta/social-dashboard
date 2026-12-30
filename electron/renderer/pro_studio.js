@@ -72,6 +72,7 @@
 
   /* تصدير صورة فعلي بالكانفس: قص مركزي للمقاس + نص عربي + علامة نصية. */
   let studioLogos = {};
+  let selectedTemplate = null;
   let studioFonts = [];
   function fontFamily(id) {
     const found = studioFonts.find((f) => f.id === id);
@@ -145,6 +146,20 @@
       ctx.font = "bold 40px " + fontFamily((textStyle || {}).font);
       ctx.textAlign = "right";
       ctx.fillText(watermark, preset.width - 36, 64, preset.width - 72);
+    }
+    if (selectedTemplate) {
+      const tpl = selectedTemplate;
+      ctx.fillStyle = tpl.colors.primary;
+      ctx.fillRect(0, 0, preset.width, 150);
+      ctx.fillStyle = tpl.colors.accent;
+      ctx.fillRect(0, 150, preset.width, 10);
+      ctx.direction = "rtl";
+      ctx.fillStyle = tpl.colors.text || "#ffffff";
+      ctx.font = "bold 64px " + fontFamily(tpl.font);
+      ctx.textAlign = "center";
+      ctx.fillText(tpl.title, preset.width / 2, 82, preset.width - 80);
+      ctx.font = "40px " + fontFamily(tpl.font);
+      ctx.fillText(tpl.subtitle || "", preset.width / 2, 132, preset.width - 80);
     }
     await drawLogo(ctx, canvas, logoFor(item));
     const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
@@ -223,11 +238,16 @@
       box.append(presetSelect, caption, watermark, fontSelect, fontPreview, fontSize, fontColor, boldWrap);
       const exp = el("button", "mini primary", "صدّر نسخة جاهزة");
       exp.addEventListener("click", () => {
-        const preset = presets.find((p) => p.id === presetSelect.value) || presets[0];
-        exportImage(host, item, preset, caption.value.trim(), watermark.value.trim(), toast, {
-          font: fontSelect.value, size: Number(fontSize.value) || 54,
-          color: fontColor.value, bold: bold.checked, shadow: shadow.checked,
-        })
+        const preset = (selectedTemplate
+          && presets.find((p) => p.id === selectedTemplate.preset))
+          || presets.find((p) => p.id === presetSelect.value) || presets[0];
+        exportImage(host, item, preset,
+          caption.value.trim() || (selectedTemplate ? selectedTemplate.caption.split("\n")[0] : ""),
+          watermark.value.trim(), toast, {
+            font: selectedTemplate ? selectedTemplate.font : fontSelect.value,
+            size: Number(fontSize.value) || 54,
+            color: fontColor.value, bold: bold.checked, shadow: shadow.checked,
+          })
           .catch((error) => toast(error.message, true));
       });
       actions.appendChild(exp);
@@ -345,6 +365,115 @@
       logoSize, logoOpacity, logoFont, logoColor, logoSave);
     logoPanel.appendChild(logoRow);
     host.appendChild(logoPanel);
+
+
+    /* مكتبة القوالب: كل المجالات + مفضلة + اقتراحات المساعدين بموافقة المستخدم */
+    const tplPanel = el("div", "pro-logo-panel");
+    tplPanel.appendChild(el("strong", "", "مكتبة القوالب الجاهزة — كل المجالات"));
+    tplPanel.appendChild(el("p", "hint",
+      "اختار قالب وطبّقه على تصدير الصور مع لوجوك وخطوطك، وعلّم على المفضلة بالنجمة. "
+      + "المساعدون بيقترحوا قوالب جديدة وتطويرات باستمرار، بس ما بتتضافش إلا بعد موافقتك."));
+    const tplBar = el("div", "add-row pro-bar");
+    const tplDomain = el("select", "field");
+    const tplFav = el("button", "ghost", "⭐ المفضلة بس");
+    let favOnly = false;
+    const tplSuggest = el("button", "ghost", "اطلب اقتراحات المساعدين");
+    tplBar.append(tplDomain, tplFav, tplSuggest);
+    tplPanel.appendChild(tplBar);
+    const tplGrid = el("div", "gallery-grid");
+    tplPanel.appendChild(tplGrid);
+    const propBox = el("div", "");
+    tplPanel.appendChild(propBox);
+    host.appendChild(tplPanel);
+
+    async function loadTemplates() {
+      const data = await api.sidecarCall("/pro-studio/templates", "GET");
+      if (!tplDomain.options.length) {
+        const all = el("option", "", "كل المجالات (" + data.count + ")");
+        all.value = ""; tplDomain.appendChild(all);
+        for (const d of data.domains) {
+          const option = el("option", "", d.label + " (" + d.count + ")");
+          option.value = d.id; tplDomain.appendChild(option);
+        }
+      }
+      tplGrid.innerHTML = "";
+      let templates = data.templates || [];
+      if (tplDomain.value) templates = templates.filter((t) => t.domain === tplDomain.value);
+      if (favOnly) templates = templates.filter((t) => t.favorite);
+      if (!templates.length) {
+        tplGrid.appendChild(el("p", "empty", favOnly
+          ? "لسه ما اخترتش مفضلة — دوس النجمة على أي قالب يعجبك."
+          : "مفيش قوالب في المجال ده لسه."));
+      }
+      for (const tpl of templates) {
+        const box = el("div", "gallery-card");
+        const head = el("div", "gallery-thumb");
+        head.style.background = "linear-gradient(135deg," + tpl.colors.primary + "," + tpl.colors.accent + ")";
+        head.appendChild(el("strong", "gallery-name", tpl.title));
+        box.appendChild(head);
+        box.appendChild(el("strong", "gallery-name", tpl.name));
+        box.appendChild(el("span", "muted gallery-meta",
+          tpl.subtitle + " · " + tpl.preset + " · إصدار " + tpl.version));
+        box.appendChild(el("span", "muted gallery-meta", tpl.hashtags));
+        const actions = el("div", "gallery-actions");
+        const star = el("button", "mini", tpl.favorite ? "⭐ في المفضلة" : "☆ ضيف للمفضلة");
+        star.addEventListener("click", async () => {
+          const result = await api.sidecarCall("/pro-studio/templates/favorite", "POST", { id: tpl.id });
+          toast(result.ok ? (result.favorite ? "اتضاف للمفضلة ⭐" : "اتشال من المفضلة") : result.message, !result.ok);
+          if (result.ok) loadTemplates();
+        });
+        const apply = el("button", "mini primary",
+          selectedTemplate && selectedTemplate.id === tpl.id ? "✓ مطبّق" : "طبّق القالب");
+        apply.addEventListener("click", () => {
+          selectedTemplate = selectedTemplate && selectedTemplate.id === tpl.id ? null : tpl;
+          toast(selectedTemplate
+            ? "القالب «" + tpl.name + "» هيتطبق على تصدير الصور مع لوجوك. الكابشن الجاهز: " + tpl.caption
+            : "اتلغى تطبيق القالب");
+          loadTemplates();
+        });
+        actions.append(star, apply);
+        box.appendChild(actions);
+        tplGrid.appendChild(box);
+      }
+      propBox.innerHTML = "";
+      const proposals = data.proposals || [];
+      if (proposals.length) {
+        propBox.appendChild(el("strong", "", "اقتراحات المساعدين بانتظار موافقتك (" + proposals.length + ")"));
+        for (const prop of proposals) {
+          const row = el("div", "add-row pro-bar");
+          row.appendChild(el("span", "muted",
+            prop.template.name + " — " + (prop.reason || "") + " (" + prop.by + ")"));
+          const okBtn = el("button", "mini primary", "وافق وضيف للمكتبة");
+          okBtn.addEventListener("click", async () => {
+            const result = await api.sidecarCall("/pro-studio/templates/decide", "POST",
+              { id: prop.id, approve: true });
+            toast(result.ok ? "اتضاف القالب للمكتبة" : result.message, !result.ok);
+            loadTemplates();
+          });
+          const noBtn = el("button", "mini danger", "ارفض");
+          noBtn.addEventListener("click", async () => {
+            await api.sidecarCall("/pro-studio/templates/decide", "POST",
+              { id: prop.id, approve: false });
+            toast("اترفض الاقتراح");
+            loadTemplates();
+          });
+          row.append(okBtn, noBtn);
+          propBox.appendChild(row);
+        }
+      }
+    }
+    tplDomain.addEventListener("change", loadTemplates);
+    tplFav.addEventListener("click", () => {
+      favOnly = !favOnly;
+      tplFav.textContent = favOnly ? "⭐ المفضلة بس ✓" : "⭐ المفضلة بس";
+      loadTemplates();
+    });
+    tplSuggest.addEventListener("click", async () => {
+      const result = await api.sidecarCall("/pro-studio/templates/suggest", "POST", { limit: 5 });
+      toast(result.message || "اتعملت الاقتراحات", !result.ok);
+      loadTemplates();
+    });
+    loadTemplates().catch((error) => toast("تعذّر تحميل القوالب: " + error.message, true));
 
     const drop = el("div", "pro-drop", "اسحب ملفاتك هنا أو الصقها (Ctrl+V)");
     host.appendChild(drop);
