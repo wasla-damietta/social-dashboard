@@ -438,7 +438,9 @@
     const goBtn = el("button", "bb-go-live", "🔴 بدء البث المباشر");
     const liveTimer = el("span", "bb-live-timer", "00:00:00");
     const goHint = el("span", "hint", "");
-    goBar.append(goBtn, liveTimer, goHint);
+    const mixerToggle = el("button", "bb-mixer-toggle", "🎚️ الميكسر");
+    mixerToggle.title = "افتح/اقفل الميكسر كشاشة منبثقة داخل الاستوديو";
+    goBar.append(goBtn, liveTimer, mixerToggle, goHint);
     mainCol.appendChild(goBar);
     const status = el("p", "hint", "المشهد جاهز. شغّل الكاميرا أو الشاشة/اللعبة.");
     mainCol.appendChild(status);
@@ -829,7 +831,56 @@
     mixerCard.appendChild(board);
     const analysis = el("p", "hint", "تحليل الصوت: شغّل المايك وهنراقب المستوى والضوضاء.");
     mixerCard.appendChild(analysis);
-    wrap.appendChild(mixerCard);
+    /* الميكسر شاشة منبثقة عائمة داخل الاستوديو: سحب وتكبير وتصغير وإغلاق */
+    const mixerPopup = el("div", "bb-mixer-popup");
+    mixerPopup.setAttribute("role", "dialog");
+    mixerPopup.setAttribute("aria-label", "الميكسر الاحترافي");
+    const popupHead = el("div", "bb-mixer-popup-head");
+    popupHead.appendChild(el("strong", "", "🎚️ الميكسر — اسحبني من هنا"));
+    const popupBtns = el("div", "bb-mixer-popup-btns");
+    const minBtn = el("button", "", "—"); minBtn.title = "تصغير";
+    const closeBtn = el("button", "", "✕"); closeBtn.title = "إغلاق";
+    popupBtns.append(minBtn, closeBtn);
+    popupHead.appendChild(popupBtns);
+    const popupBody = el("div", "bb-mixer-popup-body");
+    popupBody.appendChild(mixerCard);
+    mixerPopup.append(popupHead, popupBody);
+    mainCol.appendChild(mixerPopup);
+    const setMixerOpen = (open) => {
+      mixerPopup.classList.toggle("open", open);
+      mixerToggle.classList.toggle("active", open);
+      mixerToggle.textContent = open ? "🎚️ اقفل الميكسر" : "🎚️ الميكسر";
+    };
+    setMixerOpen(true);
+    mixerToggle.addEventListener("click", () =>
+      setMixerOpen(!mixerPopup.classList.contains("open")));
+    closeBtn.addEventListener("click", () => setMixerOpen(false));
+    minBtn.addEventListener("click", () => {
+      const min = mixerPopup.classList.toggle("minimized");
+      minBtn.textContent = min ? "▢" : "—";
+      minBtn.title = min ? "تكبير" : "تصغير";
+    });
+    popupHead.addEventListener("pointerdown", (e) => {
+      if (e.target.closest("button")) return;
+      const rect = mixerPopup.getBoundingClientRect();
+      const parent = mainCol.getBoundingClientRect();
+      const dx = e.clientX - rect.left, dy = e.clientY - rect.top;
+      mixerPopup.style.width = rect.width + "px";
+      const move = (ev) => {
+        const x = Math.min(Math.max(ev.clientX - parent.left - dx, -rect.width + 90),
+          parent.width - 90);
+        const y = Math.max(ev.clientY - parent.top - dy, 0);
+        mixerPopup.style.insetInlineStart = "auto";
+        mixerPopup.style.left = x + "px";
+        mixerPopup.style.top = y + "px";
+      };
+      const up = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+    });
     const paintVu = (vu, level) => {
       const lit = Math.round(Math.min(1, level) * 12);
       [...vu.children].forEach((seg, i) => seg.classList.toggle("on", i < lit));
