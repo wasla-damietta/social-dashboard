@@ -30,8 +30,66 @@ MUSIC = [
     {"id": "upbeat", "name": "إيقاع حماسي للريلز", "mood": "حماسي", "license": "استيراد ملفك المرخّص", "kind": "import"},
     {"id": "oud", "name": "عود شرقي", "mood": "شرقي", "license": "استيراد ملفك المرخّص", "kind": "import"},
 ]
-PLATFORMS = ["facebook", "youtube", "tiktok", "twitch", "instagram", "x", "custom"]
+STREAM_PLATFORMS = [
+    {"id": "kick", "name": "كيك", "nameEn": "Kick", "color": "#53fc18",
+     "rtmpUrl": "rtmps://fa723fc1b171.global-contribute.live-video.net",
+     "keyHint": "من Kick ← Creator Dashboard ← Stream ← Stream Key",
+     "steps": ["افتح Kick وسجّل دخولك", "روح Creator Dashboard ثم Stream",
+               "انسخ Stream Key وحطه هنا (مش هيظهر بعد الحفظ)",
+               "فعّل المنصة وجرّب اختبار الاتصال قبل البث"]},
+    {"id": "twitch", "name": "تويتش", "nameEn": "Twitch", "color": "#9146ff",
+     "rtmpUrl": "rtmp://live.twitch.tv/app",
+     "keyHint": "من Twitch ← Creator Dashboard ← Settings ← Stream ← Primary Stream Key",
+     "steps": ["افتح Twitch وسجّل دخولك", "Creator Dashboard ثم Settings ثم Stream",
+               "انسخ Primary Stream Key وحطه هنا", "فعّل المنصة واختبر الاتصال"]},
+    {"id": "youtube", "name": "يوتيوب", "nameEn": "YouTube Live", "color": "#ff0033",
+     "rtmpUrl": "rtmp://a.rtmp.youtube.com/live2",
+     "keyHint": "من YouTube Studio ← Go Live ← Stream settings ← Stream key",
+     "steps": ["افتح YouTube Studio واضغط Go Live", "اختار Stream وانسخ Stream key",
+               "حط المفتاح هنا وفعّل المنصة", "اختبر الاتصال ثم ابدأ من يوتيوب عند الجاهزية"]},
+    {"id": "facebook", "name": "فيسبوك لايف", "nameEn": "Facebook Live", "color": "#1877f2",
+     "rtmpUrl": "rtmps://live-api-s.facebook.com:443/rtmp/",
+     "keyHint": "من Meta Business Suite ← Live ← Use stream key",
+     "steps": ["افتح صفحتك واختار Live video", "اختار Use stream key وانسخ المفتاح",
+               "حطه هنا وفعّل المنصة", "المفتاح بيتغير كل بث غالبًا — حدّثه قبل كل مرة"]},
+    {"id": "tiktok", "name": "تيك توك لايف", "nameEn": "TikTok Live", "color": "#fe2c55",
+     "rtmpUrl": "",
+     "keyHint": "رابط ومفتاح RTMP بيظهروا من TikTok Live Center للحسابات المؤهلة",
+     "steps": ["افتح TikTok Live Center من الكمبيوتر", "لو حسابك مؤهل هتلاقي Server URL وStream Key",
+               "انسخ الاتنين هنا وفعّل المنصة", "لو مش ظاهرين فالحساب لسه مش مؤهل للبث الخارجي"]},
+    {"id": "instagram", "name": "إنستجرام لايف", "nameEn": "Instagram Live", "color": "#e1306c",
+     "rtmpUrl": "rtmps://live-upload.instagram.com:443/rtmp/",
+     "keyHint": "من إنستجرام ← Live ← الإعدادات المتقدمة ← مفتاح البث (للحسابات المؤهلة)",
+     "steps": ["افتح إنستجرام وابدأ تجهيز Live", "الإعدادات المتقدمة ثم انسخ مفتاح البث",
+               "حطه هنا وفعّل المنصة", "المفتاح صالح لبث واحد غالبًا"]},
+    {"id": "x", "name": "إكس لايف", "nameEn": "X Live", "color": "#e7e9ea",
+     "rtmpUrl": "rtmp://va.pscp.tv:80/x",
+     "keyHint": "من X ← Media Studio ← Producer ← مفتاح البث",
+     "steps": ["افتح X Media Studio ثم Producer", "انسخ RTMP URL وStream Key",
+               "حطهم هنا وفعّل المنصة", "اختبر الاتصال قبل البث"]},
+    {"id": "rumble", "name": "رامبل", "nameEn": "Rumble", "color": "#85c742",
+     "rtmpUrl": "rtmp://live.rumble.com/broadcast",
+     "keyHint": "من Rumble ← Go Live ← RTMP Stream Key",
+     "steps": ["افتح Rumble واضغط Go Live", "انسخ RTMP URL وStream Key",
+               "حطهم هنا وفعّل المنصة", "اختبر الاتصال"]},
+    {"id": "trovo", "name": "تروفو", "nameEn": "Trovo", "color": "#21b36c",
+     "rtmpUrl": "rtmp://livepush.trovo.live/live/",
+     "keyHint": "من Trovo ← Creator Dashboard ← Stream Key",
+     "steps": ["افتح Trovo Creator Dashboard", "انسخ Stream Key وحطه هنا",
+               "فعّل المنصة واختبر الاتصال"]},
+    {"id": "custom", "name": "منصة أخرى (RTMP)", "nameEn": "Custom RTMP", "color": "#94a3b8",
+     "rtmpUrl": "", "keyHint": "أي خدمة بث تدعم RTMP: انسخ رابط الخادم والمفتاح منها",
+     "steps": ["انسخ RTMP Server URL من الخدمة", "انسخ Stream Key وحطه هنا",
+               "فعّل واختبر الاتصال"]},
+]
+PLATFORMS = [p["id"] for p in STREAM_PLATFORMS]
 EFFECTS = ["echo", "reverb", "robot", "deep", "chipmunk", "radio", "none"]
+MIXER_PRESETS = {
+    "podcast": {"name": "بودكاست", "gains": {"mic": 0.95, "guest": 0.85, "music": 0.25, "fx": 0.5}, "effect": "none"},
+    "live-game": {"name": "بث ألعاب", "gains": {"mic": 1.0, "guest": 0.8, "music": 0.35, "fx": 0.8}, "effect": "none"},
+    "music-show": {"name": "برنامج موسيقي", "gains": {"mic": 0.8, "guest": 0.7, "music": 0.9, "fx": 0.6}, "effect": "reverb"},
+    "radio": {"name": "راديو", "gains": {"mic": 1.0, "guest": 0.9, "music": 0.5, "fx": 0.7}, "effect": "radio"},
+}
 
 
 def _path():
@@ -45,11 +103,15 @@ def _default():
         "autopilot": {"enabled": False, "rules": [], "reportTime": "09:00",
                       "activity": []},
         "mixer": {"channels": [
-            {"id": "mic", "name": "المقدم", "gain": 0.9, "muted": False, "solo": False},
-            {"id": "guest", "name": "الضيف", "gain": 0.8, "muted": False, "solo": False},
-            {"id": "music", "name": "الموسيقى", "gain": 0.4, "muted": False, "solo": False},
-            {"id": "fx", "name": "المؤثرات", "gain": 0.7, "muted": False, "solo": False},
-        ], "effect": "none", "voiceChanger": "none"},
+            {"id": "mic", "name": "المقدم", "gain": 0.9, "muted": False, "solo": False,
+             "pan": 0, "eq": {"bass": 0, "mid": 0, "treble": 0}},
+            {"id": "guest", "name": "الضيف", "gain": 0.8, "muted": False, "solo": False,
+             "pan": 0, "eq": {"bass": 0, "mid": 0, "treble": 0}},
+            {"id": "music", "name": "الموسيقى", "gain": 0.4, "muted": False, "solo": False,
+             "pan": 0, "eq": {"bass": 0, "mid": 0, "treble": 0}},
+            {"id": "fx", "name": "المؤثرات", "gain": 0.7, "muted": False, "solo": False,
+             "pan": 0, "eq": {"bass": 0, "mid": 0, "treble": 0}},
+        ], "effect": "none", "voiceChanger": "none", "master": 0.9, "preset": ""},
         "live": {"title": "", "scene": "camera", "greenScreen": False,
                  "captions": True, "translate": False, "overlay": "",
                  "poll": {"question": "", "options": []},
@@ -109,6 +171,8 @@ def _public(data):
     out["voices"] = VOICES
     out["music"] = MUSIC
     out["platforms"] = PLATFORMS
+    out["streamPlatforms"] = STREAM_PLATFORMS
+    out["mixerPresets"] = MIXER_PRESETS
     out["effects"] = EFFECTS
     out["limits"] = {
         "multistream": "البث الفعلي RTMP محتاج مفتاح بث من كل منصة وموصّل بث؛ الإعدادات بتتحفظ هنا والحالة معلنة بصراحة.",
@@ -143,7 +207,10 @@ def save_section(payload=None):
             if url and not re.match(r"^rtmps?://", url):
                 return {"ok": False, "message": "رابط RTMP لازم يبدأ بـ rtmp:// أو rtmps://"}
             tid = _clean(item.get("id"), 40) or secrets.token_hex(6)
-            key = _clean(item.get("streamKey"), 300) or (old.get(tid) or {}).get("streamKey", "")
+            old_same = old.get(tid) or next(
+                (t for t in data["live"].get("targets", []) if t.get("platform") == platform), {})
+            key = _clean(item.get("streamKey"), 300) or old_same.get("streamKey", "")
+            targets = [t for t in targets if t["platform"] != platform]
             targets.append({"id": tid, "platform": platform, "rtmpUrl": url,
                             "streamKey": key, "enabled": bool(item.get("enabled", True))})
         values = dict(values, targets=targets)
@@ -154,9 +221,63 @@ def save_section(payload=None):
                     ch["gain"] = max(0.0, min(1.5, float(ch.get("gain", 0.8))))
                 except (TypeError, ValueError):
                     ch["gain"] = 0.8
+                try:
+                    ch["pan"] = max(-1.0, min(1.0, float(ch.get("pan", 0))))
+                except (TypeError, ValueError):
+                    ch["pan"] = 0
+                eq = ch.get("eq") if isinstance(ch.get("eq"), dict) else {}
+                clean_eq = {}
+                for band in ("bass", "mid", "treble"):
+                    try:
+                        clean_eq[band] = max(-12.0, min(12.0, float(eq.get(band, 0))))
+                    except (TypeError, ValueError):
+                        clean_eq[band] = 0
+                ch["eq"] = clean_eq
+        try:
+            values["master"] = max(0.0, min(1.5, float(values.get("master", 0.9))))
+        except (TypeError, ValueError):
+            values["master"] = 0.9
+        if values.get("preset") not in MIXER_PRESETS:
+            values["preset"] = ""
+        if values.get("effect") not in EFFECTS:
+            values["effect"] = "none"
+        if values.get("voiceChanger") not in EFFECTS:
+            values["voiceChanger"] = "none"
     data[section].update(values)
     _save(data)
     return {"ok": True, "state": _public(data)}
+
+
+def test_target(payload=None):
+    """اختبار وصول لخادم RTMP (DNS + منفذ) — مش تحقق من صحة مفتاح البث."""
+    import socket
+    from urllib.parse import urlparse
+    payload = payload or {}
+    platform = _clean(payload.get("platform"), 30).lower()
+    data = _load()
+    saved = next((t for t in data["live"].get("targets", [])
+                  if t.get("platform") == platform), {})
+    url = _clean(payload.get("rtmpUrl"), 300) or saved.get("rtmpUrl", "")
+    has_key = bool(_clean(payload.get("streamKey"), 300) or saved.get("streamKey"))
+    if platform not in PLATFORMS:
+        return {"ok": False, "status": "setup-required", "message": "منصة غير معروفة"}
+    if not url or not re.match(r"^rtmps?://", url):
+        return {"ok": False, "status": "setup-required",
+                "message": "محتاج رابط خادم RTMP صحيح الأول (rtmp:// أو rtmps://)"}
+    if not has_key:
+        return {"ok": False, "status": "setup-required",
+                "message": "الخادم موجود لكن مفتاح البث ناقص — حطه من إعدادات المنصة"}
+    parsed = urlparse(url)
+    host = parsed.hostname or ""
+    port = parsed.port or (443 if parsed.scheme == "rtmps" else 1935)
+    try:
+        with socket.create_connection((host, port), timeout=4):
+            pass
+    except OSError as exc:
+        return {"ok": False, "status": "unreachable",
+                "message": "مش قادر أوصل لخادم البث %s:%d (%s). راجع الرابط والنت." % (host, port, exc.__class__.__name__)}
+    return {"ok": True, "status": "ready-to-connect",
+            "message": "خادم البث بيرد على %s:%d والمفتاح محفوظ. صحة المفتاح نفسها بتتأكد عند بدء البث من المنصة." % (host, port)}
 
 
 def autopilot_activity(payload=None):

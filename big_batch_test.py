@@ -72,6 +72,62 @@ class BigBatchTest(unittest.TestCase):
         self.assertEqual(self.api.parse_command({"text": "انشر ريلز عن الزعتر"})["action"], "draft-post")
         self.assertEqual(self.api.parse_command({"text": "ابحث عن قالب"})["action"], "search")
 
+    def test_stream_platform_catalog(self):
+        s = self.api.state()["state"]
+        ids = [p["id"] for p in s["streamPlatforms"]]
+        for pid in ("kick", "twitch", "youtube", "facebook", "tiktok",
+                    "instagram", "x", "rumble", "trovo", "custom"):
+            self.assertIn(pid, ids)
+        kick = next(p for p in s["streamPlatforms"] if p["id"] == "kick")
+        self.assertTrue(kick["rtmpUrl"].startswith("rtmps://"))
+        self.assertGreaterEqual(len(kick["steps"]), 3)
+        self.assertIn("podcast", s["mixerPresets"])
+
+    def test_mixer_eq_pan_master_clamped(self):
+        r = self.api.save_section({"section": "mixer", "values": {
+            "master": 9, "preset": "podcast", "effect": "bogus", "channels": [
+                {"id": "mic", "name": "المقدم", "gain": 1, "pan": 5,
+                 "eq": {"bass": 99, "mid": -99, "treble": 3}}]}})
+        m = r["state"]["mixer"]
+        self.assertEqual(m["master"], 1.5)
+        self.assertEqual(m["preset"], "podcast")
+        self.assertEqual(m["effect"], "none")
+        self.assertEqual(m["channels"][0]["pan"], 1.0)
+        self.assertEqual(m["channels"][0]["eq"], {"bass": 12.0, "mid": -12.0, "treble": 3.0})
+
+    def test_target_update_preserves_key_and_dedupes(self):
+        self.api.save_section({"section": "live", "values": {"targets": [
+            {"platform": "kick", "rtmpUrl": "rtmps://example.com/app",
+             "streamKey": "kick-secret-7777", "enabled": True}]}})
+        r = self.api.save_section({"section": "live", "values": {"targets": [
+            {"platform": "kick", "rtmpUrl": "rtmps://example.com/app",
+             "streamKey": "", "enabled": False}]}})
+        targets = r["state"]["live"]["targets"]
+        self.assertEqual(len(targets), 1)
+        self.assertTrue(targets[0]["streamKeyMasked"].endswith("7777"))
+        self.assertFalse(targets[0]["enabled"])
+
+    def test_test_target_states(self):
+        import socket
+        missing = self.api.test_target({"platform": "tiktok", "rtmpUrl": "", "streamKey": ""})
+        self.assertEqual(missing["status"], "setup-required")
+        no_key = self.api.test_target(
+            {"platform": "twitch", "rtmpUrl": "rtmp://live.twitch.tv/app", "streamKey": ""})
+        self.assertEqual(no_key["status"], "setup-required")
+        srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(1)
+        port = srv.getsockname()[1]
+        try:
+            ok = self.api.test_target({"platform": "custom",
+                                       "rtmpUrl": "rtmp://127.0.0.1:%d/app" % port,
+                                       "streamKey": "k"})
+            self.assertTrue(ok["ok"])
+            self.assertEqual(ok["status"], "ready-to-connect")
+        finally:
+            srv.close()
+        down = self.api.test_target({"platform": "custom",
+                                     "rtmpUrl": "rtmp://127.0.0.1:9/app", "streamKey": "k"})
+        self.assertEqual(down["status"], "unreachable")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1054,6 +1054,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/big-batch/guest": big_batch_api.guest_invite,
                   "/big-batch/clip": big_batch_api.add_clip,
                   "/big-batch/episode": big_batch_api.add_episode,
+                  "/big-batch/test-target": big_batch_api.test_target,
                   "/assistant/publish/caption": publish_assistant.caption,
                   "/assistant/publish/token": publish_assistant.token_info,
                   "/chat/execute": chat_actions.execute,

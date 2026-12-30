@@ -291,10 +291,15 @@
   function channelNode(id) {
     const ctx = audioCtx();
     if (!Live.channels[id]) {
+      const bass = ctx.createBiquadFilter(); bass.type = "lowshelf"; bass.frequency.value = 200;
+      const mid = ctx.createBiquadFilter(); mid.type = "peaking"; mid.frequency.value = 1000; mid.Q.value = 0.9;
+      const treble = ctx.createBiquadFilter(); treble.type = "highshelf"; treble.frequency.value = 4000;
+      const panner = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
       const gain = ctx.createGain();
       const analyser = ctx.createAnalyser(); analyser.fftSize = 512;
-      gain.connect(analyser); analyser.connect(Live.master);
-      Live.channels[id] = { gain, analyser, source: null };
+      bass.connect(mid); mid.connect(treble); treble.connect(panner);
+      panner.connect(gain); gain.connect(analyser); analyser.connect(Live.master);
+      Live.channels[id] = { gain, analyser, source: null, bass, mid, treble, panner, input: bass };
     }
     return Live.channels[id];
   }
@@ -302,9 +307,15 @@
     if (!S) return;
     const chans = S.mixer.channels;
     const anySolo = chans.some((c) => c.solo);
+    if (Live.master) Live.master.gain.value = Number(S.mixer.master ?? 0.9);
     for (const c of chans) {
       const node = channelNode(c.id);
       node.gain.gain.value = (c.muted || (anySolo && !c.solo)) ? 0 : Number(c.gain);
+      const eq = c.eq || {};
+      node.bass.gain.value = Number(eq.bass || 0);
+      node.mid.gain.value = Number(eq.mid || 0);
+      node.treble.gain.value = Number(eq.treble || 0);
+      if (node.panner.pan) node.panner.pan.value = Number(c.pan || 0);
     }
   }
   function effectChain(source, effect) {
@@ -351,7 +362,7 @@
     const vc = S.mixer.voiceChanger;
     if (vc && vc !== "none" && channelId === "mic") src = effectChain(src, vc === "deep" || vc === "chipmunk" ? "radio" : vc);
     else if (S.mixer.effect !== "none" && channelId === "mic") src = effectChain(src, S.mixer.effect);
-    src.connect(node.gain);
+    src.connect(node.input);
     node.source = src;
     Live.streams[channelId] = stream;
     applyMixer();
@@ -367,14 +378,14 @@
       for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * i / len);
       const src = ctx.createBufferSource(); src.buffer = buf;
       const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = kind === "cheer" ? 900 : 1600;
-      src.connect(bp); bp.connect(node.gain); src.start();
+      src.connect(bp); bp.connect(node.input); src.start();
       return;
     }
     const osc = ctx.createOscillator(), g = ctx.createGain();
     osc.frequency.setValueAtTime(kind === "ding" ? 1320 : kind === "pop" ? 500 : 880, t);
     osc.frequency.exponentialRampToValueAtTime(kind === "pop" ? 120 : 660, t + 0.25);
     g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
-    osc.connect(g); g.connect(node.gain); osc.start(); osc.stop(t + 0.45);
+    osc.connect(g); g.connect(node.input); osc.start(); osc.stop(t + 0.45);
   }
   function levelOf(analyser) {
     const data = new Uint8Array(analyser.fftSize);
@@ -520,27 +531,94 @@
     capCard.append(capRow, pollRow);
     wrap.appendChild(capCard);
 
-    /* الميكسر */
-    const mixerCard = el("div", "bb-card");
-    mixerCard.appendChild(el("h3", "", "🎚️ الميكسر الاحترافي — دمج أكتر من صوت داخل البث"));
-    const meters = {};
-    for (const ch of S.mixer.channels) {
-      const row = el("div", "bb-channel");
-      row.appendChild(el("strong", "", ch.name));
-      const slider = el("input"); slider.type = "range"; slider.min = "0"; slider.max = "1.5"; slider.step = "0.01";
-      slider.value = ch.gain;
-      slider.addEventListener("input", async () => { ch.gain = Number(slider.value); applyMixer(); await save("mixer", S.mixer); });
-      const mute = el("button", "mini", ch.muted ? "تشغيل" : "كتم");
-      mute.addEventListener("click", async () => { ch.muted = !ch.muted; mute.textContent = ch.muted ? "تشغيل" : "كتم"; applyMixer(); await save("mixer", S.mixer); });
-      const solo = el("button", "mini", "عزل");
-      solo.classList.toggle("active", Boolean(ch.solo));
-      solo.addEventListener("click", async () => { ch.solo = !ch.solo; solo.classList.toggle("active", ch.solo); applyMixer(); await save("mixer", S.mixer); });
-      const meter = el("div", "bb-meter"); meter.appendChild(el("span"));
-      meters[ch.id] = meter.firstChild;
-      row.append(slider, mute, solo, meter);
-      mixerCard.appendChild(row);
+    /* الميكسر الاحترافي — كونسول داكن بقنوات رأسية */
+    const mixerCard = el("div", "bb-card bb-console");
+    const consoleHead = el("div", "bb-console-head");
+    consoleHead.appendChild(el("h3", "", "🎚️ الميكسر الاحترافي"));
+    const presetRow = el("div", "bb-presets");
+    presetRow.appendChild(el("span", "bb-console-label", "بريست:"));
+    for (const [pid, preset] of Object.entries(S.mixerPresets || {})) {
+      const b = el("button", "bb-preset" + (S.mixer.preset === pid ? " active" : ""), preset.name);
+      b.addEventListener("click", async () => {
+        for (const ch of S.mixer.channels)
+          if (preset.gains[ch.id] !== undefined) ch.gain = preset.gains[ch.id];
+        S.mixer.effect = preset.effect; S.mixer.preset = pid;
+        applyMixer(); await save("mixer", S.mixer); renderLive(panel);
+      });
+      presetRow.appendChild(b);
     }
-    const fxRow = el("div", "bb-row");
+    consoleHead.appendChild(presetRow);
+    mixerCard.appendChild(consoleHead);
+    const strips = el("div", "bb-strips");
+    const meters = {};
+    const knob = (label, value, min, max, step, onInput) => {
+      const wrapK = el("label", "bb-knob");
+      wrapK.appendChild(el("span", "", label));
+      const r = el("input"); r.type = "range"; r.min = min; r.max = max; r.step = step; r.value = value;
+      r.addEventListener("input", () => onInput(Number(r.value)));
+      wrapK.appendChild(r);
+      return wrapK;
+    };
+    const saveMixerSoon = (() => { let t; return () => { clearTimeout(t); t = setTimeout(() => save("mixer", S.mixer), 250); }; })();
+    for (const ch of S.mixer.channels) {
+      ch.eq = ch.eq || { bass: 0, mid: 0, treble: 0 };
+      const strip = el("div", "bb-strip");
+      strip.appendChild(el("div", "bb-strip-name", ch.name));
+      const vu = el("div", "bb-vu");
+      for (let i = 0; i < 12; i++) vu.appendChild(el("span", i > 9 ? "hot" : i > 7 ? "warn" : ""));
+      meters[ch.id] = vu;
+      strip.appendChild(vu);
+      strip.append(
+        knob("تريبل", ch.eq.treble, -12, 12, 1, (v) => { ch.eq.treble = v; applyMixer(); saveMixerSoon(); }),
+        knob("ميد", ch.eq.mid, -12, 12, 1, (v) => { ch.eq.mid = v; applyMixer(); saveMixerSoon(); }),
+        knob("بيز", ch.eq.bass, -12, 12, 1, (v) => { ch.eq.bass = v; applyMixer(); saveMixerSoon(); }),
+        knob("بان", ch.pan || 0, -1, 1, 0.05, (v) => { ch.pan = v; applyMixer(); saveMixerSoon(); }),
+      );
+      const faderWrap = el("div", "bb-fader-wrap");
+      const fader = el("input", "bb-fader"); fader.type = "range";
+      fader.min = "0"; fader.max = "1.5"; fader.step = "0.01"; fader.value = ch.gain;
+      fader.setAttribute("aria-label", "مستوى " + ch.name);
+      const gainVal = el("span", "bb-gain-val", Math.round(ch.gain * 100) + "%");
+      fader.addEventListener("input", () => {
+        ch.gain = Number(fader.value); gainVal.textContent = Math.round(ch.gain * 100) + "%";
+        applyMixer(); saveMixerSoon();
+      });
+      faderWrap.append(fader, gainVal);
+      strip.appendChild(faderWrap);
+      const btnRow = el("div", "bb-strip-btns");
+      const mute = el("button", "bb-ms mute" + (ch.muted ? " active" : ""), "M");
+      mute.title = "كتم";
+      mute.addEventListener("click", async () => { ch.muted = !ch.muted; mute.classList.toggle("active", ch.muted); applyMixer(); await save("mixer", S.mixer); });
+      const solo = el("button", "bb-ms solo" + (ch.solo ? " active" : ""), "S");
+      solo.title = "عزل (Solo)";
+      solo.addEventListener("click", async () => { ch.solo = !ch.solo; solo.classList.toggle("active", ch.solo); applyMixer(); await save("mixer", S.mixer); });
+      btnRow.append(mute, solo);
+      strip.appendChild(btnRow);
+      strips.appendChild(strip);
+    }
+    /* قناة الماستر */
+    const masterStrip = el("div", "bb-strip bb-master");
+    masterStrip.appendChild(el("div", "bb-strip-name", "الماستر"));
+    const masterVu = el("div", "bb-vu");
+    for (let i = 0; i < 12; i++) masterVu.appendChild(el("span", i > 9 ? "hot" : i > 7 ? "warn" : ""));
+    meters.master = masterVu;
+    masterStrip.appendChild(masterVu);
+    const masterWrap = el("div", "bb-fader-wrap");
+    const masterFader = el("input", "bb-fader"); masterFader.type = "range";
+    masterFader.min = "0"; masterFader.max = "1.5"; masterFader.step = "0.01";
+    masterFader.value = S.mixer.master ?? 0.9;
+    const masterVal = el("span", "bb-gain-val", Math.round((S.mixer.master ?? 0.9) * 100) + "%");
+    masterFader.addEventListener("input", () => {
+      S.mixer.master = Number(masterFader.value);
+      masterVal.textContent = Math.round(S.mixer.master * 100) + "%";
+      applyMixer(); saveMixerSoon();
+    });
+    masterWrap.append(masterFader, masterVal);
+    masterStrip.appendChild(masterWrap);
+    strips.appendChild(masterStrip);
+    mixerCard.appendChild(strips);
+
+    const fxRow = el("div", "bb-row bb-console-fx");
     fxRow.appendChild(el("label", "", "تأثير الصوت:"));
     const fxSel = el("select");
     for (const [v, label] of [["none", "بدون"], ["echo", "صدى"], ["reverb", "قاعة"], ["robot", "روبوت"], ["radio", "راديو"]]) {
@@ -560,7 +638,7 @@
       if (!Live.musicEl) {
         Live.musicEl = new Audio(); Live.musicEl.loop = true;
         const src = ctx.createMediaElementSource(Live.musicEl);
-        src.connect(channelNode("music").gain);
+        src.connect(channelNode("music").input);
       }
       Live.musicEl.src = URL.createObjectURL(file);
       await Live.musicEl.play();
@@ -568,10 +646,10 @@
     });
     fxRow.append(fxSel, vcSel, el("label", "", "ملف موسيقى:"), musicFile);
     mixerCard.appendChild(fxRow);
-    const board = el("div", "bb-row");
-    board.appendChild(el("label", "", "مؤثرات صوتية:"));
+    const board = el("div", "bb-soundboard");
+    board.appendChild(el("span", "bb-console-label", "ساوندبورد:"));
     for (const [kind, label] of [["applause", "👏 تصفيق"], ["cheer", "🎉 هتاف"], ["ding", "🔔 تنبيه"], ["pop", "💥 بوب"]]) {
-      const b = el("button", "", label);
+      const b = el("button", "bb-pad", label);
       b.addEventListener("click", () => soundFx(kind));
       board.appendChild(b);
     }
@@ -579,18 +657,23 @@
     const analysis = el("p", "hint", "تحليل الصوت: شغّل المايك وهنراقب المستوى والضوضاء.");
     mixerCard.appendChild(analysis);
     wrap.appendChild(mixerCard);
+    const paintVu = (vu, level) => {
+      const lit = Math.round(Math.min(1, level) * 12);
+      [...vu.children].forEach((seg, i) => seg.classList.toggle("on", i < lit));
+    };
     const meterTimer = setInterval(() => {
       if (!document.body.contains(panel)) { clearInterval(meterTimer); return; }
       for (const ch of S.mixer.channels) {
         const node = Live.channels[ch.id];
-        if (node && meters[ch.id]) meters[ch.id].style.width = Math.min(100, levelOf(node.analyser).rms * 220) + "%";
+        if (node && meters[ch.id]) paintVu(meters[ch.id], levelOf(node.analyser).rms * 2.2);
       }
       if (Live.analyser) {
         const { rms, peak } = levelOf(Live.analyser);
+        paintVu(meters.master, rms * 2.2);
         analysis.textContent = "تحليل الصوت: المستوى " + Math.round(rms * 100) + "% · الذروة " + Math.round(peak * 100) + "%" +
           (peak > 0.92 ? " ⚠️ الصوت عالي قوي، قلّل المستوى." : rms > 0 && rms < 0.02 ? " ⚠️ الصوت واطي أو ضوضاء خلفية." : " ✅ المستوى كويس.");
       }
-    }, 300);
+    }, 200);
 
     /* التسجيل والمقاطع والضيوف والبث المتعدد */
     const recCard = el("div", "bb-card");
@@ -643,29 +726,90 @@
     recCard.append(recRow, clipsBox);
     drawClips();
 
-    const targetsBox = el("div", "bb-results");
-    const drawTargets = () => {
-      targetsBox.innerHTML = "";
-      for (const t of S.live.targets || []) {
-        targetsBox.appendChild(el("div", "bb-row",
-          t.platform + " — " + (t.status === "ready-to-connect" ? "جاهز للربط بمفتاحك" : "محتاج إعداد (رابط + مفتاح بث)") +
-          (t.streamKeyMasked ? " · المفتاح " + t.streamKeyMasked : "")));
-      }
-    };
-    const tRow = el("div", "bb-row");
-    const platSel = el("select");
-    for (const p of S.platforms) platSel.appendChild(el("option", "", p));
-    const rtmp = el("input"); rtmp.placeholder = "rtmp://…"; rtmp.dir = "ltr";
-    const key = el("input"); key.placeholder = "مفتاح البث (مش هيظهر بعد الحفظ)"; key.type = "password"; key.dir = "ltr";
-    const addTarget = el("button", "", "ضيف منصة للبث المتعدد");
-    addTarget.addEventListener("click", async () => {
-      S.live.targets = (S.live.targets || []).concat(
-        [{ platform: platSel.value, rtmpUrl: rtmp.value.trim(), streamKey: key.value.trim(), enabled: true }]);
+    wrap.appendChild(recCard);
+    /* منصات البث: كروت كيك/تويتش/يوتيوب وغيرها */
+    const streamCard = el("div", "bb-card bb-stream");
+    streamCard.appendChild(el("h3", "", "📡 ربط منصات البث — بث متعدد في نفس الوقت"));
+    streamCard.appendChild(el("p", "hint",
+      "فعّل المنصات اللي هتبث عليها وحط مفتاح البث من كل منصة. المفاتيح بتتحفظ مقنّعة ومش بتظهر بعد الحفظ. " +
+      "البث الفعلي بيحتاج مفتاحك وموصّل RTMP — الحالة معلنة على كل كارت بصراحة."));
+    const platGrid = el("div", "bb-plat-grid");
+    const savedTarget = (id) => (S.live.targets || []).find((t) => t.platform === id);
+    const persistTargets = async () => {
       const r = await save("live", S.live);
-      status.textContent = r.ok ? "المنصة اتضافت. البث الفعلي محتاج موصّل RTMP بمفتاحك." : r.message;
-      key.value = ""; drawTargets();
-    });
-    tRow.append(platSel, rtmp, key, addTarget);
+      if (!r.ok) status.textContent = r.message;
+      return r;
+    };
+    for (const plat of S.streamPlatforms || []) {
+      const saved = savedTarget(plat.id);
+      const card = el("div", "bb-plat");
+      card.style.setProperty("--plat", plat.color);
+      const head = el("div", "bb-plat-head");
+      const dot = el("span", "bb-plat-dot");
+      const titles = el("div", "bb-plat-titles");
+      titles.append(el("strong", "", plat.name), el("span", "", plat.nameEn));
+      const badge = el("span", "bb-plat-badge",
+        saved && saved.status === "ready-to-connect" ? "🟢 جاهز للربط" : "🟡 محتاج إعداد");
+      const toggleLab = el("label", "bb-switch");
+      const toggle = el("input"); toggle.type = "checkbox";
+      toggle.checked = Boolean(saved && saved.enabled);
+      toggle.title = "تفعيل البث المتعدد على " + plat.name;
+      toggleLab.append(toggle, el("span", "bb-switch-track"));
+      head.append(dot, titles, badge, toggleLab);
+      card.appendChild(head);
+      const urlIn = el("input", "bb-plat-url"); urlIn.dir = "ltr";
+      urlIn.placeholder = "rtmp://…"; urlIn.value = (saved && saved.rtmpUrl) || plat.rtmpUrl || "";
+      const keyIn = el("input", "bb-plat-key"); keyIn.dir = "ltr"; keyIn.type = "password";
+      keyIn.placeholder = saved && saved.streamKeyMasked
+        ? "المفتاح محفوظ " + saved.streamKeyMasked + " — اكتب جديد للتغيير"
+        : "مفتاح البث Stream Key";
+      card.append(el("label", "bb-plat-label", "خادم RTMP"), urlIn,
+        el("label", "bb-plat-label", "مفتاح البث"), keyIn);
+      const guide = el("details", "bb-plat-guide");
+      guide.appendChild(el("summary", "", "خطوات الربط بالعربي"));
+      const ol = el("ol");
+      for (const step of plat.steps || []) ol.appendChild(el("li", "", step));
+      guide.append(ol, el("p", "hint", plat.keyHint));
+      card.appendChild(guide);
+      const msg = el("p", "hint bb-plat-msg", "");
+      const btnRow = el("div", "bb-row");
+      const upsert = () => {
+        const rest = (S.live.targets || []).filter((t) => t.platform !== plat.id);
+        S.live.targets = rest.concat([{
+          id: saved && saved.id, platform: plat.id,
+          rtmpUrl: urlIn.value.trim(), streamKey: keyIn.value.trim(),
+          enabled: toggle.checked,
+        }]);
+      };
+      const saveBtn = el("button", "primary", "حفظ الربط");
+      saveBtn.addEventListener("click", async () => {
+        upsert();
+        const r = await persistTargets();
+        if (r.ok) { keyIn.value = ""; msg.textContent = "اتحفظ. الحالة: " +
+          ((savedTarget(plat.id) || {}).status === "ready-to-connect" ? "جاهز للربط بمفتاحك." : "محتاج إعداد (رابط + مفتاح).");
+          badge.textContent = (savedTarget(plat.id) || {}).status === "ready-to-connect" ? "🟢 جاهز للربط" : "🟡 محتاج إعداد"; }
+        else msg.textContent = r.message;
+      });
+      const testBtn = el("button", "", "اختبار الاتصال");
+      testBtn.addEventListener("click", async () => {
+        msg.textContent = "بختبر الوصول لخادم البث…";
+        const r = await api.sidecarCall("/big-batch/test-target", "POST",
+          { platform: plat.id, rtmpUrl: urlIn.value.trim(), streamKey: keyIn.value.trim() });
+        msg.textContent = r.message || (r.ok ? "الخادم بيرد." : "الاختبار فشل.");
+        badge.textContent = r.ok ? "🟢 جاهز للربط" : "🟡 محتاج إعداد";
+      });
+      toggle.addEventListener("change", async () => {
+        upsert();
+        const r = await persistTargets();
+        msg.textContent = r.ok
+          ? (toggle.checked ? "مفعّلة في البث المتعدد." : "اتوقفت من البث المتعدد.")
+          : r.message;
+      });
+      btnRow.append(saveBtn, testBtn);
+      card.append(btnRow, msg);
+      platGrid.appendChild(card);
+    }
+    streamCard.appendChild(platGrid);
     const cloudRow = el("div", "bb-row");
     const backupBtn = el("button", "", "💾 نسخة احتياطية محلية (تصدير)");
     backupBtn.addEventListener("click", () => {
@@ -675,9 +819,9 @@
     });
     cloudRow.append(backupBtn, el("span", "hint",
       "التسجيل السحابي: محتاج ربط حساب تخزين (setup-required) — النسخ المحلي شغال."));
-    recCard.append(el("h4", "", "📡 بث متعدد على المنصات"), tRow, targetsBox, cloudRow);
-    drawTargets();
-    wrap.appendChild(recCard);
+    streamCard.appendChild(cloudRow);
+    wrap.appendChild(streamCard);
+
     panel.appendChild(wrap);
     applyMixer();
   }
