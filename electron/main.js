@@ -1,5 +1,5 @@
 // Social Counter — واجهة Electron. المتصفح الداخلي كروم حقيقي (WebContentsView).
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, Tray, dialog, clipboard, nativeImage, shell, session, safeStorage, desktopCapturer } = require("electron");
+const { app, BrowserWindow, Notification, WebContentsView, ipcMain, Menu, Tray, dialog, clipboard, nativeImage, shell, session, safeStorage, desktopCapturer } = require("electron");
 const updater = require("./updater");
 const { createRememberLogin } = require("./remember_login");
 const { spawn } = require("node:child_process");
@@ -875,7 +875,7 @@ function checkIntegrityAfterUpdate() {
 }
 
 let updateSettings = { autoCheck: true, autoDownload: true, channel: "stable",
-                       installOnQuit: false, skipVersion: "" };
+                       installOnQuit: true, skipVersion: "" };
 function updateSettingsPath() { return path.join(app.getPath("userData"), "update-settings.json"); }
 function loadUpdateSettings() {
   try {
@@ -910,8 +910,8 @@ function scheduleUpdateChecks(autoUpdater) {
   const check = () => autoUpdater.checkForUpdates().catch((error) => {
     updateState.status = "error"; updateState.message = error.message; sendUpdateState();
   });
-  setTimeout(check, 15000);
-  updateTimer = setInterval(check, 6 * 60 * 60 * 1000);
+  setTimeout(check, 5000); /* فحص عند الفتح */
+  updateTimer = setInterval(check, 4 * 60 * 60 * 1000); /* فحص في الخلفية */
 }
 function setupUpdater() {
   loadUpdateSettings();
@@ -939,6 +939,12 @@ function setupUpdater() {
   });
   autoUpdater.on("update-downloaded", (info) => {
     updateState.status = "ready"; updateState.version = info.version; sendUpdateState();
+    try {
+      if (Notification.isSupported()) new Notification({
+        title: "Social Counter — تحديث جاهز",
+        body: "الإصدار " + info.version + " اتنزّل وجاهز للتثبيت من داخل التطبيق.",
+      }).show();
+    } catch (error) { /* الإشعار اختياري */ }
   });
   autoUpdater.on("error", (error) => {
     updateState.status = "error"; updateState.message = (error && error.message) || "خطأ تحديث"; sendUpdateState();

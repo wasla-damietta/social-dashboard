@@ -78,10 +78,30 @@ def test_pro_live_features():
     assert "pro_live.js" in read("electron", "renderer", "index.html")
 
 
+def test_voice_templates_updates():
+    voice = read("electron", "renderer", "voice_commands.js")
+    for needle in ["أمر صوتي", "ar-EG", "افتح", "مشهد", "قالب", "Ctrl+Shift+V"]:
+        assert needle in voice, needle
+    tpl = read("electron", "renderer", "platform_templates.js")
+    for needle in ["1280, 720", "1080, 1920", "لوجو ثابت", "كل مقاسات المنصات",
+                   "SCPlatformTemplate"]:
+        assert needle in tpl, needle
+    main = read("electron", "main.js")
+    assert "desktop-stable" in read("electron", "updater.js")
+    assert "فحص عند الفتح" in main and "فحص في الخلفية" in main
+    assert "Notification" in main
+    banner = read("electron", "renderer", "update_banner.js")
+    assert "desktop-stable" in banner and "updateInstall" in banner
+    index = read("electron", "renderer", "index.html")
+    for name in ["voice_commands.js", "platform_templates.js", "update_banner.js"]:
+        assert name in index, name
+
+
 if __name__ == "__main__":
     test_camera_game_fix_in_main()
     test_media_broadcast_features()
     test_no_login_window_personal_mode()
     test_personal_session_creates_owner()
     test_pro_live_features()
-    print("media_broadcast_test: 5/5 passed")
+    test_voice_templates_updates()
+    print("media_broadcast_test: 6/6 passed")
