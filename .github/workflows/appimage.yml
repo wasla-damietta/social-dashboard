@@ -26,8 +26,14 @@ jobs:
           rm -rf sidecar-dist
           mkdir -p sidecar-dist
           rsync -a --exclude '__pycache__' sidecar/ sidecar-dist/
+          rsync -a --exclude '__pycache__' ../providers/ sidecar-dist/providers/
+          rsync -a --exclude '__pycache__' ../api/ sidecar-dist/api/
+          rsync -a --exclude '__pycache__' ../plugins/ sidecar-dist/plugins/
+          cp ../app_log.py ../secure.py sidecar-dist/
           test -f sidecar-dist/server.py
           test -f sidecar-dist/local_auth.py
+          test -f sidecar-dist/providers/store.py
+          test -f sidecar-dist/secure.py
           printf '#!/bin/sh\nexec python3 "$(dirname "$0")/server.py" "$@"\n' > sidecar-dist/sidecar
           chmod +x sidecar-dist/sidecar
           ls -la sidecar-dist | head
