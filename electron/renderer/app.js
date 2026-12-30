@@ -21,7 +21,7 @@ const SECTIONS = [
   { id: "meta", label: "أدوات ميتا", icon: "Ⓜ", group: "الربط والأدوات" },
   { id: "platforms", label: "الحسابات والمنصات", icon: "◎", group: "المنصات" },
   { id: "browser", label: "المتصفح الداخلي للإدارة", icon: "🌐", group: "المتصفح" },
-  { id: "settings", label: "المستخدمون والإعدادات", icon: "⚙", group: "المستخدمون والإعدادات" },
+  { id: "settings", label: "الإعدادات", icon: "⚙", group: "الإعدادات" },
 ];
 
 const nav = document.getElementById("nav");
@@ -471,137 +471,40 @@ function roleLabel(role) {
   return { owner: "مالك", admin: "مدير", editor: "محرر", viewer: "مشاهد" }[role] || role || "";
 }
 
-function showAuthGate(message) {
-  const gate = document.getElementById("auth-gate");
-  const error = document.getElementById("auth-error");
-  document.getElementById("auth-title").textContent = authNeedsSetup ? "إنشاء حساب المالك" : "تسجيل الدخول";
-  document.getElementById("auth-note").textContent = authNeedsSetup
-    ? "أول حساب هيبقى المالك وهيستلم البيانات والحسابات الموجودة حاليًا على الجهاز."
-    : "حسابات محلية على الجهاز ده بس. كل مستخدم له مساحته وحساباته وأدواته منفصلة.";
-  document.getElementById("auth-name-wrap").hidden = !authNeedsSetup;
-  document.getElementById("auth-email-wrap").hidden = !authNeedsSetup;
-  document.getElementById("auth-password").autocomplete = authNeedsSetup ? "new-password" : "current-password";
-  document.getElementById("auth-submit").textContent = authNeedsSetup ? "إنشاء الحساب والدخول" : "دخول";
-  error.hidden = !message;
-  error.textContent = message || "";
-  gate.hidden = false;
-  setTimeout(() => document.getElementById(authNeedsSetup ? "auth-name" : "auth-identity").focus(), 30);
-}
+/* وضع الاستخدام الشخصي v0.1.50: نافذة الدخول اتشالت نهائيًا.
+   الجلسة بتتفتح تلقائيًا لحساب المالك الموجود عشان البيانات تفضل. */
+function showAuthGate() { /* لا نافذة دخول في الوضع الشخصي */ }
 window.SCShowAuthGate = showAuthGate;
 
 function setCurrentUser(user) {
   currentLocalUser = user || null;
   const slot = document.getElementById("current-user");
-  const lock = document.getElementById("lock-app");
-  const logout = document.getElementById("logout-app");
   slot.hidden = !currentLocalUser;
-  lock.hidden = !currentLocalUser;
-  logout.hidden = !currentLocalUser;
-  if (currentLocalUser) {
-    slot.textContent = (currentLocalUser.displayName || currentLocalUser.username || "مستخدم") +
-      " · " + roleLabel(currentLocalUser.role);
-  }
+  if (currentLocalUser) slot.textContent = "استخدام شخصي";
 }
 
 async function bootAuthenticated(user) {
   setCurrentUser(user);
-  document.getElementById("auth-gate").hidden = true;
-  document.getElementById("auth-password").value = "";
   refreshHealth();
   refreshBookmarks();
   await select(SECTIONS.some((item) => item.id === startSection) ? startSection : "home");
-  if (!appBooted && params.get("demo") === "chat") {
-    setTimeout(async () => {
-      chatInput.value = "السلام عليكم، عرّفني بنفسك في سطر";
-      await sendChat();
-    }, 1500);
-  }
   appBooted = true;
 }
 
 async function initAuth() {
-  try {
-    if (window.api.rememberLoginLoad) {
-      const remembered = await window.api.rememberLoginLoad();
-      if (remembered && remembered.username) {
-        document.getElementById("auth-identity").value = remembered.username;
-        document.getElementById("auth-remember").checked = true;
-        document.getElementById("auth-remember-clear").hidden = false;
-      }
-    }
-  } catch (error) { /* التذكّر اختياري */ }
-  for (let attempt = 0; attempt < 20; attempt += 1) {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
     try {
-      const status = await window.api.sidecarCall("/auth/status", "GET");
-      if (status && status.ok) {
-        authNeedsSetup = Boolean(status.needsSetup || status.setupRequired);
-        if (status.authenticated && status.user) {
-          // البوابة مقفولة: جلسة محلية تلقائية من السيرفر.
-          if (status.sessionToken && window.api.setLocalSession) {
-            await window.api.setLocalSession(status.sessionToken, status.user);
-          }
-          await bootAuthenticated(status.user);
-        } else showAuthGate();
+      const result = await window.api.sidecarCall("/auth/personal", "POST", {});
+      if (result && result.ok && result.user) {
+        if (result.sessionToken && window.api.setLocalSession)
+          await window.api.setLocalSession(result.sessionToken, result.user);
+        await bootAuthenticated(result.user);
         return;
       }
     } catch (error) { /* المحرك لسه بيقوم */ }
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
-  showAuthGate("المحرك المحلي مش بيرد. اقفل التطبيق وافتحه تاني.");
 }
-
-document.getElementById("auth-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const submit = document.getElementById("auth-submit");
-  submit.disabled = true;
-  try {
-    const identity = document.getElementById("auth-identity").value.trim();
-    const payload = authNeedsSetup ? {
-      displayName: document.getElementById("auth-name").value.trim(),
-      username: identity,
-      email: document.getElementById("auth-email").value.trim(),
-      password: document.getElementById("auth-password").value,
-    } : { identity, username: identity, password: document.getElementById("auth-password").value };
-    const result = await window.api.sidecarCall(authNeedsSetup ? "/auth/setup" : "/auth/login", "POST", payload);
-    if (!result.ok) { showAuthGate(result.message || "الدخول فشل"); return; }
-    if (result.sessionToken && window.api.setLocalSession) await window.api.setLocalSession(result.sessionToken, result.user || null);
-    try {
-      if (document.getElementById("auth-remember").checked && window.api.rememberLoginSave) {
-        await window.api.rememberLoginSave(identity);
-      } else if (window.api.rememberLoginClear) {
-        await window.api.rememberLoginClear(false);
-      }
-    } catch (error) { /* التذكّر اختياري ومش بيوقف الدخول */ }
-    authNeedsSetup = false;
-    await bootAuthenticated(result.user);
-  } catch (error) {
-    showAuthGate("تعذّر تسجيل الدخول: " + error.message);
-  } finally {
-    submit.disabled = false;
-  }
-});
-
-async function endLocalSession(pathname) {
-  try { await window.api.sidecarCall(pathname, "POST", {}); } catch (error) { /* نقفل محليًا برضه */ }
-  try {
-    if (window.api.rememberLoginClear) {
-      // القفل يمسح الجلسة المحفوظة ويحتفظ باسم المستخدم؛ الخروج يمسح الكل.
-      await window.api.rememberLoginClear(pathname === "/auth/lock");
-    }
-  } catch (error) { /* اختياري */ }
-  if (window.api.setLocalSession) await window.api.setLocalSession("");
-  setCurrentUser(null);
-  window.api.showBrowser(false, { left: 0, top: 0, width: 0 });
-  showAuthGate();
-}
-document.getElementById("auth-remember-clear").addEventListener("click", async () => {
-  try { if (window.api.rememberLoginClear) await window.api.rememberLoginClear(false); } catch (error) { /* اختياري */ }
-  document.getElementById("auth-identity").value = "";
-  document.getElementById("auth-remember").checked = false;
-  document.getElementById("auth-remember-clear").hidden = true;
-});
-document.getElementById("lock-app").addEventListener("click", () => endLocalSession("/auth/lock"));
-document.getElementById("logout-app").addEventListener("click", () => endLocalSession("/auth/logout"));
 initAuth();
 
 

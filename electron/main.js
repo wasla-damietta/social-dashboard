@@ -1,11 +1,13 @@
 // Social Counter — واجهة Electron. المتصفح الداخلي كروم حقيقي (WebContentsView).
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, Tray, dialog, clipboard, nativeImage, shell, session, safeStorage } = require("electron");
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, Tray, dialog, clipboard, nativeImage, shell, session, safeStorage, desktopCapturer } = require("electron");
 const updater = require("./updater");
 const { createRememberLogin } = require("./remember_login");
 const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const path = require("node:path");
 const fs = require("node:fs");
+const http = require("node:http");
+const os = require("node:os");
 
 const DEFAULT_BOOKMARKS = require("./bookmarks.json");
 const BROWSER_BAR_HEIGHT = 92; // شريط العنوان + شريط المفضلة
@@ -451,6 +453,88 @@ function createWindow() {
     view = null;
   });
 }
+
+
+/* ---------- v0.1.50: كاميرا/لعبة/شاشة + ريموت موبايل ----------
+   سبب «الكاميرا وبث اللعبة لا يعمل»: Electron لا يفتح منتقي مشاركة
+   الشاشة ولا يمنح إذن الوسائط افتراضيًا؛ getDisplayMedia كان يفشل.
+   هنا: أذونات media/display-capture لواجهة التطبيق فقط، ومعالج
+   مشاركة يعرض منتقي النظام على ويندوز أو المصدر الذي اختاره
+   المستخدم من قائمة المصادر داخل الاستوديو (شاشة/نافذة لعبة). */
+let selectedCaptureSourceId = "";
+function setupMediaPermissions() {
+  const ses = session.defaultSession;
+  const own = (url) => !url || url.startsWith("file://");
+  ses.setPermissionRequestHandler((wc, permission, callback, details) => {
+    const url = (details && details.requestingUrl) || (wc && wc.getURL()) || "";
+    callback(own(url) && ["media", "display-capture", "notifications"].includes(permission));
+  });
+  ses.setPermissionCheckHandler((wc, permission, requestingOrigin) =>
+    own(requestingOrigin || (wc && wc.getURL())) &&
+    ["media", "display-capture", "notifications"].includes(permission));
+  ses.setDisplayMediaRequestHandler(async (request, callback) => {
+    try {
+      const sources = await desktopCapturer.getSources({
+        types: ["screen", "window"], thumbnailSize: { width: 320, height: 180 },
+        fetchWindowIcons: false,
+      });
+      const picked = sources.find((x) => x.id === selectedCaptureSourceId) ||
+        sources.find((x) => x.id.startsWith("screen:")) || sources[0];
+      if (!picked) { callback({}); return; }
+      callback({ video: picked, audio: "loopback" });
+    } catch (error) { callback({}); }
+  }, { useSystemPicker: process.platform === "win32" });
+}
+ipcMain.handle("capture:sources", async () => {
+  const sources = await desktopCapturer.getSources({
+    types: ["screen", "window"], thumbnailSize: { width: 320, height: 180 },
+    fetchWindowIcons: false,
+  });
+  return sources.map((x) => ({ id: x.id, name: x.name,
+    kind: x.id.startsWith("screen:") ? "screen" : "window",
+    thumbnail: x.thumbnail && !x.thumbnail.isEmpty() ? x.thumbnail.toDataURL() : "" }));
+});
+ipcMain.handle("capture:select", async (_e, id) => {
+  selectedCaptureSourceId = String(id || ""); return { ok: true, id: selectedCaptureSourceId };
+});
+
+/* ريموت الموبايل: خادم محلي على الشبكة المنزلية برمز مؤقت، أوامر
+   ميديا/مشاهد فقط، والواجهة تسحب الأوامر بالاستطلاع. */
+let remoteServer = null, remoteToken = "", remoteQueue = [];
+function lanAddress() {
+  for (const list of Object.values(os.networkInterfaces()))
+    for (const n of list || []) if (n.family === "IPv4" && !n.internal) return n.address;
+  return "127.0.0.1";
+}
+ipcMain.handle("remote:start", async () => {
+  if (remoteServer) return { ok: true, url: `http://${lanAddress()}:${remoteServer.address().port}/?t=${remoteToken}` };
+  remoteToken = crypto.randomBytes(12).toString("hex"); remoteQueue = [];
+  remoteServer = http.createServer((req, res) => {
+    const u = new URL(req.url, "http://x");
+    if (u.searchParams.get("t") !== remoteToken) { res.writeHead(403); res.end("forbidden"); return; }
+    if (u.pathname === "/cmd") {
+      const cmd = (u.searchParams.get("c") || "").slice(0, 40);
+      if (cmd) remoteQueue.push(cmd);
+      res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" }); res.end("ok"); return;
+    }
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(`<!doctype html><html lang="ar" dir="rtl"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ريموت البث</title><style>body{font-family:sans-serif;background:#0b1220;color:#fff;padding:16px}
+button{display:block;width:100%;padding:18px;margin:10px 0;font-size:20px;border-radius:14px;border:0;background:#1e3a5f;color:#fff}</style>
+<h2>🎛️ ريموت بث Social Counter</h2>
+${[["play","▶️ تشغيل الميديا"],["pause","⏸️ إيقاف مؤقت"],["next","⏭️ اللي بعده"],["prev","⏮️ اللي قبله"],
+["scene-camera","📷 مشهد الكاميرا"],["scene-media","🎬 مشهد الميديا"],["scene-both","🖼️ ميديا + كاميرا"],
+["scene-break","☕ استراحة"],["mute","🔇 كتم/تشغيل المايك"],["alert","🔔 تنبيه متابع"]]
+.map(([c,l])=>`<button onclick="fetch('/cmd?t=${remoteToken}&c=${c}')">${l}</button>`).join("")}</html>`);
+  });
+  await new Promise((resolve) => remoteServer.listen(0, "0.0.0.0", resolve));
+  return { ok: true, url: `http://${lanAddress()}:${remoteServer.address().port}/?t=${remoteToken}` };
+});
+ipcMain.handle("remote:poll", async () => { const q = remoteQueue; remoteQueue = []; return q; });
+ipcMain.handle("remote:stop", async () => {
+  if (remoteServer) { remoteServer.close(); remoteServer = null; remoteToken = ""; }
+  return { ok: true };
+});
 
 ipcMain.handle("bookmarks:list", () => loadBookmarks());
 
@@ -963,6 +1047,7 @@ ipcMain.handle("update:install", async () => {
 });
 
 app.whenReady().then(async () => {
+  setupMediaPermissions();
   loadBackgroundSettings();
   applyBackgroundSettings();
   await startSidecar();

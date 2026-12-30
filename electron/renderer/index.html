@@ -30,8 +30,6 @@
         <button class="mini" id="approvals-pill" hidden>موافقات منتظرة: 0</button>
         <button class="mini" id="theme-toggle" title="تبديل المظهر">المظهر</button>
         <span class="pill" id="current-user" hidden></span>
-        <button class="mini" id="lock-app" hidden>اقفل</button>
-        <button class="mini" id="logout-app" hidden>تسجيل خروج</button>
         <span class="pill" id="engine-pill">المحرك: متوقف</span>
       </div>
     </header>
@@ -140,33 +138,6 @@
     </section>
   </main>
 
-  <div class="auth-gate" id="auth-gate" role="dialog" aria-modal="true" aria-labelledby="auth-title">
-    <form class="auth-card" id="auth-form">
-      <span class="auth-logo" aria-hidden="true">◎</span>
-      <h2 id="auth-title">تسجيل الدخول</h2>
-      <p class="hint" id="auth-note">حسابات محلية على الجهاز ده بس. كل مستخدم له مساحته وحساباته وأدواته منفصلة.</p>
-      <label id="auth-name-wrap" hidden>الاسم الظاهر
-        <input id="auth-name" autocomplete="name" />
-      </label>
-      <label>اسم المستخدم أو الإيميل
-        <input id="auth-identity" autocomplete="username" required />
-      </label>
-      <label id="auth-email-wrap" hidden>الإيميل (اختياري)
-        <input id="auth-email" type="email" autocomplete="email" dir="ltr" />
-      </label>
-      <label>كلمة السر
-        <input id="auth-password" type="password" autocomplete="current-password" required />
-      </label>
-      <label class="auth-remember" id="auth-remember-wrap">
-        <input type="checkbox" class="sc-checkbox" id="auth-remember" />
-        تذكّر بيانات الدخول على الجهاز ده
-      </label>
-      <p class="auth-error" id="auth-error" role="alert" hidden></p>
-      <button class="primary auth-submit" id="auth-submit" type="submit">دخول</button>
-      <button class="link" id="auth-remember-clear" type="button" hidden>مسح بيانات الدخول المحفوظة</button>
-      <p class="hint">التذكّر بيحفظ اسم المستخدم والجلسة مشفّرة بتخزين نظام التشغيل — كلمة السر ما بتتحفظش أبدًا، والجلسة بتتقفل تلقائيًا بعد فترة خمول.</p>
-    </form>
-  </div>
 
   <div class="ctx" id="ctx" hidden>
     <button data-act="rename">تعديل الاسم</button>
@@ -194,6 +165,8 @@
   <script src="share.js"></script>
   <script src="accounts.js"></script>
   <script src="big_batch.js"></script>
+  <script src="media_broadcast.js"></script>
+  <script src="pro_live.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

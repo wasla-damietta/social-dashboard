@@ -356,7 +356,7 @@ POST_ROLES = {
     "/backup/encrypted/create": "admin", "/backup/encrypted/restore": "admin",
 }
 PUBLIC_GET = {"/health", "/auth/status"}
-PUBLIC_POST = {"/auth/status", "/auth/setup", "/auth/login"}
+PUBLIC_POST = {"/auth/status", "/auth/setup", "/auth/login", "/auth/personal"}
 
 
 def _actor(user):
@@ -610,9 +610,6 @@ class Handler(BaseHTTPRequestHandler):
                 # setup/login/status لا يرثوا مساحة مستخدم سابق.
                 store.clear_workspace()
             return user, None, 200
-        if not user and getattr(local_auth, "GATE_DISABLED", False):
-            # البوابة مقفولة: كل نداء بيتنفّذ بحساب المالك المحلي التلقائي.
-            user = local_auth.open_user()
         if not user:
             store.clear_workspace()
             return None, {"ok": False, "code": "unauthorized",
@@ -787,6 +784,8 @@ class Handler(BaseHTTPRequestHandler):
             return local_auth.setup_owner(payload)
         if path == "/auth/login":
             return local_auth.login(payload)
+        if path == "/auth/personal":
+            return local_auth.personal_session()
         if path == "/auth/me":
             return local_auth.me(token)
         if path in ("/auth/logout", "/auth/lock"):
