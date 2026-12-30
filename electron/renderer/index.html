@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' data:" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' data: blob:" />
   <title>Social Counter</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -110,6 +110,9 @@
 
     <section class="content" id="media-panel" hidden></section>
     <section class="content" id="pro-studio-panel" hidden></section>
+    <section class="content" id="voice-assistant-panel" hidden></section>
+    <section class="content" id="live-studio-panel" hidden></section>
+    <section class="content" id="podcast-panel" hidden></section>
 
     <section class="content" id="settings-panel" hidden></section>
 
@@ -190,6 +193,7 @@
   <script src="linking.js"></script>
   <script src="share.js"></script>
   <script src="accounts.js"></script>
+  <script src="big_batch.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -29,6 +29,7 @@ import studio_api  # noqa: E402
 import gallery_api  # noqa: E402
 import pro_studio_api  # noqa: E402
 import templates_api  # noqa: E402
+import big_batch_api  # noqa: E402
 import link_api  # noqa: E402
 import google_link  # noqa: E402
 import publish_assistant  # noqa: E402
@@ -723,6 +724,7 @@ class Handler(BaseHTTPRequestHandler):
             "/pro-studio": pro_studio_api.listing,
             "/pro-studio/presets": pro_studio_api.presets,
             "/pro-studio/templates": templates_api.listing,
+            "/big-batch": big_batch_api.state,
             "/studio": studio_api.capabilities,
             "/accounts": lambda: accounts_api.list_accounts({"profile": user["profileId"]}),
             "/control": control_api.panel,
@@ -1044,6 +1046,15 @@ class Handler(BaseHTTPRequestHandler):
                   "/pro-studio/templates/propose": templates_api.propose,
                   "/pro-studio/templates/decide": templates_api.decide_proposal,
                   "/pro-studio/templates/suggest": templates_api.generate_suggestions,
+                  "/big-batch/save": big_batch_api.save_section,
+                  "/big-batch/search": big_batch_api.voice_search,
+                  "/big-batch/command": big_batch_api.parse_command,
+                  "/big-batch/autopilot/activity": big_batch_api.autopilot_activity,
+                  "/big-batch/autopilot/report": big_batch_api.autopilot_report,
+                  "/big-batch/guest": big_batch_api.guest_invite,
+                  "/big-batch/clip": big_batch_api.add_clip,
+                  "/big-batch/episode": big_batch_api.add_episode,
+                  "/big-batch/test-target": big_batch_api.test_target,
                   "/assistant/publish/caption": publish_assistant.caption,
                   "/assistant/publish/token": publish_assistant.token_info,
                   "/chat/execute": chat_actions.execute,
