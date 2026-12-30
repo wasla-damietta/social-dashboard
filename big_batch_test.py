@@ -1,0 +1,77 @@
+"""اختبارات الدفعة الكبيرة v0.1.49."""
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "electron", "sidecar"))
+sys.path.insert(0, os.path.dirname(__file__))
+import types
+if "httpx" not in sys.modules:
+    _h = types.ModuleType("httpx")
+    _h.HTTPError = type("HTTPError", (Exception,), {})
+    sys.modules["httpx"] = _h
+
+
+class BigBatchTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        from providers import store
+        store.workspace_folder = lambda: self.tmp.name
+        import big_batch_api
+        self.api = big_batch_api
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_state_defaults_and_catalogs(self):
+        s = self.api.state()["state"]
+        self.assertTrue(s["assistant"]["periodic"])
+        self.assertEqual(len(s["mixer"]["channels"]), 4)
+        self.assertGreaterEqual(len(s["voices"]), 5)
+        self.assertIn("multistream", s["limits"])
+
+    def test_stream_key_never_returned(self):
+        r = self.api.save_section({"section": "live", "values": {"targets": [
+            {"platform": "youtube", "rtmpUrl": "rtmp://a.rtmp.youtube.com/live2",
+             "streamKey": "secret-key-1234", "enabled": True}]}})
+        self.assertTrue(r["ok"])
+        target = r["state"]["live"]["targets"][0]
+        self.assertNotIn("streamKey", target)
+        self.assertTrue(target["streamKeyMasked"].endswith("1234"))
+        self.assertEqual(target["status"], "ready-to-connect")
+
+    def test_bad_rtmp_rejected(self):
+        r = self.api.save_section({"section": "live", "values": {"targets": [
+            {"platform": "youtube", "rtmpUrl": "https://example.com", "streamKey": "x"}]}})
+        self.assertFalse(r["ok"])
+
+    def test_mixer_gain_clamped(self):
+        r = self.api.save_section({"section": "mixer", "values": {"channels": [
+            {"id": "mic", "name": "المقدم", "gain": 9, "muted": False, "solo": False}]}})
+        self.assertEqual(r["state"]["mixer"]["channels"][0]["gain"], 1.5)
+
+    def test_autopilot_report(self):
+        self.api.save_section({"section": "autopilot", "values": {
+            "enabled": True, "rules": [{"text": "رد على الأسئلة المتكررة"}]}})
+        self.api.autopilot_activity({"text": "رديت على تعليق", "kind": "reply"})
+        report = self.api.autopilot_report()["report"]
+        self.assertIn("اشتغل لوحدك", report)
+        self.assertIn("رديت على تعليق", report)
+
+    def test_guest_clip_episode(self):
+        self.assertTrue(self.api.guest_invite({"name": "ضيف"})["guest"]["code"])
+        self.assertEqual(self.api.add_clip({"atSec": 40})["clip"]["durationSec"], 30)
+        self.assertEqual(self.api.add_episode({"title": "حلقة 1"})["episode"]["status"], "ready")
+
+    def test_voice_search_and_commands(self):
+        self.api.add_episode({"title": "حلقة الزعتر"})
+        found = self.api.voice_search({"q": "الزعتر"})
+        self.assertTrue(any(i["kind"] == "حلقة بودكاست" for i in found["items"]))
+        self.assertEqual(self.api.parse_command({"text": "افتح الميكسر"})["action"], "open-live")
+        self.assertEqual(self.api.parse_command({"text": "انشر ريلز عن الزعتر"})["action"], "draft-post")
+        self.assertEqual(self.api.parse_command({"text": "ابحث عن قالب"})["action"], "search")
+
+
+if __name__ == "__main__":
+    unittest.main()

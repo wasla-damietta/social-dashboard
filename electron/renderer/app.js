@@ -11,6 +11,9 @@ const SECTIONS = [
   { id: "media", label: "معرض الصور", icon: "▷", group: "المحتوى والنشر" },
   { id: "proStudio", label: "الاستوديو الاحترافي", icon: "🎬", group: "المحتوى والنشر" },
   { id: "games", label: "الألعاب والبث", icon: "◈", group: "المحتوى والنشر" },
+  { id: "voiceAssistant", label: "المساعد الصوتي", icon: "🤖", group: "المساعد والبث" },
+  { id: "liveStudio", label: "استوديو البث والميكسر", icon: "🎙️", group: "المساعد والبث" },
+  { id: "podcast", label: "البودكاست والأصوات", icon: "🎧", group: "المساعد والبث" },
   { id: "linking", label: "ربط المنصات", icon: "⛓", group: "الربط والأدوات" },
   { id: "plugins", label: "البلجينات", icon: "⧉", group: "الربط والأدوات" },
   { id: "providers", label: "المزوّدين", icon: "⚿", group: "الربط والأدوات" },
@@ -40,6 +43,9 @@ const studioPanel = document.getElementById("studio-panel");
 const mediaPanel = document.getElementById("media-panel");
 const proStudioPanel = document.getElementById("pro-studio-panel");
 const gamesPanel = document.getElementById("games-panel");
+const voiceAssistantPanel = document.getElementById("voice-assistant-panel");
+const liveStudioPanel = document.getElementById("live-studio-panel");
+const podcastPanel = document.getElementById("podcast-panel");
 const homePanel = document.getElementById("home-panel");
 const toolsPanel = document.getElementById("tools-panel");
 const hubPanel = document.getElementById("hub-panel");
@@ -89,6 +95,7 @@ let currentLocalUser = null;
 let authNeedsSetup = false;
 let appBooted = false;
 window.SCCurrentUser = () => currentLocalUser;
+window.SCSelectSection = (id) => select(id);
 
 function renderNav() {
   nav.innerHTML = "";
@@ -143,6 +150,9 @@ async function select(id) {
   const isMedia = id === "media";
   const isProStudio = id === "proStudio";
   const isGames = id === "games";
+  const isVoiceAssistant = id === "voiceAssistant";
+  const isLiveStudio = id === "liveStudio";
+  const isPodcast = id === "podcast";
   const isHome = id === "home";
   const isTools = id === "tools";
   const isHub = id === "hub";
@@ -162,6 +172,9 @@ async function select(id) {
   mediaPanel.hidden = !isMedia;
   proStudioPanel.hidden = !isProStudio;
   gamesPanel.hidden = !isGames;
+  voiceAssistantPanel.hidden = !isVoiceAssistant;
+  liveStudioPanel.hidden = !isLiveStudio;
+  podcastPanel.hidden = !isPodcast;
   homePanel.hidden = !isHome;
   toolsPanel.hidden = !isTools;
   hubPanel.hidden = !isHub;
@@ -170,7 +183,7 @@ async function select(id) {
   metaPanel.hidden = !isMeta;
   linkingPanel.hidden = !isLinking;
   platformsPanel.hidden = !isPlatforms;
-  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isAssistantPublish || isStudio || isMedia || isProStudio || isGames || isHome || isTools || isPlugins || isHub || isControl || isMeta || isLinking || isPlatforms;
+  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isAssistantPublish || isStudio || isMedia || isProStudio || isGames || isVoiceAssistant || isLiveStudio || isPodcast || isHome || isTools || isPlugins || isHub || isControl || isMeta || isLinking || isPlatforms;
   const rect = shell.getBoundingClientRect();
   window.api.showBrowser(isBrowser, {
     left: Math.round(rect.left),
@@ -193,6 +206,9 @@ async function select(id) {
   if (isMedia) window.SCSections.library(mediaPanel);
   if (isProStudio) window.SCSections.proStudio(proStudioPanel);
   if (isGames) window.SCSections.games(gamesPanel);
+  if (isVoiceAssistant) window.SCSections.voiceAssistant(voiceAssistantPanel);
+  if (isLiveStudio) window.SCSections.liveStudio(liveStudioPanel);
+  if (isPodcast) window.SCSections.podcast(podcastPanel);
   if (isHome) window.SCSections.home(homePanel);
   if (isTools) window.SCSections.tools(toolsPanel);
   if (isHub) window.SCSections.hub(hubPanel);

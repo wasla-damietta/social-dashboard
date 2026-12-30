@@ -1173,3 +1173,39 @@ select.field { min-height: 36px; }
 }
 .attach-thumb { display: block; max-width: 220px; max-height: 220px; border-radius: var(--radius-sm); margin-top: 6px; }
 .pro-logo-panel { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--s3); margin-top: var(--s3); }
+
+/* الدفعة الكبيرة v0.1.49 */
+.bb-wrap{display:flex;flex-direction:column;gap:16px;max-width:1180px}
+.bb-card{border:1px solid var(--border,#334155);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.bb-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.bb-row input[type=text],.bb-row input:not([type]),.bb-row input[type=number]{flex:1;min-width:180px}
+.bb-check{display:flex;gap:8px;align-items:center}
+.bb-results{display:flex;flex-direction:column;gap:8px}
+.bb-result{text-align:right}
+.bb-report{white-space:pre-wrap;background:rgba(127,127,127,.12);padding:12px;border-radius:10px}
+.bb-stage{position:relative;border-radius:16px;overflow:hidden;background:#0b1220;aspect-ratio:16/9}
+.bb-canvas{width:100%;height:100%;display:block}
+.bb-caption{position:absolute;inset-inline:0;bottom:12%;text-align:center;color:#fff;font-size:26px;font-weight:700;text-shadow:0 2px 8px #000;pointer-events:none}
+.bb-overlay{position:absolute;top:14px;inset-inline:14px;text-align:center;color:#fff;font-size:20px;font-weight:700;text-shadow:0 2px 8px #000;pointer-events:none}
+.bb-stage.bb-sparkle{animation:bbSparkle 1.2s ease}
+@keyframes bbSparkle{0%{box-shadow:0 0 0 0 rgba(250,204,21,0)}40%{box-shadow:0 0 60px 12px rgba(250,204,21,.75)}100%{box-shadow:0 0 0 0 rgba(250,204,21,0)}}
+.bb-channel{display:grid;grid-template-columns:90px 1fr auto auto 140px;gap:10px;align-items:center}
+.bb-meter{height:12px;background:rgba(127,127,127,.25);border-radius:99px;overflow:hidden}
+.bb-meter span{display:block;height:100%;width:0;background:linear-gradient(90deg,#22c55e,#eab308,#ef4444);transition:width .15s}
+.bb-avatar{position:fixed;bottom:22px;inset-inline-start:22px;z-index:60;display:flex;flex-direction:column;align-items:center;gap:6px}
+.bb-bubble{max-width:280px;background:#fff;color:#111827;border-radius:16px;padding:10px 14px;box-shadow:0 10px 30px rgba(0,0,0,.3);font-weight:600}
+.bb-robot{position:relative;width:92px;height:112px;border:0;background:transparent;cursor:pointer;animation:bbFloat 3s ease-in-out infinite}
+@keyframes bbFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+.bb-antenna{position:absolute;top:0;left:50%;width:4px;height:18px;background:#38bdf8;transform:translateX(-50%)}
+.bb-antenna::after{content:"";position:absolute;top:-10px;left:50%;width:14px;height:14px;border-radius:50%;background:#facc15;transform:translateX(-50%);box-shadow:0 0 14px #facc15}
+.bb-head{position:absolute;top:16px;left:6px;width:80px;height:62px;border-radius:24px;background:linear-gradient(145deg,#e0f2fe,#38bdf8);box-shadow:inset 0 -8px 16px rgba(0,0,0,.15),0 10px 24px rgba(0,0,0,.3)}
+.bb-eye{position:absolute;top:22px;width:12px;height:16px;border-radius:50%;background:#0f172a;animation:bbBlink 4s infinite}
+.bb-eye.left{left:18px}.bb-eye.right{right:18px}
+@keyframes bbBlink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+.bb-mouth{position:absolute;bottom:12px;left:50%;width:26px;height:8px;border-radius:0 0 99px 99px;background:#0f172a;transform:translateX(-50%)}
+.bb-avatar.talking .bb-mouth{animation:bbTalk .28s ease-in-out infinite alternate}
+@keyframes bbTalk{from{height:4px}to{height:16px}}
+.bb-cheek{position:absolute;bottom:16px;width:14px;height:9px;border-radius:50%;background:rgba(244,114,182,.65)}
+.bb-cheek.left{left:8px}.bb-cheek.right{right:8px}
+.bb-body{position:absolute;bottom:0;left:18px;width:56px;height:34px;border-radius:18px 18px 10px 10px;background:linear-gradient(145deg,#1d4ed8,#0ea5e9)}
+.bb-avatar-tools{display:flex;gap:6px}

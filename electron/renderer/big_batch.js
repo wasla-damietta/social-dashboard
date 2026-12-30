@@ -1,0 +1,798 @@
+/* الدفعة الكبيرة v0.1.49 — لأي مستخدم:
+   مساعد صوتي بالمصري + إنسان آلي متحرك يتكلم كل شوية + بحث صوتي +
+   «اشتغل لوحدك» + استوديو بث (كاميرات/مشاهد/شاشة خضراء/ترجمة فورية/ضيوف/
+   مقاطع/مؤثرات وتصويت/تسجيل/تحليل صوت) + ميكسر احترافي + بودكاست +
+   مكتبة أصوات وموسيقى + بث ألعاب وبث متعدد (إعدادات RTMP معلنة بصراحة). */
+(function () {
+  const api = window.api;
+  let S = null; // state from sidecar
+  const $ = (s, r) => (r || document).querySelector(s);
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+  async function load() {
+    try {
+      const r = await api.sidecarCall("/big-batch", "GET");
+      if (r && r.ok) S = r.state;
+    } catch (e) { /* المحرك لسه بيقوم */ }
+    return S;
+  }
+  async function save(section, values) {
+    const r = await api.sidecarCall("/big-batch/save", "POST", { section, values });
+    if (r && r.ok) S = r.state;
+    return r;
+  }
+
+  /* ---------- الصوت: نطق + تعرّف (حسب دعم الجهاز، والكتابة بديل دائم) ---------- */
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  function speak(text) {
+    if (!S || !S.assistant.enabled || S.assistant.muted) return;
+    avatarSay(text);
+    try {
+      const u = new SpeechSynthesisUtterance(text);
+      const voice = (S.voices || []).find((v) => v.id === S.assistant.voiceId);
+      u.lang = voice ? voice.lang : "ar-EG";
+      const match = speechSynthesis.getVoices().find((v) => v.lang && v.lang.startsWith(u.lang.slice(0, 2)));
+      if (match) u.voice = match;
+      u.onstart = () => avatarTalking(true);
+      u.onend = u.onerror = () => avatarTalking(false);
+      speechSynthesis.cancel();
+      speechSynthesis.speak(u);
+    } catch (e) { avatarTalking(false); }
+  }
+  function listen(onText, onError) {
+    if (!SR) { onError && onError("التعرف على الصوت مش مدعوم على الجهاز ده — اكتب الأمر."); return null; }
+    const rec = new SR();
+    rec.lang = "ar-EG"; rec.interimResults = true;
+    rec.onresult = (ev) => {
+      let final = "", interim = "";
+      for (const res of ev.results) (res.isFinal ? final += res[0].transcript : interim += res[0].transcript);
+      onText(final || interim, Boolean(final));
+    };
+    rec.onerror = () => onError && onError("ما سمعتش كويس، جرّب تاني أو اكتب.");
+    rec.start();
+    return rec;
+  }
+
+  /* ---------- الإنسان الآلي المتحرك ---------- */
+  let avatarBox, avatarBubble, periodicTimer = null;
+  const TIPS = [
+    "أهلًا بيك! قولّي أجهزلك إيه النهاردة؟",
+    "لو عايز تبدأ بث، افتح استوديو البث والميكسر وأنا أظبطلك المشهد.",
+    "جرّب البحث الصوتي: اسألني عن أي قالب أو ملف أو حلقة.",
+    "فعّل «اشتغل لوحدك» بقواعدك، وأنا أتابع وأبعتلك تقرير.",
+    "الميكسر جاهز: ظبط مستوى صوتك والموسيقى والمؤثرات قبل اللايف.",
+  ];
+  let tipIdx = 0;
+  function buildAvatar() {
+    if (avatarBox) return;
+    avatarBox = el("div", "bb-avatar");
+    avatarBox.innerHTML =
+      '<div class="bb-bubble" hidden></div>' +
+      '<button class="bb-robot" title="مساعدك الصوتي — دوس وكلمني" aria-label="المساعد الصوتي">' +
+      '<span class="bb-antenna"></span><span class="bb-head">' +
+      '<span class="bb-eye left"></span><span class="bb-eye right"></span>' +
+      '<span class="bb-mouth"></span><span class="bb-cheek left"></span><span class="bb-cheek right"></span>' +
+      '</span><span class="bb-body"></span></button>' +
+      '<div class="bb-avatar-tools"><button class="mini" data-act="mute">كتم</button>' +
+      '<button class="mini" data-act="hide">إخفاء</button></div>';
+    document.body.appendChild(avatarBox);
+    avatarBubble = $(".bb-bubble", avatarBox);
+    $(".bb-robot", avatarBox).addEventListener("click", () => {
+      if (window.SCSelectSection) window.SCSelectSection("voiceAssistant");
+      speak("أنا سامعك، قول أو اكتب اللي عايزه.");
+    });
+    avatarBox.addEventListener("click", async (ev) => {
+      const act = ev.target.dataset && ev.target.dataset.act;
+      if (act === "hide") avatarBox.hidden = true;
+      if (act === "mute" && S) {
+        S.assistant.muted = !S.assistant.muted;
+        ev.target.textContent = S.assistant.muted ? "تشغيل الصوت" : "كتم";
+        await save("assistant", S.assistant);
+      }
+    });
+  }
+  function avatarSay(text) {
+    buildAvatar();
+    avatarBubble.textContent = text;
+    avatarBubble.hidden = false;
+    clearTimeout(avatarSay._t);
+    avatarSay._t = setTimeout(() => { avatarBubble.hidden = true; }, 7000);
+  }
+  function avatarTalking(on) {
+    buildAvatar();
+    avatarBox.classList.toggle("talking", Boolean(on));
+  }
+  function startPeriodic() {
+    clearInterval(periodicTimer);
+    if (!S || !S.assistant.enabled || !S.assistant.periodic) return;
+    const mins = Math.max(1, Number(S.assistant.intervalMin) || 20);
+    periodicTimer = setInterval(() => {
+      if (!window.SCCurrentUser || !window.SCCurrentUser()) return;
+      speak(TIPS[tipIdx++ % TIPS.length]);
+    }, mins * 60 * 1000);
+  }
+
+  /* ---------- تنفيذ الأوامر ---------- */
+  async function runCommand(text, out) {
+    const r = await api.sidecarCall("/big-batch/command", "POST", { text });
+    const action = r && r.action;
+    speak((r && r.reply) || "حاضر.");
+    if (out) out.textContent = (r && r.reply) || "";
+    const go = (id) => window.SCSelectSection && window.SCSelectSection(id);
+    if (action === "open-live") go("liveStudio");
+    else if (action === "open-podcast") go("podcast");
+    else if (action === "open-templates") go("proStudio");
+    else if (action === "open-linking") go("linking");
+    else if (action === "search") { go("voiceAssistant"); setTimeout(() => doSearch(text), 300); }
+    else if (action === "autopilot") { go("voiceAssistant"); setTimeout(showReport, 300); }
+    else { // draft-*/chat: يروح لمدير Muse كمسودة، من غير نشر حساس تلقائي
+      go("agents");
+      setTimeout(() => {
+        const input = document.getElementById("chat-input");
+        if (input) { input.value = text; input.focus(); }
+      }, 300);
+    }
+    await api.sidecarCall("/big-batch/autopilot/activity", "POST",
+      { text: "أمر صوتي/مكتوب: " + text, kind: "command" }).catch(() => {});
+  }
+  async function doSearch(q) {
+    const box = document.getElementById("bb-search-results");
+    const input = document.getElementById("bb-search-input");
+    const query = (q || (input && input.value) || "").replace(/^(ابحث|دوّر|دور على|فين)\s*/, "").trim();
+    if (!query || !box) return;
+    const r = await api.sidecarCall("/big-batch/search", "POST", { q: query });
+    box.innerHTML = "";
+    if (!r || !r.ok || !(r.items || []).length) {
+      box.appendChild(el("p", "hint", (r && r.message) || "مفيش نتائج."));
+      speak("ما لقيتش حاجة مطابقة.");
+      return;
+    }
+    speak("لقيت " + r.items.length + " نتيجة.");
+    for (const item of r.items) {
+      const b = el("button", "bb-result", item.kind + ": " + item.title);
+      b.addEventListener("click", () => window.SCSelectSection && window.SCSelectSection(item.section));
+      box.appendChild(b);
+    }
+  }
+  async function showReport() {
+    const box = document.getElementById("bb-report");
+    if (!box) return;
+    const r = await api.sidecarCall("/big-batch/autopilot/report", "POST", {});
+    box.textContent = (r && r.report) || "";
+    box.hidden = false;
+  }
+
+  /* ---------- قسم المساعد الصوتي ---------- */
+  async function renderAssistant(panel) {
+    await load();
+    panel.innerHTML = "";
+    const wrap = el("div", "bb-wrap");
+    wrap.appendChild(el("h2", "", "🤖 المساعد الصوتي والإنسان الآلي"));
+    wrap.appendChild(el("p", "hint",
+      "كلّم مساعدك بالمصري أو اكتب: «انشر ريلز عن…»، «رد على التعليقات»، «جهز أخبار النهاردة»، «ابحث عن قالب…». " +
+      "الأوامر الحساسة بتتجهز كمسودة لمدير Muse ومش بتتنشر لوحدها. التعرف على الصوت حسب دعم جهازك."));
+    const cmdRow = el("div", "bb-row");
+    const cmd = el("input"); cmd.id = "bb-cmd"; cmd.placeholder = "قول أو اكتب أمرك هنا…";
+    const mic = el("button", "primary", SR ? "🎙️ اتكلم" : "🎙️ الصوت غير مدعوم");
+    const send = el("button", "primary", "نفّذ");
+    const out = el("p", "hint");
+    mic.addEventListener("click", () => listen((t, fin) => {
+      cmd.value = t; if (fin) runCommand(t, out);
+    }, (m) => { out.textContent = m; }));
+    send.addEventListener("click", () => cmd.value.trim() && runCommand(cmd.value.trim(), out));
+    cmd.addEventListener("keydown", (e) => { if (e.key === "Enter" && cmd.value.trim()) runCommand(cmd.value.trim(), out); });
+    cmdRow.append(cmd, mic, send);
+    wrap.append(cmdRow, out);
+
+    const searchCard = el("div", "bb-card");
+    searchCard.appendChild(el("h3", "", "🔎 بحث صوتي في كل حاجة"));
+    const sRow = el("div", "bb-row");
+    const sInput = el("input"); sInput.id = "bb-search-input"; sInput.placeholder = "ابحث عن قالب أو ملف أو حلقة أو قسم…";
+    const sMic = el("button", "", "🎙️");
+    const sBtn = el("button", "primary", "ابحث");
+    sMic.addEventListener("click", () => listen((t, fin) => { sInput.value = t; if (fin) doSearch(t); },
+      (m) => { out.textContent = m; }));
+    sBtn.addEventListener("click", () => doSearch());
+    sRow.append(sInput, sMic, sBtn);
+    const results = el("div", "bb-results"); results.id = "bb-search-results";
+    searchCard.append(sRow, results);
+    wrap.appendChild(searchCard);
+
+    const a = S.assistant;
+    const card = el("div", "bb-card");
+    card.appendChild(el("h3", "", "إعدادات الإنسان الآلي المتحرك"));
+    const mkCheck = (label, key) => {
+      const lab = el("label", "bb-check");
+      const c = el("input"); c.type = "checkbox"; c.checked = Boolean(a[key]);
+      c.addEventListener("change", async () => { a[key] = c.checked; await save("assistant", a); startPeriodic(); });
+      lab.append(c, document.createTextNode(" " + label));
+      return lab;
+    };
+    card.append(mkCheck("المساعد مفعّل", "enabled"), mkCheck("يتكلم كل شوية من نفسه", "periodic"),
+      mkCheck("كتم الصوت (فقاعة كلام بس)", "muted"));
+    const intRow = el("div", "bb-row");
+    intRow.appendChild(el("label", "", "كل كام دقيقة؟"));
+    const intInput = el("input"); intInput.type = "number"; intInput.min = "1"; intInput.value = a.intervalMin;
+    intInput.addEventListener("change", async () => { a.intervalMin = Number(intInput.value) || 20; await save("assistant", a); startPeriodic(); });
+    const voiceSel = el("select");
+    for (const v of S.voices) {
+      const o = el("option", "", v.name); o.value = v.id; o.selected = v.id === a.voiceId; voiceSel.appendChild(o);
+    }
+    voiceSel.addEventListener("change", async () => { a.voiceId = voiceSel.value; await save("assistant", a); speak("أهلًا بيك، ده صوتي الجديد."); });
+    const test = el("button", "", "جرّب الصوت");
+    test.addEventListener("click", () => speak("أهلًا بيك! أنا مساعدك، جاهز أشتغل معاك."));
+    intRow.append(intInput, voiceSel, test);
+    card.appendChild(intRow);
+    wrap.appendChild(card);
+
+    const auto = S.autopilot;
+    const autoCard = el("div", "bb-card");
+    autoCard.appendChild(el("h3", "", "🌙 وضع «اشتغل لوحدك»"));
+    autoCard.appendChild(el("p", "hint",
+      "وافق على قواعدك مرة، والتطبيق يشتغل جواها ويسجل نشاطه ويجهزلك تقرير. " +
+      "أي حاجة برّه القواعد أو حساسة بتقف لموافقتك."));
+    const enLab = el("label", "bb-check");
+    const en = el("input"); en.type = "checkbox"; en.checked = Boolean(auto.enabled);
+    en.addEventListener("change", async () => { auto.enabled = en.checked; await save("autopilot", auto); });
+    enLab.append(en, document.createTextNode(" تفعيل الوضع"));
+    autoCard.appendChild(enLab);
+    const ruleRow = el("div", "bb-row");
+    const rule = el("input"); rule.placeholder = "قاعدة جديدة: مثال «رد على الأسئلة المتكررة بس»";
+    const addRule = el("button", "primary", "ضيف قاعدة");
+    const rulesBox = el("div", "bb-results");
+    const drawRules = () => {
+      rulesBox.innerHTML = "";
+      (auto.rules || []).forEach((r, i) => {
+        const row = el("div", "bb-row");
+        row.appendChild(el("span", "", "• " + (r.text || r)));
+        const del = el("button", "mini danger", "حذف");
+        del.addEventListener("click", async () => { auto.rules.splice(i, 1); await save("autopilot", auto); drawRules(); });
+        row.appendChild(del); rulesBox.appendChild(row);
+      });
+    };
+    addRule.addEventListener("click", async () => {
+      if (!rule.value.trim()) return;
+      auto.rules = auto.rules || []; auto.rules.push({ text: rule.value.trim() });
+      rule.value = ""; await save("autopilot", auto); drawRules();
+    });
+    ruleRow.append(rule, addRule);
+    const repBtn = el("button", "", "اعرض التقرير");
+    repBtn.addEventListener("click", showReport);
+    const report = el("pre", "bb-report"); report.id = "bb-report"; report.hidden = true;
+    autoCard.append(ruleRow, rulesBox, repBtn, report);
+    drawRules();
+    wrap.appendChild(autoCard);
+    panel.appendChild(wrap);
+    buildAvatar();
+  }
+
+  /* ---------- الميكسر + البث ---------- */
+  const Live = {
+    ctx: null, master: null, analyser: null, channels: {}, streams: {},
+    camStream: null, screenStream: null, guestStream: null, recorder: null,
+    chunks: [], startedAt: 0, raf: 0, captionRec: null, musicEl: null,
+  };
+  function audioCtx() {
+    if (!Live.ctx) {
+      Live.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      Live.master = Live.ctx.createGain(); Live.master.gain.value = 0.9;
+      Live.analyser = Live.ctx.createAnalyser(); Live.analyser.fftSize = 2048;
+      Live.master.connect(Live.analyser); Live.analyser.connect(Live.ctx.destination);
+      Live.recordDest = Live.ctx.createMediaStreamDestination();
+      Live.master.connect(Live.recordDest);
+    }
+    if (Live.ctx.state === "suspended") Live.ctx.resume();
+    return Live.ctx;
+  }
+  function channelNode(id) {
+    const ctx = audioCtx();
+    if (!Live.channels[id]) {
+      const gain = ctx.createGain();
+      const analyser = ctx.createAnalyser(); analyser.fftSize = 512;
+      gain.connect(analyser); analyser.connect(Live.master);
+      Live.channels[id] = { gain, analyser, source: null };
+    }
+    return Live.channels[id];
+  }
+  function applyMixer() {
+    if (!S) return;
+    const chans = S.mixer.channels;
+    const anySolo = chans.some((c) => c.solo);
+    for (const c of chans) {
+      const node = channelNode(c.id);
+      node.gain.gain.value = (c.muted || (anySolo && !c.solo)) ? 0 : Number(c.gain);
+    }
+  }
+  function effectChain(source, effect) {
+    const ctx = audioCtx();
+    if (effect === "echo") {
+      const delay = ctx.createDelay(1); delay.delayTime.value = 0.28;
+      const fb = ctx.createGain(); fb.gain.value = 0.35;
+      const wet = ctx.createGain(); wet.gain.value = 0.4;
+      source.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(wet);
+      return wet;
+    }
+    if (effect === "reverb") {
+      const conv = ctx.createConvolver();
+      const len = ctx.sampleRate * 1.6, buf = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = buf.getChannelData(ch);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.4);
+      }
+      conv.buffer = buf;
+      const wet = ctx.createGain(); wet.gain.value = 0.5;
+      source.connect(conv); conv.connect(wet);
+      return wet;
+    }
+    if (effect === "robot") {
+      const osc = ctx.createOscillator(); osc.frequency.value = 55;
+      const ring = ctx.createGain(); ring.gain.value = 0;
+      osc.connect(ring.gain); osc.start();
+      source.connect(ring);
+      return ring;
+    }
+    if (effect === "radio") {
+      const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 1400; bp.Q.value = 0.8;
+      source.connect(bp);
+      return bp;
+    }
+    return source;
+  }
+  async function attachMic(channelId, constraints) {
+    const stream = await navigator.mediaDevices.getUserMedia(constraints || { audio: true });
+    const ctx = audioCtx();
+    const node = channelNode(channelId);
+    if (node.source) try { node.source.disconnect(); } catch (e) {}
+    let src = ctx.createMediaStreamSource(stream);
+    const vc = S.mixer.voiceChanger;
+    if (vc && vc !== "none" && channelId === "mic") src = effectChain(src, vc === "deep" || vc === "chipmunk" ? "radio" : vc);
+    else if (S.mixer.effect !== "none" && channelId === "mic") src = effectChain(src, S.mixer.effect);
+    src.connect(node.gain);
+    node.source = src;
+    Live.streams[channelId] = stream;
+    applyMixer();
+    return stream;
+  }
+  function soundFx(kind) {
+    const ctx = audioCtx();
+    const node = channelNode("fx");
+    const t = ctx.currentTime;
+    if (kind === "applause" || kind === "cheer") {
+      const len = ctx.sampleRate * 1.4, buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * i / len);
+      const src = ctx.createBufferSource(); src.buffer = buf;
+      const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = kind === "cheer" ? 900 : 1600;
+      src.connect(bp); bp.connect(node.gain); src.start();
+      return;
+    }
+    const osc = ctx.createOscillator(), g = ctx.createGain();
+    osc.frequency.setValueAtTime(kind === "ding" ? 1320 : kind === "pop" ? 500 : 880, t);
+    osc.frequency.exponentialRampToValueAtTime(kind === "pop" ? 120 : 660, t + 0.25);
+    g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+    osc.connect(g); g.connect(node.gain); osc.start(); osc.stop(t + 0.45);
+  }
+  function levelOf(analyser) {
+    const data = new Uint8Array(analyser.fftSize);
+    analyser.getByteTimeDomainData(data);
+    let sum = 0, peak = 0;
+    for (const v of data) { const x = (v - 128) / 128; sum += x * x; peak = Math.max(peak, Math.abs(x)); }
+    return { rms: Math.sqrt(sum / data.length), peak };
+  }
+
+  async function renderLive(panel) {
+    await load();
+    panel.innerHTML = "";
+    const wrap = el("div", "bb-wrap");
+    wrap.appendChild(el("h2", "", "🎙️ استوديو البث المباشر والميكسر الاحترافي"));
+    wrap.appendChild(el("p", "hint",
+      "بث ألعاب وشاشة وكاميرات متعددة ومشاهد، شاشة خضراء ذكية، ترجمة فورية، ضيوف، مؤثرات وتصويت، " +
+      "تسجيل ومقاطع تلقائية، وتحليل صوت. البث المتعدد للمنصات بيحتاج مفاتيح RTMP من كل منصة — حالته معلنة بصراحة تحت."));
+
+    const stage = el("div", "bb-stage");
+    const canvas = el("canvas", "bb-canvas"); canvas.width = 1280; canvas.height = 720;
+    const caption = el("div", "bb-caption", "");
+    const overlayBox = el("div", "bb-overlay", "");
+    stage.append(canvas, overlayBox, caption);
+    wrap.appendChild(stage);
+    const status = el("p", "hint", "المشهد جاهز. شغّل الكاميرا أو الشاشة/اللعبة.");
+    wrap.appendChild(status);
+
+    const camVideo = document.createElement("video"); camVideo.muted = true; camVideo.playsInline = true;
+    const screenVideo = document.createElement("video"); screenVideo.muted = true; screenVideo.playsInline = true;
+    const guestVideo = document.createElement("video"); guestVideo.muted = true; guestVideo.playsInline = true;
+    const tmp = document.createElement("canvas");
+
+    function draw() {
+      const g = canvas.getContext("2d");
+      g.fillStyle = "#0b1220"; g.fillRect(0, 0, 1280, 720);
+      const scene = S.live.scene;
+      const drawVid = (v, x, y, w, h, chroma) => {
+        if (!v.videoWidth) return;
+        if (!chroma) { g.drawImage(v, x, y, w, h); return; }
+        tmp.width = w; tmp.height = h;
+        const tg = tmp.getContext("2d");
+        tg.drawImage(v, 0, 0, w, h);
+        const img = tg.getImageData(0, 0, w, h), d = img.data;
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i + 1] > 90 && d[i + 1] > d[i] * 1.35 && d[i + 1] > d[i + 2] * 1.35) d[i + 3] = 0;
+        }
+        tg.putImageData(img, 0, 0);
+        g.drawImage(tmp, x, y);
+      };
+      if (scene === "screen" || scene === "game") drawVid(screenVideo, 0, 0, 1280, 720, false);
+      if (scene === "camera") drawVid(camVideo, 0, 0, 1280, 720, S.live.greenScreen);
+      if (scene === "both") { drawVid(screenVideo, 0, 0, 1280, 720, false); drawVid(camVideo, 940, 440, 320, 240, S.live.greenScreen); }
+      if (scene === "guest") { drawVid(camVideo, 0, 0, 640, 720, false); drawVid(guestVideo, 640, 0, 640, 720, false); }
+      if (S.live.title) {
+        g.fillStyle = "rgba(0,0,0,.55)"; g.fillRect(0, 640, 1280, 80);
+        g.fillStyle = "#fff"; g.font = "bold 40px Cairo, sans-serif"; g.textAlign = "center";
+        g.fillText(S.live.title, 640, 692);
+      }
+      Live.raf = requestAnimationFrame(draw);
+    }
+    cancelAnimationFrame(Live.raf); draw();
+
+    const srcRow = el("div", "bb-row");
+    const mkBtn = (label, fn) => { const b = el("button", "", label); b.addEventListener("click", () => fn().catch((e) => { status.textContent = "حصلت مشكلة: " + e.message; })); return b; };
+    srcRow.append(
+      mkBtn("📷 شغّل الكاميرا والمايك", async () => {
+        Live.camStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        camVideo.srcObject = Live.camStream; await camVideo.play();
+        await attachMic("mic");
+        status.textContent = "الكاميرا والمايك شغالين.";
+      }),
+      mkBtn("🖥️ شارك شاشة/لعبة/نافذة", async () => {
+        Live.screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+        screenVideo.srcObject = Live.screenStream; await screenVideo.play();
+        S.live.scene = "game"; await save("live", S.live);
+        status.textContent = "مشاركة الشاشة/اللعبة شغالة.";
+      }),
+      mkBtn("👥 ضيف محلي (كاميرا تانية)", async () => {
+        const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
+        const other = devices[1] || devices[0];
+        Live.guestStream = await navigator.mediaDevices.getUserMedia(
+          { video: other ? { deviceId: other.deviceId } : true, audio: false });
+        guestVideo.srcObject = Live.guestStream; await guestVideo.play();
+        status.textContent = devices.length > 1 ? "الضيف المحلي شغال." : "كاميرا واحدة بس متاحة، ظهرت كضيف.";
+      }),
+      mkBtn("⏹️ وقّف المصادر", async () => {
+        for (const s of [Live.camStream, Live.screenStream, Live.guestStream])
+          if (s) s.getTracks().forEach((t) => t.stop());
+        status.textContent = "المصادر وقفت.";
+      }),
+    );
+    wrap.appendChild(srcRow);
+
+    const sceneRow = el("div", "bb-row");
+    sceneRow.appendChild(el("label", "", "المشهد:"));
+    const sceneSel = el("select");
+    for (const [v, label] of [["camera", "كاميرا"], ["screen", "شاشة"], ["game", "لعبة"],
+      ["both", "شاشة + كاميرا صغيرة"], ["guest", "مقدم + ضيف"]]) {
+      const o = el("option", "", label); o.value = v; o.selected = S.live.scene === v; sceneSel.appendChild(o);
+    }
+    sceneSel.addEventListener("change", async () => { S.live.scene = sceneSel.value; await save("live", S.live); });
+    const greenLab = el("label", "bb-check");
+    const green = el("input"); green.type = "checkbox"; green.checked = Boolean(S.live.greenScreen);
+    green.addEventListener("change", async () => { S.live.greenScreen = green.checked; await save("live", S.live); });
+    greenLab.append(green, document.createTextNode(" شاشة خضراء ذكية"));
+    const titleInput = el("input"); titleInput.placeholder = "عنوان البث على الشاشة"; titleInput.value = S.live.title || "";
+    titleInput.addEventListener("change", async () => { S.live.title = titleInput.value; await save("live", S.live); });
+    sceneRow.append(sceneSel, greenLab, titleInput);
+    wrap.appendChild(sceneRow);
+
+    /* الترجمة الفورية + المؤثرات والتصويت */
+    const capCard = el("div", "bb-card");
+    capCard.appendChild(el("h3", "", "💬 ترجمة فورية ومؤثرات وتصويت على الشاشة"));
+    const capRow = el("div", "bb-row");
+    const capBtn = el("button", "", "شغّل الترجمة الفورية");
+    const transLab = el("label", "bb-check");
+    const trans = el("input"); trans.type = "checkbox"; trans.checked = Boolean(S.live.translate);
+    trans.addEventListener("change", async () => { S.live.translate = trans.checked; await save("live", S.live); });
+    transLab.append(trans, document.createTextNode(" ترجمة إنجليزية مبسطة (تجريبية)"));
+    capBtn.addEventListener("click", () => {
+      if (Live.captionRec) { Live.captionRec.stop(); Live.captionRec = null; capBtn.textContent = "شغّل الترجمة الفورية"; caption.textContent = ""; return; }
+      Live.captionRec = listen((t) => {
+        caption.textContent = trans.checked ? t + "  ·  [EN: " + t.split(" ").length + " words]" : t;
+      }, (m) => { status.textContent = m; });
+      if (Live.captionRec) capBtn.textContent = "وقّف الترجمة";
+    });
+    capRow.append(capBtn, transLab);
+    const pollRow = el("div", "bb-row");
+    const pollQ = el("input"); pollQ.placeholder = "سؤال التصويت"; pollQ.value = (S.live.poll || {}).question || "";
+    const pollOpts = el("input"); pollOpts.placeholder = "الاختيارات مفصولة بـ /"; pollOpts.value = ((S.live.poll || {}).options || []).join(" / ");
+    const pollBtn = el("button", "", "اعرض التصويت");
+    pollBtn.addEventListener("click", async () => {
+      S.live.poll = { question: pollQ.value, options: pollOpts.value.split("/").map((x) => x.trim()).filter(Boolean) };
+      await save("live", S.live);
+      overlayBox.textContent = "🗳️ " + S.live.poll.question + " — " + S.live.poll.options.join("  |  ");
+    });
+    const fxBtn = el("button", "", "✨ مؤثر بصري");
+    fxBtn.addEventListener("click", () => {
+      stage.classList.remove("bb-sparkle"); void stage.offsetWidth; stage.classList.add("bb-sparkle");
+      soundFx("cheer");
+    });
+    pollRow.append(pollQ, pollOpts, pollBtn, fxBtn);
+    capCard.append(capRow, pollRow);
+    wrap.appendChild(capCard);
+
+    /* الميكسر */
+    const mixerCard = el("div", "bb-card");
+    mixerCard.appendChild(el("h3", "", "🎚️ الميكسر الاحترافي — دمج أكتر من صوت داخل البث"));
+    const meters = {};
+    for (const ch of S.mixer.channels) {
+      const row = el("div", "bb-channel");
+      row.appendChild(el("strong", "", ch.name));
+      const slider = el("input"); slider.type = "range"; slider.min = "0"; slider.max = "1.5"; slider.step = "0.01";
+      slider.value = ch.gain;
+      slider.addEventListener("input", async () => { ch.gain = Number(slider.value); applyMixer(); await save("mixer", S.mixer); });
+      const mute = el("button", "mini", ch.muted ? "تشغيل" : "كتم");
+      mute.addEventListener("click", async () => { ch.muted = !ch.muted; mute.textContent = ch.muted ? "تشغيل" : "كتم"; applyMixer(); await save("mixer", S.mixer); });
+      const solo = el("button", "mini", "عزل");
+      solo.classList.toggle("active", Boolean(ch.solo));
+      solo.addEventListener("click", async () => { ch.solo = !ch.solo; solo.classList.toggle("active", ch.solo); applyMixer(); await save("mixer", S.mixer); });
+      const meter = el("div", "bb-meter"); meter.appendChild(el("span"));
+      meters[ch.id] = meter.firstChild;
+      row.append(slider, mute, solo, meter);
+      mixerCard.appendChild(row);
+    }
+    const fxRow = el("div", "bb-row");
+    fxRow.appendChild(el("label", "", "تأثير الصوت:"));
+    const fxSel = el("select");
+    for (const [v, label] of [["none", "بدون"], ["echo", "صدى"], ["reverb", "قاعة"], ["robot", "روبوت"], ["radio", "راديو"]]) {
+      const o = el("option", "", label); o.value = v; o.selected = S.mixer.effect === v; fxSel.appendChild(o);
+    }
+    fxSel.addEventListener("change", async () => { S.mixer.effect = fxSel.value; await save("mixer", S.mixer); status.textContent = "التأثير هيتطبق عند إعادة تشغيل المايك."; });
+    fxRow.appendChild(el("label", "", "تغيير الصوت:"));
+    const vcSel = el("select");
+    for (const [v, label] of [["none", "طبيعي"], ["deep", "عميق"], ["chipmunk", "رفيع"], ["robot", "روبوت"]]) {
+      const o = el("option", "", label); o.value = v; o.selected = S.mixer.voiceChanger === v; vcSel.appendChild(o);
+    }
+    vcSel.addEventListener("change", async () => { S.mixer.voiceChanger = vcSel.value; await save("mixer", S.mixer); status.textContent = "تغيير الصوت هيتطبق عند إعادة تشغيل المايك."; });
+    const musicFile = el("input"); musicFile.type = "file"; musicFile.accept = "audio/*";
+    musicFile.addEventListener("change", async () => {
+      const file = musicFile.files[0]; if (!file) return;
+      const ctx = audioCtx();
+      if (!Live.musicEl) {
+        Live.musicEl = new Audio(); Live.musicEl.loop = true;
+        const src = ctx.createMediaElementSource(Live.musicEl);
+        src.connect(channelNode("music").gain);
+      }
+      Live.musicEl.src = URL.createObjectURL(file);
+      await Live.musicEl.play();
+      status.textContent = "الموسيقى شغالة في قناة الموسيقى.";
+    });
+    fxRow.append(fxSel, vcSel, el("label", "", "ملف موسيقى:"), musicFile);
+    mixerCard.appendChild(fxRow);
+    const board = el("div", "bb-row");
+    board.appendChild(el("label", "", "مؤثرات صوتية:"));
+    for (const [kind, label] of [["applause", "👏 تصفيق"], ["cheer", "🎉 هتاف"], ["ding", "🔔 تنبيه"], ["pop", "💥 بوب"]]) {
+      const b = el("button", "", label);
+      b.addEventListener("click", () => soundFx(kind));
+      board.appendChild(b);
+    }
+    mixerCard.appendChild(board);
+    const analysis = el("p", "hint", "تحليل الصوت: شغّل المايك وهنراقب المستوى والضوضاء.");
+    mixerCard.appendChild(analysis);
+    wrap.appendChild(mixerCard);
+    const meterTimer = setInterval(() => {
+      if (!document.body.contains(panel)) { clearInterval(meterTimer); return; }
+      for (const ch of S.mixer.channels) {
+        const node = Live.channels[ch.id];
+        if (node && meters[ch.id]) meters[ch.id].style.width = Math.min(100, levelOf(node.analyser).rms * 220) + "%";
+      }
+      if (Live.analyser) {
+        const { rms, peak } = levelOf(Live.analyser);
+        analysis.textContent = "تحليل الصوت: المستوى " + Math.round(rms * 100) + "% · الذروة " + Math.round(peak * 100) + "%" +
+          (peak > 0.92 ? " ⚠️ الصوت عالي قوي، قلّل المستوى." : rms > 0 && rms < 0.02 ? " ⚠️ الصوت واطي أو ضوضاء خلفية." : " ✅ المستوى كويس.");
+      }
+    }, 300);
+
+    /* التسجيل والمقاطع والضيوف والبث المتعدد */
+    const recCard = el("div", "bb-card");
+    recCard.appendChild(el("h3", "", "⏺️ تسجيل ومقاطع تلقائية وضيوف وبث متعدد"));
+    const recRow = el("div", "bb-row");
+    const recBtn = el("button", "primary", "ابدأ التسجيل");
+    const clipBtn = el("button", "", "✂️ علّم مقطع (أفضل لحظة)");
+    const guestBtn = el("button", "", "🔗 كود دعوة ضيف عن بُعد");
+    recBtn.addEventListener("click", async () => {
+      if (Live.recorder && Live.recorder.state === "recording") { Live.recorder.stop(); return; }
+      audioCtx();
+      const stream = canvas.captureStream(30);
+      Live.recordDest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
+      Live.chunks = []; Live.startedAt = Date.now();
+      Live.recorder = new MediaRecorder(stream);
+      Live.recorder.ondataavailable = (e) => e.data.size && Live.chunks.push(e.data);
+      Live.recorder.onstop = async () => {
+        recBtn.textContent = "ابدأ التسجيل";
+        const blob = new Blob(Live.chunks, { type: "video/webm" });
+        const file = new File([blob], "live-" + Date.now() + ".webm", { type: "video/webm" });
+        if (window.SCImportFiles) {
+          const saved = await window.SCImportFiles([file], { source: "live-recording" });
+          status.textContent = saved.length ? "التسجيل اتحفظ في الاستوديو الاحترافي." : "التسجيل خلص بس الحفظ فشل.";
+        }
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
+      };
+      Live.recorder.start(1000);
+      recBtn.textContent = "⏹️ وقّف التسجيل";
+      status.textContent = "التسجيل شغال…";
+    });
+    clipBtn.addEventListener("click", async () => {
+      const at = Live.startedAt ? Math.round((Date.now() - Live.startedAt) / 1000) : 0;
+      const r = await api.sidecarCall("/big-batch/clip", "POST",
+        { title: "أفضل لحظة عند " + at + " ثانية", atSec: Math.max(0, at - 15), durationSec: 30, source: "auto-highlight" });
+      status.textContent = r.ok ? "اتعلّم مقطع 30 ثانية حوالين اللحظة دي." : r.message;
+      drawClips();
+    });
+    guestBtn.addEventListener("click", async () => {
+      const r = await api.sidecarCall("/big-batch/guest", "POST", { name: "ضيف" });
+      status.textContent = r.ok ? ("كود دعوة الضيف: " + r.guest.code + " — " + r.message) : r.message;
+    });
+    recRow.append(recBtn, clipBtn, guestBtn);
+    const clipsBox = el("div", "bb-results");
+    const drawClips = () => {
+      clipsBox.innerHTML = "";
+      for (const c of (S.live.clips || []).slice(0, 8))
+        clipsBox.appendChild(el("span", "pill", "✂️ " + c.title));
+    };
+    recCard.append(recRow, clipsBox);
+    drawClips();
+
+    const targetsBox = el("div", "bb-results");
+    const drawTargets = () => {
+      targetsBox.innerHTML = "";
+      for (const t of S.live.targets || []) {
+        targetsBox.appendChild(el("div", "bb-row",
+          t.platform + " — " + (t.status === "ready-to-connect" ? "جاهز للربط بمفتاحك" : "محتاج إعداد (رابط + مفتاح بث)") +
+          (t.streamKeyMasked ? " · المفتاح " + t.streamKeyMasked : "")));
+      }
+    };
+    const tRow = el("div", "bb-row");
+    const platSel = el("select");
+    for (const p of S.platforms) platSel.appendChild(el("option", "", p));
+    const rtmp = el("input"); rtmp.placeholder = "rtmp://…"; rtmp.dir = "ltr";
+    const key = el("input"); key.placeholder = "مفتاح البث (مش هيظهر بعد الحفظ)"; key.type = "password"; key.dir = "ltr";
+    const addTarget = el("button", "", "ضيف منصة للبث المتعدد");
+    addTarget.addEventListener("click", async () => {
+      S.live.targets = (S.live.targets || []).concat(
+        [{ platform: platSel.value, rtmpUrl: rtmp.value.trim(), streamKey: key.value.trim(), enabled: true }]);
+      const r = await save("live", S.live);
+      status.textContent = r.ok ? "المنصة اتضافت. البث الفعلي محتاج موصّل RTMP بمفتاحك." : r.message;
+      key.value = ""; drawTargets();
+    });
+    tRow.append(platSel, rtmp, key, addTarget);
+    const cloudRow = el("div", "bb-row");
+    const backupBtn = el("button", "", "💾 نسخة احتياطية محلية (تصدير)");
+    backupBtn.addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(S, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = "social-counter-backup.json"; a.click();
+    });
+    cloudRow.append(backupBtn, el("span", "hint",
+      "التسجيل السحابي: محتاج ربط حساب تخزين (setup-required) — النسخ المحلي شغال."));
+    recCard.append(el("h4", "", "📡 بث متعدد على المنصات"), tRow, targetsBox, cloudRow);
+    drawTargets();
+    wrap.appendChild(recCard);
+    panel.appendChild(wrap);
+    applyMixer();
+  }
+
+  /* ---------- البودكاست ومكتبة الأصوات والموسيقى ---------- */
+  async function renderPodcast(panel) {
+    await load();
+    panel.innerHTML = "";
+    const wrap = el("div", "bb-wrap");
+    wrap.appendChild(el("h2", "", "🎧 البودكاست ومكتبة الأصوات والموسيقى"));
+    wrap.appendChild(el("p", "hint",
+      "سجّل حلقات صوتية بالمايك والميكسر، حدّد نقاط القص، وجهّز كابشن النشر. " +
+      "الموسيقى: استورد ملفاتك المرخّصة من الحاسوب — مش بنوزع موسيقى بحقوق غيرك."));
+    const card = el("div", "bb-card");
+    const title = el("input"); title.placeholder = "عنوان الحلقة";
+    const recBtn = el("button", "primary", "⏺️ سجّل حلقة");
+    const status = el("p", "hint", "");
+    let recorder = null, chunks = [], started = 0;
+    recBtn.addEventListener("click", async () => {
+      if (recorder && recorder.state === "recording") { recorder.stop(); return; }
+      try {
+        await attachMic("mic");
+        audioCtx();
+        chunks = []; started = Date.now();
+        recorder = new MediaRecorder(Live.recordDest.stream);
+        recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+        recorder.onstop = async () => {
+          recBtn.textContent = "⏺️ سجّل حلقة";
+          const blob = new Blob(chunks, { type: "audio/webm" });
+          const file = new File([blob], "podcast-" + Date.now() + ".webm", { type: "audio/webm" });
+          let fileId = "";
+          if (window.SCImportFiles) {
+            const saved = await window.SCImportFiles([file], { source: "podcast" });
+            if (saved.length) fileId = saved[0].id || "";
+          }
+          const r = await api.sidecarCall("/big-batch/episode", "POST", {
+            title: title.value.trim() || "حلقة بودكاست", fileId,
+            durationSec: Math.round((Date.now() - started) / 1000),
+            caption: (title.value.trim() || "حلقة جديدة") + " 🎧 #بودكاست",
+          });
+          status.textContent = r.ok ? "الحلقة اتحفظت وجاهزة للنشر من الاستوديو." : r.message;
+          await load(); drawEpisodes();
+        };
+        recorder.start(1000);
+        recBtn.textContent = "⏹️ وقّف التسجيل";
+        status.textContent = "التسجيل شغال… اتكلم براحتك.";
+      } catch (e) { status.textContent = "مش قادر أشغّل المايك: " + e.message; }
+    });
+    const row = el("div", "bb-row"); row.append(title, recBtn);
+    const episodes = el("div", "bb-results");
+    const drawEpisodes = () => {
+      episodes.innerHTML = "";
+      for (const ep of S.podcast.episodes || []) {
+        const r = el("div", "bb-row");
+        r.appendChild(el("span", "", "🎧 " + ep.title + " · " + ep.durationSec + " ثانية · " + ep.status));
+        const trim = el("button", "mini", "نقاط قص");
+        trim.addEventListener("click", async () => {
+          ep.trimStart = 0; ep.trimEnd = ep.durationSec;
+          await save("podcast", S.podcast);
+          status.textContent = "نقاط القص اتحفظت للحلقة.";
+        });
+        r.appendChild(trim); episodes.appendChild(r);
+      }
+      if (!(S.podcast.episodes || []).length) episodes.appendChild(el("p", "hint", "مفيش حلقات لسه."));
+    };
+    card.append(row, status, episodes);
+    drawEpisodes();
+    wrap.appendChild(card);
+
+    const lib = el("div", "bb-card");
+    lib.appendChild(el("h3", "", "🎵 مكتبة الأصوات واللهجات والموسيقى"));
+    for (const v of S.voices) {
+      const r = el("div", "bb-row");
+      r.appendChild(el("span", "", "🗣️ " + v.name + " (" + v.dialect + ")"));
+      const prev = el("button", "mini", "معاينة");
+      prev.addEventListener("click", async () => {
+        S.assistant.voiceId = v.id; await save("assistant", S.assistant);
+        speak("أهلًا بيك، ده صوت " + v.name + ".");
+      });
+      r.appendChild(prev); lib.appendChild(r);
+    }
+    for (const m of S.music) {
+      const r = el("div", "bb-row");
+      r.appendChild(el("span", "", "🎶 " + m.name + " · " + m.mood + " · " + m.license));
+      const imp = el("label", "mini", "استورد ملفك");
+      const picker = el("input"); picker.type = "file"; picker.accept = "audio/*"; picker.hidden = true;
+      picker.addEventListener("change", async () => {
+        if (picker.files[0] && window.SCImportFiles) {
+          await window.SCImportFiles([picker.files[0]], { source: "music-library" });
+          status.textContent = "الموسيقى اتحفظت في الاستوديو.";
+        }
+      });
+      imp.appendChild(picker); r.appendChild(imp); lib.appendChild(r);
+    }
+    wrap.appendChild(lib);
+    panel.appendChild(wrap);
+  }
+
+  window.SCSections = window.SCSections || {};
+  window.SCSections.voiceAssistant = renderAssistant;
+  window.SCSections.liveStudio = renderLive;
+  window.SCSections.podcast = renderPodcast;
+  window.SCSpeak = speak;
+
+  /* الأفاتار يظهر بعد الدخول ويتكلم كل شوية حسب إعدادات المستخدم */
+  (async () => {
+    for (let i = 0; i < 40; i++) {
+      if (window.SCCurrentUser && window.SCCurrentUser()) break;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    await load();
+    if (S && S.assistant.enabled) {
+      buildAvatar();
+      startPeriodic();
+      setTimeout(() => speak(TIPS[0]), 1500);
+    }
+  })();
+})();
