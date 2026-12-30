@@ -85,10 +85,10 @@ STREAM_PLATFORMS = [
 PLATFORMS = [p["id"] for p in STREAM_PLATFORMS]
 EFFECTS = ["echo", "reverb", "robot", "deep", "chipmunk", "radio", "none"]
 MIXER_PRESETS = {
-    "podcast": {"name": "بودكاست", "gains": {"mic": 0.95, "guest": 0.85, "music": 0.25, "fx": 0.5}, "effect": "none"},
-    "live-game": {"name": "بث ألعاب", "gains": {"mic": 1.0, "guest": 0.8, "music": 0.35, "fx": 0.8}, "effect": "none"},
-    "music-show": {"name": "برنامج موسيقي", "gains": {"mic": 0.8, "guest": 0.7, "music": 0.9, "fx": 0.6}, "effect": "reverb"},
-    "radio": {"name": "راديو", "gains": {"mic": 1.0, "guest": 0.9, "music": 0.5, "fx": 0.7}, "effect": "radio"},
+    "podcast": {"name": "بودكاست", "gains": {"mic": 0.95, "guest": 0.85, "music": 0.25, "game": 0.4, "system": 0.4, "fx": 0.5}, "effect": "none"},
+    "live-game": {"name": "بث ألعاب", "gains": {"mic": 1.0, "guest": 0.8, "music": 0.3, "game": 0.85, "system": 0.5, "fx": 0.8}, "effect": "none"},
+    "music-show": {"name": "برنامج موسيقي", "gains": {"mic": 0.8, "guest": 0.7, "music": 0.9, "game": 0.3, "system": 0.4, "fx": 0.6}, "effect": "reverb"},
+    "radio": {"name": "راديو", "gains": {"mic": 1.0, "guest": 0.9, "music": 0.5, "game": 0.3, "system": 0.4, "fx": 0.7}, "effect": "radio"},
 }
 
 
@@ -109,13 +109,19 @@ def _default():
              "pan": 0, "eq": {"bass": 0, "mid": 0, "treble": 0}},
             {"id": "music", "name": "الموسيقى", "gain": 0.4, "muted": False, "solo": False,
              "pan": 0, "eq": {"bass": 0, "mid": 0, "treble": 0}},
+            {"id": "game", "name": "اللعبة", "gain": 0.7, "muted": False, "solo": False,
+             "pan": 0, "eq": {"bass": 0, "mid": 0, "treble": 0}},
+            {"id": "system", "name": "صوت النظام", "gain": 0.6, "muted": False, "solo": False,
+             "pan": 0, "eq": {"bass": 0, "mid": 0, "treble": 0}},
             {"id": "fx", "name": "المؤثرات", "gain": 0.7, "muted": False, "solo": False,
              "pan": 0, "eq": {"bass": 0, "mid": 0, "treble": 0}},
-        ], "effect": "none", "voiceChanger": "none", "master": 0.9, "preset": ""},
+        ], "effect": "none", "voiceChanger": "none", "master": 0.9, "preset": "",
+         "noiseRemoval": True, "echoAmount": 0.35},
         "live": {"title": "", "scene": "camera", "greenScreen": False,
                  "captions": True, "translate": False, "overlay": "",
                  "poll": {"question": "", "options": []},
-                 "targets": [], "guests": [], "clips": [], "recordings": []},
+                 "targets": [], "guests": [], "clips": [], "recordings": [],
+                 "chat": [], "reactions": 0},
         "podcast": {"episodes": []},
         "cloud": {"provider": "", "status": "setup-required"},
     }
@@ -134,6 +140,12 @@ def _load():
                     data[key] = value
     except (OSError, ValueError):
         pass
+    have = {c.get("id") for c in data["mixer"].get("channels", []) if isinstance(c, dict)}
+    for ch in _default()["mixer"]["channels"]:
+        if ch["id"] not in have:
+            data["mixer"]["channels"].append(ch)
+    order = [c["id"] for c in _default()["mixer"]["channels"]]
+    data["mixer"]["channels"].sort(key=lambda c: order.index(c.get("id")) if c.get("id") in order else 99)
     return data
 
 
@@ -243,6 +255,25 @@ def save_section(payload=None):
             values["effect"] = "none"
         if values.get("voiceChanger") not in EFFECTS:
             values["voiceChanger"] = "none"
+        values["noiseRemoval"] = bool(values.get("noiseRemoval", True))
+        try:
+            values["echoAmount"] = max(0.0, min(1.0, float(values.get("echoAmount", 0.35))))
+        except (TypeError, ValueError):
+            values["echoAmount"] = 0.35
+    if section == "live" and isinstance(values.get("chat"), list):
+        chat = []
+        for item in values["chat"][-100:]:
+            if isinstance(item, dict) and _clean(item.get("text"), 200):
+                chat.append({"name": _clean(item.get("name"), 40) or "مشاهد",
+                             "text": _clean(item.get("text"), 200),
+                             "platform": _clean(item.get("platform"), 30),
+                             "at": int(item.get("at") or time.time())})
+        values = dict(values, chat=chat)
+    if section == "live" and "reactions" in values:
+        try:
+            values["reactions"] = max(0, int(values.get("reactions") or 0))
+        except (TypeError, ValueError):
+            values["reactions"] = 0
     data[section].update(values)
     _save(data)
     return {"ok": True, "state": _public(data)}

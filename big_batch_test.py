@@ -27,7 +27,7 @@ class BigBatchTest(unittest.TestCase):
     def test_state_defaults_and_catalogs(self):
         s = self.api.state()["state"]
         self.assertTrue(s["assistant"]["periodic"])
-        self.assertEqual(len(s["mixer"]["channels"]), 4)
+        self.assertEqual(len(s["mixer"]["channels"]), 6)
         self.assertGreaterEqual(len(s["voices"]), 5)
         self.assertIn("multistream", s["limits"])
 
@@ -127,6 +127,22 @@ class BigBatchTest(unittest.TestCase):
         down = self.api.test_target({"platform": "custom",
                                      "rtmpUrl": "rtmp://127.0.0.1:9/app", "streamKey": "k"})
         self.assertEqual(down["status"], "unreachable")
+
+    def test_live_channels_chat_noise(self):
+        s = self.api.state()["state"]
+        ids = [c["id"] for c in s["mixer"]["channels"]]
+        self.assertEqual(ids, ["mic", "guest", "music", "game", "system", "fx"])
+        self.assertTrue(s["mixer"]["noiseRemoval"])
+        r = self.api.save_section({"section": "mixer", "values": {
+            "noiseRemoval": False, "echoAmount": 9, "channels": s["mixer"]["channels"]}})
+        self.assertFalse(r["state"]["mixer"]["noiseRemoval"])
+        self.assertEqual(r["state"]["mixer"]["echoAmount"], 1.0)
+        r = self.api.save_section({"section": "live", "values": {
+            "reactions": 42, "chat": [{"name": "أحمد", "text": "أهلًا بالبث", "platform": "kick"},
+                                      {"name": "", "text": ""}]}})
+        self.assertEqual(r["state"]["live"]["reactions"], 42)
+        self.assertEqual(len(r["state"]["live"]["chat"]), 1)
+        self.assertEqual(r["state"]["live"]["chat"][0]["name"], "أحمد")
 
 
 if __name__ == "__main__":

@@ -322,7 +322,7 @@
     const ctx = audioCtx();
     if (effect === "echo") {
       const delay = ctx.createDelay(1); delay.delayTime.value = 0.28;
-      const fb = ctx.createGain(); fb.gain.value = 0.35;
+      const fb = ctx.createGain(); fb.gain.value = Number((S.mixer && S.mixer.echoAmount) ?? 0.35);
       const wet = ctx.createGain(); wet.gain.value = 0.4;
       source.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(wet);
       return wet;
@@ -354,7 +354,9 @@
     return source;
   }
   async function attachMic(channelId, constraints) {
-    const stream = await navigator.mediaDevices.getUserMedia(constraints || { audio: true });
+    const noise = !S.mixer || S.mixer.noiseRemoval !== false;
+    const stream = await navigator.mediaDevices.getUserMedia(constraints || { audio: {
+      noiseSuppression: noise, echoCancellation: noise, autoGainControl: noise } });
     const ctx = audioCtx();
     const node = channelNode(channelId);
     if (node.source) try { node.source.disconnect(); } catch (e) {}
@@ -367,6 +369,15 @@
     Live.streams[channelId] = stream;
     applyMixer();
     return stream;
+  }
+  function attachStreamAudio(channelId, stream) {
+    if (!stream || !stream.getAudioTracks().length) return false;
+    const ctx = audioCtx(); const node = channelNode(channelId);
+    if (node.source) try { node.source.disconnect(); } catch (e) {}
+    const src = ctx.createMediaStreamSource(stream);
+    src.connect(node.input); node.source = src;
+    Live.streams[channelId] = stream; applyMixer();
+    return true;
   }
   function soundFx(kind) {
     const ctx = audioCtx();
@@ -404,14 +415,144 @@
       "بث ألعاب وشاشة وكاميرات متعددة ومشاهد، شاشة خضراء ذكية، ترجمة فورية، ضيوف، مؤثرات وتصويت، " +
       "تسجيل ومقاطع تلقائية، وتحليل صوت. البث المتعدد للمنصات بيحتاج مفاتيح RTMP من كل منصة — حالته معلنة بصراحة تحت."));
 
+    /* تخطيط OBS / TikTok Live Studio: مسرح + لوحة جانبية */
+    const liveGrid = el("div", "bb-live-grid");
+    const mainCol = el("div", "bb-live-main");
+    const sideCol = el("aside", "bb-live-side");
+    liveGrid.append(mainCol, sideCol);
+    wrap.appendChild(liveGrid);
+
     const stage = el("div", "bb-stage");
     const canvas = el("canvas", "bb-canvas"); canvas.width = 1280; canvas.height = 720;
     const caption = el("div", "bb-caption", "");
     const overlayBox = el("div", "bb-overlay", "");
-    stage.append(canvas, overlayBox, caption);
-    wrap.appendChild(stage);
+    const liveBadge = el("div", "bb-live-badge", "● LIVE");
+    liveBadge.hidden = true;
+    const viewersBadge = el("div", "bb-viewers-badge", "👁 —");
+    const floatLayer = el("div", "bb-float-layer");
+    stage.append(canvas, overlayBox, caption, liveBadge, viewersBadge, floatLayer);
+    mainCol.appendChild(stage);
+
+    /* شريط بدء البث + الإحصائيات */
+    const goBar = el("div", "bb-gobar");
+    const goBtn = el("button", "bb-go-live", "🔴 بدء البث المباشر");
+    const liveTimer = el("span", "bb-live-timer", "00:00:00");
+    const goHint = el("span", "hint", "");
+    goBar.append(goBtn, liveTimer, goHint);
+    mainCol.appendChild(goBar);
     const status = el("p", "hint", "المشهد جاهز. شغّل الكاميرا أو الشاشة/اللعبة.");
-    wrap.appendChild(status);
+    mainCol.appendChild(status);
+
+    const statsCard = el("div", "bb-card bb-stats");
+    statsCard.appendChild(el("h3", "", "📊 إحصائيات البث"));
+    const statGrid = el("div", "bb-stat-grid");
+    const statEls = {};
+    for (const [key, label] of [["duration", "مدة البث"], ["viewers", "المشاهدون"],
+      ["comments", "التعليقات"], ["reactions", "التفاعلات"],
+      ["platforms", "منصات مفعّلة"], ["quality", "الجودة"]]) {
+      const cell = el("div", "bb-stat");
+      cell.append(el("span", "bb-stat-label", label), el("strong", "bb-stat-value", "—"));
+      statEls[key] = cell.lastChild;
+      statGrid.appendChild(cell);
+    }
+    statsCard.appendChild(statGrid);
+    statsCard.appendChild(el("p", "hint",
+      "المشاهدون الحقيقيون بيظهروا بعد ربط منصة بث بمفتاحها؛ قبل كده الرقم «—» بصراحة."));
+    sideCol.appendChild(statsCard);
+
+    /* التعليقات والتفاعلات */
+    const chatCard = el("div", "bb-card bb-chat");
+    chatCard.appendChild(el("h3", "", "💬 التعليقات والتفاعلات"));
+    const chatFeed = el("div", "bb-chat-feed");
+    const drawChat = () => {
+      chatFeed.innerHTML = "";
+      const chat = S.live.chat || [];
+      if (!chat.length) chatFeed.appendChild(el("p", "hint",
+        "تعليقات المشاهدين هتظهر هنا لما تربط منصة بث. جرّب دلوقتي بكتابة تعليق تجريبي تحت."));
+      for (const c of chat.slice(-50)) {
+        const row = el("div", "bb-chat-row");
+        row.append(el("strong", "", c.name), el("span", "", c.text));
+        if (c.platform) row.appendChild(el("em", "", c.platform));
+        chatFeed.appendChild(row);
+      }
+      chatFeed.scrollTop = chatFeed.scrollHeight;
+      statEls.comments.textContent = String(chat.length);
+    };
+    const reactRow = el("div", "bb-react-row");
+    const floatReaction = (emoji) => {
+      const f = el("span", "bb-float", emoji);
+      f.style.insetInlineStart = (8 + Math.random() * 70) + "%";
+      floatLayer.appendChild(f);
+      setTimeout(() => f.remove(), 2600);
+    };
+    for (const emoji of ["❤️", "👍", "🔥", "😂", "👏"]) {
+      const b = el("button", "bb-react", emoji);
+      b.addEventListener("click", async () => {
+        S.live.reactions = (S.live.reactions || 0) + 1;
+        statEls.reactions.textContent = String(S.live.reactions);
+        floatReaction(emoji);
+        await save("live", S.live);
+      });
+      reactRow.appendChild(b);
+    }
+    const chatInputRow = el("div", "bb-row");
+    const chatName = el("input"); chatName.placeholder = "الاسم"; chatName.value = "مشاهد";
+    const chatText = el("input"); chatText.placeholder = "اكتب تعليق تجريبي…";
+    const chatSend = el("button", "primary", "ابعت");
+    const sendChat = async () => {
+      const text = chatText.value.trim(); if (!text) return;
+      S.live.chat = (S.live.chat || []).concat(
+        [{ name: chatName.value.trim() || "مشاهد", text, platform: "تجريبي", at: Math.floor(Date.now() / 1000) }]);
+      chatText.value = "";
+      drawChat();
+      await save("live", S.live);
+    };
+    chatSend.addEventListener("click", sendChat);
+    chatText.addEventListener("keydown", (e) => { if (e.key === "Enter") sendChat(); });
+    chatInputRow.append(chatName, chatText, chatSend);
+    chatCard.append(chatFeed, reactRow, chatInputRow);
+    sideCol.appendChild(chatCard);
+    drawChat();
+    statEls.reactions.textContent = String(S.live.reactions || 0);
+
+    /* حالة جلسة البث */
+    Live.liveOn = false; Live.liveStartedAt = 0;
+    const fmtDur = (sec) => [sec / 3600, sec / 60 % 60, sec % 60]
+      .map((n) => String(Math.floor(n)).padStart(2, "0")).join(":");
+    const refreshStats = () => {
+      const targets = S.live.targets || [];
+      const enabled = targets.filter((t) => t.enabled);
+      const ready = enabled.filter((t) => t.status === "ready-to-connect");
+      statEls.platforms.textContent = enabled.length + " (" + ready.length + " جاهزة)";
+      statEls.quality.textContent = "1280×720 · 30fps";
+      statEls.viewers.textContent = Live.liveOn && ready.length ? "—" : "—";
+      const sec = Live.liveOn ? Math.round((Date.now() - Live.liveStartedAt) / 1000) : 0;
+      liveTimer.textContent = fmtDur(sec);
+      statEls.duration.textContent = fmtDur(sec);
+      goHint.textContent = ready.length
+        ? "جاهز على: " + ready.map((t) => t.platform).join("، ")
+        : "مفيش منصة جاهزة بمفتاحها لسه — البدء هيبقى وضع تجريبي محلي.";
+    };
+    refreshStats();
+    const statsTimer = setInterval(() => {
+      if (!document.body.contains(panel)) { clearInterval(statsTimer); return; }
+      refreshStats();
+    }, 1000);
+    goBtn.addEventListener("click", () => {
+      Live.liveOn = !Live.liveOn;
+      Live.liveStartedAt = Live.liveOn ? Date.now() : 0;
+      liveBadge.hidden = !Live.liveOn;
+      goBtn.textContent = Live.liveOn ? "⏹️ إنهاء البث" : "🔴 بدء البث المباشر";
+      goBtn.classList.toggle("on", Live.liveOn);
+      const ready = (S.live.targets || []).filter((t) => t.enabled && t.status === "ready-to-connect");
+      status.textContent = Live.liveOn
+        ? (ready.length
+          ? "جلسة البث بدأت محليًا والمنصات الجاهزة: " + ready.map((t) => t.platform).join("، ") +
+            ". الإرسال الفعلي RTMP محتاج موصّل البث بمفاتيحك."
+          : "وضع تجريبي محلي: المشهد والميكسر والتعليقات شغالين. اربط منصة بمفتاحها من تحت عشان تبث فعليًا.")
+        : "البث انتهى. التسجيل والمقاطع محفوظة في الاستوديو لو سجلت.";
+      refreshStats();
+    });
 
     const camVideo = document.createElement("video"); camVideo.muted = true; camVideo.playsInline = true;
     const screenVideo = document.createElement("video"); screenVideo.muted = true; screenVideo.playsInline = true;
@@ -460,8 +601,11 @@
       mkBtn("🖥️ شارك شاشة/لعبة/نافذة", async () => {
         Live.screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
         screenVideo.srcObject = Live.screenStream; await screenVideo.play();
+        const hasGameAudio = attachStreamAudio("game", Live.screenStream);
         S.live.scene = "game"; await save("live", S.live);
-        status.textContent = "مشاركة الشاشة/اللعبة شغالة.";
+        status.textContent = hasGameAudio
+          ? "مشاركة الشاشة/اللعبة شغالة وصوتها في قناة «اللعبة» بالميكسر."
+          : "مشاركة الشاشة شغالة من غير صوت — فعّل مشاركة الصوت من نافذة الاختيار.";
       }),
       mkBtn("👥 ضيف محلي (كاميرا تانية)", async () => {
         const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
@@ -471,13 +615,21 @@
         guestVideo.srcObject = Live.guestStream; await guestVideo.play();
         status.textContent = devices.length > 1 ? "الضيف المحلي شغال." : "كاميرا واحدة بس متاحة، ظهرت كضيف.";
       }),
+      mkBtn("🔊 صوت النظام", async () => {
+        const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+        const ok = attachStreamAudio("system", stream);
+        stream.getVideoTracks().forEach((t) => t.stop());
+        status.textContent = ok
+          ? "صوت النظام شغال في قناته المستقلة بالميكسر."
+          : "ما وصلش صوت نظام — اختار مشاركة صوت الشاشة/النظام من النافذة.";
+      }),
       mkBtn("⏹️ وقّف المصادر", async () => {
         for (const s of [Live.camStream, Live.screenStream, Live.guestStream])
           if (s) s.getTracks().forEach((t) => t.stop());
         status.textContent = "المصادر وقفت.";
       }),
     );
-    wrap.appendChild(srcRow);
+    mainCol.appendChild(srcRow);
 
     const sceneRow = el("div", "bb-row");
     sceneRow.appendChild(el("label", "", "المشهد:"));
@@ -494,7 +646,7 @@
     const titleInput = el("input"); titleInput.placeholder = "عنوان البث على الشاشة"; titleInput.value = S.live.title || "";
     titleInput.addEventListener("change", async () => { S.live.title = titleInput.value; await save("live", S.live); });
     sceneRow.append(sceneSel, greenLab, titleInput);
-    wrap.appendChild(sceneRow);
+    mainCol.appendChild(sceneRow);
 
     /* الترجمة الفورية + المؤثرات والتصويت */
     const capCard = el("div", "bb-card");
@@ -644,7 +796,28 @@
       await Live.musicEl.play();
       status.textContent = "الموسيقى شغالة في قناة الموسيقى.";
     });
-    fxRow.append(fxSel, vcSel, el("label", "", "ملف موسيقى:"), musicFile);
+    const noiseLab = el("label", "bb-check");
+    const noiseChk = el("input"); noiseChk.type = "checkbox";
+    noiseChk.checked = S.mixer.noiseRemoval !== false;
+    noiseChk.addEventListener("change", async () => {
+      S.mixer.noiseRemoval = noiseChk.checked; await save("mixer", S.mixer);
+      status.textContent = noiseChk.checked
+        ? "إزالة الضوضاء مفعّلة (بوابة ضوضاء + تنقية مايك عند إعادة تشغيله)."
+        : "إزالة الضوضاء متوقفة.";
+    });
+    noiseLab.append(noiseChk, document.createTextNode(" إزالة الضوضاء"));
+    const echoLab = el("label", "bb-check", "كمية Echo:");
+    const echoRange = el("input"); echoRange.type = "range";
+    echoRange.min = "0"; echoRange.max = "1"; echoRange.step = "0.05";
+    echoRange.value = S.mixer.echoAmount ?? 0.35;
+    echoRange.addEventListener("input", async () => {
+      S.mixer.echoAmount = Number(echoRange.value);
+      if (S.mixer.effect !== "echo") { S.mixer.effect = "echo"; fxSel.value = "echo"; }
+      await save("mixer", S.mixer);
+      status.textContent = "Echo " + Math.round(S.mixer.echoAmount * 100) + "% — يتطبق عند إعادة تشغيل المايك.";
+    });
+    echoLab.appendChild(echoRange);
+    fxRow.append(fxSel, vcSel, noiseLab, echoLab, el("label", "", "ملف موسيقى:"), musicFile);
     mixerCard.appendChild(fxRow);
     const board = el("div", "bb-soundboard");
     board.appendChild(el("span", "bb-console-label", "ساوندبورد:"));
@@ -666,6 +839,14 @@
       for (const ch of S.mixer.channels) {
         const node = Live.channels[ch.id];
         if (node && meters[ch.id]) paintVu(meters[ch.id], levelOf(node.analyser).rms * 2.2);
+      }
+      const micNode = Live.channels.mic;
+      if (micNode && S.mixer.noiseRemoval !== false) {
+        const micCh = S.mixer.channels.find((c) => c.id === "mic");
+        const micLevel = levelOf(micNode.analyser).rms;
+        const anySolo = S.mixer.channels.some((c) => c.solo);
+        const base = (micCh.muted || (anySolo && !micCh.solo)) ? 0 : Number(micCh.gain);
+        micNode.gain.gain.value = micLevel < 0.012 ? base * 0.15 : base;
       }
       if (Live.analyser) {
         const { rms, peak } = levelOf(Live.analyser);

@@ -1261,3 +1261,46 @@ select.field { min-height: 36px; }
 .bb-switch-track::after{content:"";position:absolute;top:3px;inset-inline-start:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.2s}
 .bb-switch input:checked + .bb-switch-track{background:#16a34a}
 .bb-switch input:checked + .bb-switch-track::after{transform:translateX(-20px)}
+
+/* شاشة بث OBS / TikTok Live Studio */
+.bb-live-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.bb-live-main{display:flex;flex-direction:column;gap:12px;min-width:0}
+.bb-live-side{display:flex;flex-direction:column;gap:16px;min-width:0}
+.bb-live-badge{position:absolute;top:14px;inset-inline-start:14px;background:#dc2626;color:#fff;font-weight:900;padding:5px 14px;border-radius:8px;letter-spacing:1px;animation:bbLivePulse 1.2s ease-in-out infinite}
+@keyframes bbLivePulse{50%{opacity:.55}}
+.bb-viewers-badge{position:absolute;top:14px;inset-inline-end:14px;background:rgba(0,0,0,.6);color:#fff;font-weight:800;padding:5px 12px;border-radius:99px}
+.bb-float-layer{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.bb-float{position:absolute;bottom:8%;font-size:34px;animation:bbFloatUp 2.6s ease-out forwards}
+@keyframes bbFloatUp{to{transform:translateY(-46vh) scale(1.35);opacity:0}}
+.bb-gobar{display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:rgba(220,38,38,.08);border:1px solid rgba(220,38,38,.35);border-radius:16px;padding:12px 16px}
+.bb-go-live{background:linear-gradient(180deg,#ef4444,#b91c1c);color:#fff;border:0;border-radius:14px;padding:16px 34px;font-size:20px;font-weight:900;cursor:pointer;box-shadow:0 8px 24px rgba(220,38,38,.45)}
+.bb-go-live:active{transform:translateY(2px)}
+.bb-go-live.on{background:linear-gradient(180deg,#334155,#0f172a);box-shadow:none}
+.bb-live-timer{font-variant-numeric:tabular-nums;font-size:22px;font-weight:900}
+.bb-stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.bb-stat{background:rgba(127,127,127,.08);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:2px}
+.bb-stat-label{font-size:12px;opacity:.75;font-weight:700}
+.bb-stat-value{font-size:19px;font-variant-numeric:tabular-nums}
+.bb-chat-feed{display:flex;flex-direction:column;gap:8px;max-height:340px;overflow-y:auto;padding-inline-end:4px}
+.bb-chat-row{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;background:rgba(127,127,127,.08);border-radius:10px;padding:7px 10px}
+.bb-chat-row strong{color:#38bdf8}
+.bb-chat-row em{font-size:11px;opacity:.65;font-style:normal}
+.bb-react-row{display:flex;gap:8px}
+.bb-react{flex:1;font-size:24px;padding:10px 0;border-radius:12px;border:1px solid var(--border,#334155);background:rgba(127,127,127,.08);cursor:pointer}
+.bb-react:active{transform:scale(1.12)}
+/* موبايل: عمود واحد وأزرار كبيرة */
+@media (max-width:900px){
+  .bb-live-grid{grid-template-columns:1fr}
+  .bb-live-side{order:2}
+  .bb-go-live{flex:1;padding:18px;font-size:22px}
+  .bb-gobar{position:sticky;bottom:10px;z-index:5;backdrop-filter:blur(8px)}
+  .bb-chat-feed{max-height:260px}
+  .bb-plat-grid{grid-template-columns:1fr}
+  .bb-strip{min-width:112px}
+  .bb-row button,.bb-row select,.bb-row input{min-height:44px}
+  .bb-caption{font-size:19px}
+}
+@media (max-width:900px){
+  .bb-avatar{transform:scale(.68);transform-origin:bottom right;bottom:86px}
+  .bb-bubble{max-width:190px;font-size:13px}
+}
