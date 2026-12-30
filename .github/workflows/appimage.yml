@@ -1,0 +1,61 @@
+name: Build Linux AppImage
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [wasla-damietta-patch-1]
+    paths:
+      - '.github/workflows/appimage.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Electron deps
+        working-directory: electron
+        run: npm install --no-audit --no-fund
+
+      - name: Stage the Python sidecar (raw sources, same layout as the tested build)
+        working-directory: electron
+        run: |
+          rm -rf sidecar-dist
+          mkdir -p sidecar-dist
+          rsync -a --exclude '__pycache__' sidecar/ sidecar-dist/
+          test -f sidecar-dist/server.py
+          test -f sidecar-dist/local_auth.py
+
+      - name: Build the AppImage
+        working-directory: electron
+        run: npx electron-builder --linux AppImage --publish never
+
+      - name: Check the artifact
+        working-directory: electron
+        run: |
+          ls -la dist
+          ls dist/*.AppImage
+          chmod +x dist/*.AppImage
+
+      - name: Publish the AppImage to release v0.1.50
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.50
+          target_commitish: ${{ github.sha }}
+          name: v0.1.50
+          body: |
+            إزالة بوابة الدخول — التطبيق يفتح على الرئيسية على طول، بدون أي تغيير في الواجهة.
+            لا تغيير في الألوان ولا في أي شاشة تانية، والبيانات القديمة زي ما هي.
+          files: electron/dist/*.AppImage
+          draft: false
+          prerelease: false
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
