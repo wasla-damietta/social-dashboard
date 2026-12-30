@@ -610,6 +610,9 @@ class Handler(BaseHTTPRequestHandler):
                 # setup/login/status لا يرثوا مساحة مستخدم سابق.
                 store.clear_workspace()
             return user, None, 200
+        if not user and getattr(local_auth, "GATE_DISABLED", False):
+            # البوابة مقفولة: كل نداء بيتنفّذ بحساب المالك المحلي التلقائي.
+            user = local_auth.open_user()
         if not user:
             store.clear_workspace()
             return None, {"ok": False, "code": "unauthorized",
