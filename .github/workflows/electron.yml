@@ -63,8 +63,8 @@ jobs:
             --hidden-import manager_registry --hidden-import connection_center \
             --hidden-import automation --hidden-import automation_runner \
             --hidden-import messenger_api --hidden-import reply_automation \
-            --hidden-import modules_api \--hidden-import modules_api --hidden-import pro_studio_api \--hidden-import templates_api --hidden-import big_batch_api
-            electron/sidecar/server.py --hidden-import modules_api --hidden-import pro_studio_api --hidden-import templates_api --hidden-import big_batch_api \
+            ----hidden-import modules_api --hidden-import pro_studio_api --hidden-import templates_api --hidden-import big_batch_api \
+electron/sidecar/server.py
           # PyInstaller --onedir بينتج مجلد sidecar جوه sidecar-dist؛ بنفرد محتواه
           # عشان extraResources تنسخه في resources/sidecar/sidecar.exe مباشرة
           mv electron/sidecar-dist/sidecar/* electron/sidecar-dist/
