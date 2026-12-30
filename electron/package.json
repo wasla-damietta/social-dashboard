@@ -19,8 +19,10 @@
       "main.js",
       "preload.js",
       "updater.js",
+      "remember_login.js",
       "renderer/**",
-      "bookmarks.json"
+      "bookmarks.json",
+      "adham.png"
     ],
     "extraResources": [
       {
