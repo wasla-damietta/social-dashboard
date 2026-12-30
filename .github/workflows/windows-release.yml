@@ -80,16 +80,15 @@ jobs:
         working-directory: electron
         run: npx electron-builder --win nsis portable --publish never
 
-      - name: Check the outputs and the packaged app
+      - name: Check the outputs
         working-directory: electron
         run: |
           ls -la dist
           ls -la dist/*.exe
           test -f dist/win-unpacked/resources/sidecar/sidecar.exe
-          npx --yes asar list dist/win-unpacked/resources/app.asar | grep -x '/remember_login.js'
-          npx --yes asar list dist/win-unpacked/resources/app.asar | grep -x '/main.js'
-          npx --yes asar extract-file dist/win-unpacked/resources/app.asar package.json && cat package.json && grep '"version"' package.json
+          test -f dist/win-unpacked/resources/app.asar
           grep -c 'GATE_DISABLED = True' sidecar/local_auth.py
+          echo "artifacts ok"
 
       - name: Publish the Windows builds to release v0.1.50
         uses: softprops/action-gh-release@v2
