@@ -9,6 +9,7 @@ const SECTIONS = [
   { id: "publish", label: "بنشات النشر", icon: "➤", group: "المحتوى والنشر" },
   { id: "assistantPublish", label: "مساعد النشر والأتمتة", icon: "✎", group: "الأتمتة" },
   { id: "media", label: "معرض الصور", icon: "▷", group: "المحتوى والنشر" },
+  { id: "proStudio", label: "الاستوديو الاحترافي", icon: "🎬", group: "المحتوى والنشر" },
   { id: "games", label: "الألعاب والبث", icon: "◈", group: "المحتوى والنشر" },
   { id: "linking", label: "ربط المنصات", icon: "⛓", group: "الربط والأدوات" },
   { id: "plugins", label: "البلجينات", icon: "⧉", group: "الربط والأدوات" },
@@ -37,6 +38,7 @@ const assistantPublishPanel = document.getElementById("assistant-publish-panel")
 const platformsPanel = document.getElementById("platforms-panel");
 const studioPanel = document.getElementById("studio-panel");
 const mediaPanel = document.getElementById("media-panel");
+const proStudioPanel = document.getElementById("pro-studio-panel");
 const gamesPanel = document.getElementById("games-panel");
 const homePanel = document.getElementById("home-panel");
 const toolsPanel = document.getElementById("tools-panel");
@@ -139,6 +141,7 @@ async function select(id) {
   const isAssistantPublish = id === "assistantPublish";
   const isStudio = id === "studio";
   const isMedia = id === "media";
+  const isProStudio = id === "proStudio";
   const isGames = id === "games";
   const isHome = id === "home";
   const isTools = id === "tools";
@@ -157,6 +160,7 @@ async function select(id) {
   assistantPublishPanel.hidden = !isAssistantPublish;
   studioPanel.hidden = !isStudio;
   mediaPanel.hidden = !isMedia;
+  proStudioPanel.hidden = !isProStudio;
   gamesPanel.hidden = !isGames;
   homePanel.hidden = !isHome;
   toolsPanel.hidden = !isTools;
@@ -166,7 +170,7 @@ async function select(id) {
   metaPanel.hidden = !isMeta;
   linkingPanel.hidden = !isLinking;
   platformsPanel.hidden = !isPlatforms;
-  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isAssistantPublish || isStudio || isMedia || isGames || isHome || isTools || isPlugins || isHub || isControl || isMeta || isLinking || isPlatforms;
+  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isAssistantPublish || isStudio || isMedia || isProStudio || isGames || isHome || isTools || isPlugins || isHub || isControl || isMeta || isLinking || isPlatforms;
   const rect = shell.getBoundingClientRect();
   window.api.showBrowser(isBrowser, {
     left: Math.round(rect.left),
@@ -187,6 +191,7 @@ async function select(id) {
   if (isPlatforms) window.SCSections.platforms(platformsPanel);
   if (isStudio) window.SCSections.studio(studioPanel);
   if (isMedia) window.SCSections.library(mediaPanel);
+  if (isProStudio) window.SCSections.proStudio(proStudioPanel);
   if (isGames) window.SCSections.games(gamesPanel);
   if (isHome) window.SCSections.home(homePanel);
   if (isTools) window.SCSections.tools(toolsPanel);
@@ -581,10 +586,25 @@ initAuth();
 
 /* ---------- الشات ---------- */
 
-function bubble(text, mine, meta) {
+function bubble(text, mine, meta, attachments) {
   const node = document.createElement("div");
   node.className = "msg " + (mine ? "mine" : "theirs");
   node.textContent = text;
+  for (const item of attachments || []) {
+    const chip = document.createElement("span");
+    chip.className = "attach-chip";
+    chip.textContent = "📎 " + item.name + " (" + item.kind + ")";
+    node.appendChild(chip);
+    if (item.kind === "image" && item.path) {
+      const img = document.createElement("img");
+      img.className = "attach-thumb";
+      img.alt = item.name;
+      window.api.sidecarCall("/files/read?path=" + encodeURIComponent(item.path), "GET")
+        .then((file) => { if (file.ok) img.src = file.dataUrl; })
+        .catch(() => {});
+      node.appendChild(img);
+    }
+  }
   if (meta) {
     const span = document.createElement("span");
     span.className = "meta";
@@ -659,7 +679,8 @@ async function openChat(id) {
   messagesBox.innerHTML = "";
   for (const message of data.chat.messages || []) {
     bubble(message.content, message.role === "user",
-           message.role === "assistant" && message.provider ? message.provider + " · " + (message.model || "") : "");
+           message.role === "assistant" && message.provider ? message.provider + " · " + (message.model || "") : "",
+           message.attachments);
   }
   await loadChatList();
 }
@@ -700,13 +721,66 @@ async function loadSelectors() {
   modelSelect.value = chatProvider;
 }
 
+let pendingAttachments = [];
+function renderPendingAttachments() {
+  const box = document.getElementById("chat-attachments");
+  if (!box) return;
+  box.innerHTML = "";
+  box.hidden = !pendingAttachments.length;
+  pendingAttachments.forEach((item, index) => {
+    const chip = document.createElement("span");
+    chip.className = "attach-chip";
+    chip.textContent = "📎 " + item.name + " ";
+    const remove = document.createElement("button");
+    remove.className = "mini danger";
+    remove.textContent = "×";
+    remove.title = "شيل المرفق";
+    remove.addEventListener("click", () => {
+      pendingAttachments.splice(index, 1);
+      renderPendingAttachments();
+    });
+    chip.appendChild(remove);
+    box.appendChild(chip);
+  });
+}
+async function attachChatFiles(files) {
+  if (!files || !files.length || !window.SCImportFiles) return;
+  const { saved, errors } = await window.SCImportFiles(files, { source: "chat" });
+  pendingAttachments = pendingAttachments.concat(saved);
+  renderPendingAttachments();
+  if (errors.length) showBanner("اترفض: " + errors.join("؛ "));
+  chatInput.focus();
+}
+(function wireChatAttachments() {
+  const button = document.getElementById("chat-attach");
+  const picker = document.getElementById("chat-file-picker");
+  if (button && picker) {
+    button.addEventListener("click", () => picker.click());
+    picker.addEventListener("change", () => { attachChatFiles(picker.files); picker.value = ""; });
+  }
+  chatInput.addEventListener("paste", (event) => {
+    const files = Array.from(event.clipboardData?.files || []);
+    if (files.length) { event.preventDefault(); attachChatFiles(files); }
+  });
+  for (const eventName of ["dragover", "dragenter"]) {
+    chatShell.addEventListener(eventName, (event) => event.preventDefault());
+  }
+  chatShell.addEventListener("drop", (event) => {
+    const files = Array.from(event.dataTransfer?.files || []);
+    if (files.length) { event.preventDefault(); attachChatFiles(files); }
+  });
+})();
+
 async function sendChat() {
   const text = (chatInput.value || "").trim();
-  if (!text) return;
+  const attachments = pendingAttachments;
+  if (!text && !attachments.length) return;
   if (!chatId) await newChat();
   if (!chatId) { showBanner("مش قادر أفتح محادثة جديدة"); return; }
   chatInput.value = "";
-  bubble(text, true);
+  pendingAttachments = [];
+  renderPendingAttachments();
+  bubble(text || "📎 مرفقات", true, "", attachments);
   chatSend.disabled = true;
   /* الشات التنفيذي: لو الطلب أمر (انشر/حدّث أرقام/اكتب كابشن) بيتنفّذ فعلًا،
      ولو مش أمر بيروح للشات العادي. */
@@ -728,6 +802,7 @@ async function sendChat() {
   }
   const result = await window.api.sidecarCall("/chat", "POST", {
     chatId, message: text, assistantId: chatAssistant, provider: chatProvider,
+    attachments: attachments.map((item) => item.id),
   });
   chatSend.disabled = false;
   if (result.ok) {

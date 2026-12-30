@@ -80,8 +80,12 @@
           <button class="primary small" id="chat-banner-action">حط مفتاح</button>
         </div>
         <div class="messages" id="messages"></div>
+        <div class="chat-attachments" id="chat-attachments" hidden></div>
         <div class="composer">
-          <textarea id="chat-input" rows="2" placeholder="اكتب رسالتك… (Enter يبعت · Shift+Enter سطر جديد)"></textarea>
+          <button class="ghost" id="chat-attach" title="أرفق ملفات من الحاسوب">📎 ملفات</button>
+          <input type="file" id="chat-file-picker" multiple hidden
+                 accept="image/*,video/*,audio/*,.pdf,.txt,.md,.csv,.json,.docx,.xlsx,.pptx" />
+          <textarea id="chat-input" rows="2" placeholder="اكتب رسالتك… أو اسحب/الصق ملفات هنا (Enter يبعت · Shift+Enter سطر جديد)"></textarea>
           <button class="primary" id="chat-send">ابعت</button>
         </div>
       </div>
@@ -105,6 +109,7 @@
     <section class="content" id="games-panel" hidden></section>
 
     <section class="content" id="media-panel" hidden></section>
+    <section class="content" id="pro-studio-panel" hidden></section>
 
     <section class="content" id="settings-panel" hidden></section>
 
@@ -173,6 +178,7 @@
   <script src="platforms_hub.js"></script>
   <script src="studio.js"></script>
   <script src="library.js"></script>
+  <script src="pro_studio.js"></script>
   <script src="games.js"></script>
   <script src="home.js"></script>
   <script src="control.js"></script>

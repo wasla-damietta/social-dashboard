@@ -1154,3 +1154,22 @@ select.field { min-height: 36px; }
   flex-direction: row; align-items: center; gap: var(--s2);
   color: var(--text); cursor: pointer;
 }
+
+/* ---------- الاستوديو الاحترافي + مرفقات الشات ---------- */
+.pro-head h2 { margin: 0 0 var(--s1); }
+.pro-bar { flex-wrap: wrap; }
+.pro-bar .field { min-width: 140px; }
+.pro-drop {
+  margin: var(--s3) 0; padding: var(--s6) var(--s4); text-align: center;
+  border: 2px dashed var(--line); border-radius: var(--radius); color: var(--muted);
+}
+.pro-drop.over { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+.pro-media { width: 100%; max-height: 100%; }
+.chat-attachments { display: flex; flex-wrap: wrap; gap: 6px; padding: var(--s2) 0; }
+.attach-chip {
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 6px;
+  padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--surface); font-size: 12px;
+}
+.attach-thumb { display: block; max-width: 220px; max-height: 220px; border-radius: var(--radius-sm); margin-top: 6px; }
+.pro-logo-panel { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--s3); margin-top: var(--s3); }

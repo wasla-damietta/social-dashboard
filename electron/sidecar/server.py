@@ -27,6 +27,7 @@ import content_api  # noqa: E402
 import publish_api  # noqa: E402
 import studio_api  # noqa: E402
 import gallery_api  # noqa: E402
+import pro_studio_api  # noqa: E402
 import link_api  # noqa: E402
 import google_link  # noqa: E402
 import publish_assistant  # noqa: E402
@@ -206,6 +207,7 @@ def drop_compatible(payload):
 def chat(payload):
     from providers.router import Router
     text = (payload.get("message") or "").strip()
+    attachments, attach_context = pro_studio_api.attachment_context(payload.get("attachments"))
     chat_id = payload.get("chatId") or ""
     provider = (payload.get("provider") or "").strip()
     assistant_id = payload.get("assistantId") or ""
@@ -226,11 +228,13 @@ def chat(payload):
                 break
     if not system:
         system = "أنت مساعد مصري موجز وواضح."
-    if not text and not history:
+    if not text and not attachments and not history:
         return {"ok": False, "message": "اكتب رسالة الأول"}
-    turns = history + ([("user", text)] if text else [])
-    if chat_id and text:
-        chats.append(chat_id, "user", text)
+    display = text or "📎 مرفقات"
+    turns = history + ([("user", display + attach_context)] if (text or attachments) else [])
+    if chat_id and (text or attachments):
+        chats.append(chat_id, "user", display,
+                     {"attachments": attachments} if attachments else None)
     try:
         router = Router(PROVIDERS, keys(),
                         pinned=({"*": provider} if provider else None),
@@ -482,7 +486,9 @@ def _chat_with_actor(payload, user):
                   "model": "connection-center", "cost": None, "linking": special}
         chat_id = (payload or {}).get("chatId") or ""
         if chat_id:
-            chats.append(chat_id, "user", text)
+            _att, _ctx = pro_studio_api.attachment_context((payload or {}).get("attachments"))
+            chats.append(chat_id, "user", text or "📎 مرفقات",
+                         {"attachments": _att} if _att else None)
             answer["chat"] = chats.append(chat_id, "assistant", special["reply"],
                                           {"provider": "Muse", "model": "connection-center"})
         return answer
@@ -501,7 +507,9 @@ def _chat_with_actor(payload, user):
                       "linking": intent}
             chat_id = (payload or {}).get("chatId") or ""
             if chat_id:
-                chats.append(chat_id, "user", text)
+                _att, _ctx = pro_studio_api.attachment_context((payload or {}).get("attachments"))
+                chats.append(chat_id, "user", text or "📎 مرفقات",
+                             {"attachments": _att} if _att else None)
                 answer["chat"] = chats.append(chat_id, "assistant", reply,
                                               {"provider": "Muse", "model": "connection-center"})
             return answer
@@ -711,6 +719,8 @@ class Handler(BaseHTTPRequestHandler):
             "/google/status": google_link.status,
             "/link/sessions": link_api.listing,
             "/gallery": gallery_api.gallery,
+            "/pro-studio": pro_studio_api.listing,
+            "/pro-studio/presets": pro_studio_api.presets,
             "/studio": studio_api.capabilities,
             "/accounts": lambda: accounts_api.list_accounts({"profile": user["profileId"]}),
             "/control": control_api.panel,
@@ -1024,6 +1034,10 @@ class Handler(BaseHTTPRequestHandler):
                   "/publish": publish_api.publish,
                   "/publish/facebook/pages": publish_api.facebook_pages,
                   "/gallery/clean": gallery_api.clean,
+                  "/pro-studio/import": pro_studio_api.import_file,
+                  "/pro-studio/update": pro_studio_api.update,
+                  "/pro-studio/delete": pro_studio_api.delete,
+                  "/pro-studio/logo": pro_studio_api.save_logo,
                   "/assistant/publish/caption": publish_assistant.caption,
                   "/assistant/publish/token": publish_assistant.token_info,
                   "/chat/execute": chat_actions.execute,
