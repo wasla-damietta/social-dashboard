@@ -535,8 +535,13 @@ async function initAuth() {
       const status = await window.api.sidecarCall("/auth/status", "GET");
       if (status && status.ok) {
         authNeedsSetup = Boolean(status.needsSetup || status.setupRequired);
-        if (status.authenticated && status.user) await bootAuthenticated(status.user);
-        else showAuthGate();
+        if (status.authenticated && status.user) {
+          // البوابة مقفولة: جلسة محلية تلقائية من السيرفر.
+          if (status.sessionToken && window.api.setLocalSession) {
+            await window.api.setLocalSession(status.sessionToken, status.user);
+          }
+          await bootAuthenticated(status.user);
+        } else showAuthGate();
         return;
       }
     } catch (error) { /* المحرك لسه بيقوم */ }
