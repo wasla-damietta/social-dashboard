@@ -1,0 +1,108 @@
+name: Build Windows 0.1.50
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [wasla-damietta-patch-1]
+    paths:
+      - '.github/workflows/windows-release.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Python sidecar deps
+        run: pip install "httpx==0.27.2" "pyinstaller==6.11.1"
+
+      - name: Build the sidecar (PyInstaller onedir)
+        run: |
+          pyinstaller --noconfirm --onedir --name sidecar \
+            --paths . \
+            --distpath electron/sidecar-dist \
+            --workpath build/sidecar-work \
+            --specpath build/sidecar-spec \
+            --hidden-import providers --hidden-import providers.catalog \
+            --hidden-import providers.probe --hidden-import providers.router \
+            --hidden-import providers.store --hidden-import providers.gemini \
+            --hidden-import providers.openai --hidden-import providers.anthropic \
+            --hidden-import providers.pollinations --hidden-import app_log \
+            --hidden-import providers.provider_groups --hidden-import providers.ai_tools \
+            --hidden-import providers.platforms --hidden-import providers.meta_tools \
+            --hidden-import providers.muse --hidden-import providers.stats \
+            --hidden-import providers.backup --hidden-import orchestrator \
+            --hidden-import memory --hidden-import meta_api --hidden-import files_api \
+            --hidden-import control_api --hidden-import tools_api \
+            --hidden-import plugins_api --hidden-import platforms_api \
+            --hidden-import accounts_api --hidden-import content_api \
+            --hidden-import publish_api --hidden-import studio_api \
+            --hidden-import settings_api --hidden-import chats --hidden-import secure \
+            --hidden-import local_auth --hidden-import facebook_link \
+            --hidden-import manager_registry --hidden-import connection_center \
+            --hidden-import automation --hidden-import automation_runner \
+            --hidden-import messenger_api --hidden-import reply_automation \
+            --hidden-import modules_api --hidden-import pro_studio_api --hidden-import templates_api --hidden-import big_batch_api \
+          electron/sidecar/server.py
+          # PyInstaller --onedir بينتج مجلد sidecar جوه sidecar-dist؛ بنفرد محتواه
+          # عشان extraResources تنسخه في resources/sidecar/sidecar.exe مباشرة
+          mv electron/sidecar-dist/sidecar/* electron/sidecar-dist/
+          rmdir electron/sidecar-dist/sidecar
+          ls electron/sidecar-dist
+          test -f electron/sidecar-dist/sidecar.exe
+
+      - name: Include remember_login.js in the packaged files
+        working-directory: electron
+        run: |
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));if(!p.build.files.includes('remember_login.js'))p.build.files.push('remember_login.js');fs.writeFileSync('package.json',JSON.stringify(p,null,2))"
+          grep -n remember_login package.json
+          grep -n '"version"' package.json
+
+      - name: Install Electron deps
+        working-directory: electron
+        run: npm install --no-audit --no-fund
+
+      - name: Build installer + portable
+        working-directory: electron
+        run: npx electron-builder --win nsis portable --publish never
+
+      - name: Check the outputs and the packaged app
+        working-directory: electron
+        run: |
+          ls -la dist
+          ls -la dist/*.exe
+          test -f dist/win-unpacked/resources/sidecar/sidecar.exe
+          npx --yes asar list dist/win-unpacked/resources/app.asar | grep -x '/remember_login.js'
+          npx --yes asar list dist/win-unpacked/resources/app.asar | grep -x '/main.js'
+          npx --yes asar extract-file dist/win-unpacked/resources/app.asar package.json && cat package.json && grep '"version"' package.json
+          grep -c 'GATE_DISABLED = True' sidecar/local_auth.py
+
+      - name: Publish the Windows builds to release v0.1.50
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.50
+          name: v0.1.50
+          body: |
+            إزالة بوابة الدخول — التطبيق يفتح على الرئيسية على طول، بدون أي تغيير في الواجهة.
+            لا تغيير في الألوان ولا في أي شاشة تانية، والبيانات القديمة زي ما هي.
+          files: |
+            electron/dist/*.exe
+          draft: false
+          prerelease: false
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
