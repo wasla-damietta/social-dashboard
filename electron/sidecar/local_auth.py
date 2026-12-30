@@ -31,6 +31,11 @@ SESSION_TTL_SECONDS = 12 * 60 * 60
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_SECONDS = 15 * 60
 AUDIT_LIMIT = 500
+# البوابة مقفولة: التطبيق بيفتح على حساب محلي تلقائي (مالك) من غير كلمة سر.
+# الكود كله لسه موجود (setup/login/users) — رجّع القيمة False لو عايز البوابة ترجع.
+GATE_DISABLED = True
+LOCAL_OWNER_USERNAME = "local"
+LOCAL_OWNER_DISPLAY = "المستخدم المحلي"
 
 _SCRYPT = {"n": 16384, "r": 8, "p": 1, "dklen": 32}
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -265,6 +270,74 @@ def _find_by_identifier(data, identifier):
     return None
 
 
+def _open_user_internal():
+    """المستخدم المحلي التلقائي (dict داخلي) لما البوابة مقفولة، أو None.
+
+    أول مرة بيعمل مالك من غير بوابة على نفس بيانات الجهاز (legacy)
+    عشان مفيش فقد بيانات لأي نسخة قديمة.
+    """
+    with _LOCK:
+        try:
+            data = _load()
+        except _StoreError:
+            return None
+        users = [u for u in data["users"] if not u.get("disabled")] or data["users"]
+        if users:
+            chosen = next((u for u in users if u.get("role") == "owner"), users[0])
+            if chosen.get("disabled"):
+                chosen["disabled"] = False
+                chosen["updated_at"] = _now()
+                try:
+                    _save(data)
+                except OSError:
+                    pass
+            return chosen
+        try:
+            store.clear_workspace()
+            snapshot = store.load_snapshot()
+            profile_id = str(snapshot.get("activeProfile") or "").strip() or "shared"
+            user = _make_user(data, LOCAL_OWNER_USERNAME, "", LOCAL_OWNER_DISPLAY,
+                              secrets.token_urlsafe(32), "owner", profile_id, True)
+            user["last_login_at"] = _now()
+            data["users"].append(user)
+            _audit(data, "auto_owner", actor=user, target=user,
+                   details={"profileId": profile_id, "legacyWorkspace": True,
+                            "gateDisabled": True})
+            _save(data)
+            try:
+                _seed_snapshot(profile_id, True, LOCAL_OWNER_DISPLAY)
+            except OSError:
+                pass
+            return user
+        except OSError:
+            return None
+
+
+def open_user():
+    """نفس _open_user_internal لكن بشكل عام زي authenticate()."""
+    user = _open_user_internal()
+    return _public(user) if user else None
+
+
+def open_session():
+    """جلسة محلية تلقائية للبوابة المقفولة: (user عام, token, expires) أو None."""
+    user = _open_user_internal()
+    if not user:
+        return None
+    with _LOCK:
+        try:
+            data = _load()
+        except _StoreError:
+            return None
+        user["last_login_at"] = _now()
+        token, expires = _new_session(data, user, _now())
+        try:
+            _save(data)
+        except OSError:
+            return None
+        return _public(user), token, expires
+
+
 def _field(payload, *names):
     for name in names:
         if isinstance(payload, dict) and payload.get(name) is not None:
@@ -490,12 +563,28 @@ def status(session_token=""):
     user = _session_user(data, session_token, _now()) if session_token else None
     if changed:
         _save(data)
+    if not user and GATE_DISABLED:
+        # البوابة مقفولة: بنسلّم جلسة محلية على طول عشان التطبيق يفتح على الرئيسية.
+        opened = open_session()
+        if opened:
+            public, token, expires = opened
+            return {
+                "ok": True,
+                "setupRequired": False,
+                "hasUsers": True,
+                "authenticated": True,
+                "user": public,
+                "sessionToken": token,
+                "sessionExpiresAt": expires,
+                "gateDisabled": True,
+            }
     return {
         "ok": True,
         "setupRequired": not data["users"],
         "hasUsers": bool(data["users"]),
         "authenticated": bool(user),
         "user": _public(user) if user else None,
+        "gateDisabled": GATE_DISABLED,
     }
 
 
