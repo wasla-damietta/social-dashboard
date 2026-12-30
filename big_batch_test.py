@@ -145,5 +145,36 @@ class BigBatchTest(unittest.TestCase):
         self.assertEqual(r["state"]["live"]["chat"][0]["name"], "أحمد")
 
 
+    def test_soundcard_power_mode_ducking_monitor(self):
+        s = self.api.state()["state"]
+        m = s["mixer"]
+        self.assertTrue(m["power"])
+        self.assertEqual(m["mode"], "")
+        self.assertFalse(m["ducking"])
+        self.assertEqual(m["monitor"], 0.9)
+        r = self.api.save_section({"section": "mixer", "values": {
+            "channels": m["channels"], "power": False, "mode": "ktv",
+            "ducking": True, "monitor": 9, "reverbAmount": 5}})
+        m2 = r["state"]["mixer"]
+        self.assertFalse(m2["power"])
+        self.assertEqual(m2["mode"], "ktv")
+        self.assertTrue(m2["ducking"])
+        self.assertEqual(m2["monitor"], 1.5)
+        self.assertEqual(m2["reverbAmount"], 1.0)
+        # وضع غير معروف يرجع فاضي، والباور يرجع يشتغل
+        r = self.api.save_section({"section": "mixer", "values": {
+            "channels": m["channels"], "power": True, "mode": "bogus",
+            "ducking": False, "monitor": -1, "reverbAmount": -1}})
+        m3 = r["state"]["mixer"]
+        self.assertTrue(m3["power"])
+        self.assertEqual(m3["mode"], "")
+        self.assertEqual(m3["monitor"], 0.0)
+        self.assertEqual(m3["reverbAmount"], 0.0)
+        for mode in ("pop", "mc", "primal"):
+            r = self.api.save_section({"section": "mixer", "values": {
+                "channels": m["channels"], "mode": mode}})
+            self.assertEqual(r["state"]["mixer"]["mode"], mode)
+
+
 if __name__ == "__main__":
     unittest.main()

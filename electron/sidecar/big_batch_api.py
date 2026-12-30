@@ -84,6 +84,8 @@ STREAM_PLATFORMS = [
 ]
 PLATFORMS = [p["id"] for p in STREAM_PLATFORMS]
 EFFECTS = ["echo", "reverb", "robot", "deep", "chipmunk", "radio", "none"]
+# أوضاع كارت الصوت (واجهة الميكسر): بوب/مذيع/كاريوكي/الصوت الأصلي
+SOUND_MODES = ["", "pop", "mc", "ktv", "primal"]
 MIXER_PRESETS = {
     "podcast": {"name": "بودكاست", "gains": {"mic": 0.95, "guest": 0.85, "music": 0.25, "game": 0.4, "system": 0.4, "fx": 0.5}, "effect": "none"},
     "live-game": {"name": "بث ألعاب", "gains": {"mic": 1.0, "guest": 0.8, "music": 0.3, "game": 0.85, "system": 0.5, "fx": 0.8}, "effect": "none"},
@@ -116,7 +118,9 @@ def _default():
             {"id": "fx", "name": "المؤثرات", "gain": 0.7, "muted": False, "solo": False,
              "pan": 0, "eq": {"bass": 0, "mid": 0, "treble": 0}},
         ], "effect": "none", "voiceChanger": "none", "master": 0.9, "preset": "",
-         "noiseRemoval": True, "echoAmount": 0.35},
+         "noiseRemoval": True, "echoAmount": 0.35,
+         "power": True, "mode": "", "ducking": False,
+         "monitor": 0.9, "reverbAmount": 0.4},
         "live": {"title": "", "scene": "camera", "greenScreen": False,
                  "captions": True, "translate": False, "overlay": "",
                  "poll": {"question": "", "options": []},
@@ -260,6 +264,18 @@ def save_section(payload=None):
             values["echoAmount"] = max(0.0, min(1.0, float(values.get("echoAmount", 0.35))))
         except (TypeError, ValueError):
             values["echoAmount"] = 0.35
+        values["power"] = bool(values.get("power", True))
+        values["ducking"] = bool(values.get("ducking", False))
+        if values.get("mode") not in SOUND_MODES:
+            values["mode"] = ""
+        try:
+            values["monitor"] = max(0.0, min(1.5, float(values.get("monitor", 0.9))))
+        except (TypeError, ValueError):
+            values["monitor"] = 0.9
+        try:
+            values["reverbAmount"] = max(0.0, min(1.0, float(values.get("reverbAmount", 0.4))))
+        except (TypeError, ValueError):
+            values["reverbAmount"] = 0.4
     if section == "live" and isinstance(values.get("chat"), list):
         chat = []
         for item in values["chat"][-100:]:

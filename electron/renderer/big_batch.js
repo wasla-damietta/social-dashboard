@@ -22,7 +22,14 @@
   }
   async function save(section, values) {
     const r = await api.sidecarCall("/big-batch/save", "POST", { section, values });
-    if (r && r.ok) S = r.state;
+    if (r && r.ok) {
+      /* نحافظ على هوية كائن القسم المحلي (الميكسر/المساعد) عشان عناصر
+         التحكم المرسومة تفضل مربوطة بنفس القنوات بعد كل حفظ */
+      const keep = S && ["mixer", "assistant", "autopilot"].includes(section)
+        ? S[section] : null;
+      S = r.state;
+      if (keep) S[section] = keep;
+    }
     return r;
   }
 
@@ -281,7 +288,10 @@
       Live.ctx = new (window.AudioContext || window.webkitAudioContext)();
       Live.master = Live.ctx.createGain(); Live.master.gain.value = 0.9;
       Live.analyser = Live.ctx.createAnalyser(); Live.analyser.fftSize = 2048;
-      Live.master.connect(Live.analyser); Live.analyser.connect(Live.ctx.destination);
+      /* السماع (Monitor) مستقل عن التسجيل: بيتحكم في اللي بتسمعه إنت بس */
+      Live.monitor = Live.ctx.createGain(); Live.monitor.gain.value = 0.9;
+      Live.master.connect(Live.analyser); Live.analyser.connect(Live.monitor);
+      Live.monitor.connect(Live.ctx.destination);
       Live.recordDest = Live.ctx.createMediaStreamDestination();
       Live.master.connect(Live.recordDest);
     }
@@ -307,7 +317,12 @@
     if (!S) return;
     const chans = S.mixer.channels;
     const anySolo = chans.some((c) => c.solo);
-    if (Live.master) Live.master.gain.value = Number(S.mixer.master ?? 0.9);
+    /* زر الباور: مطفي = خروج الميكسر كله واقف (سماع وتسجيل) */
+    const power = S.mixer.power !== false;
+    if (Live.master) Live.master.gain.value = power ? Number(S.mixer.master ?? 0.9) : 0;
+    if (Live.monitor) Live.monitor.gain.value = Number(S.mixer.monitor ?? 0.9);
+    if (Live.echoFb) Live.echoFb.gain.value = Number(S.mixer.echoAmount ?? 0.35);
+    if (Live.reverbWet) Live.reverbWet.gain.value = Number(S.mixer.reverbAmount ?? 0.4);
     for (const c of chans) {
       const node = channelNode(c.id);
       node.gain.gain.value = (c.muted || (anySolo && !c.solo)) ? 0 : Number(c.gain);
@@ -323,6 +338,7 @@
     if (effect === "echo") {
       const delay = ctx.createDelay(1); delay.delayTime.value = 0.28;
       const fb = ctx.createGain(); fb.gain.value = Number((S.mixer && S.mixer.echoAmount) ?? 0.35);
+      Live.echoFb = fb; /* كمية الصدى تتظبط مباشرة من البكرة */
       const wet = ctx.createGain(); wet.gain.value = 0.4;
       source.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(wet);
       return wet;
@@ -335,7 +351,9 @@
         for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.4);
       }
       conv.buffer = buf;
-      const wet = ctx.createGain(); wet.gain.value = 0.5;
+      const wet = ctx.createGain();
+      wet.gain.value = Number((S.mixer && S.mixer.reverbAmount) ?? 0.4);
+      Live.reverbWet = wet;
       source.connect(conv); conv.connect(wet);
       return wet;
     }
@@ -353,17 +371,33 @@
     }
     return source;
   }
+  function wireMic(stream) {
+    const ctx = audioCtx();
+    const node = channelNode("mic");
+    if (node.source) try { node.source.disconnect(); } catch (e) {}
+    let src = ctx.createMediaStreamSource(stream);
+    const vc = S.mixer.voiceChanger;
+    if (vc && vc !== "none") src = effectChain(src, vc === "deep" || vc === "chipmunk" ? "radio" : vc);
+    else if (S.mixer.effect !== "none") src = effectChain(src, S.mixer.effect);
+    src.connect(node.input);
+    node.source = src;
+    Live.streams.mic = stream;
+    applyMixer();
+  }
+  /* تغيير التأثير/الصوت يتطبق فورًا على المايك الشغال من غير إعادة تشغيله */
+  function rewireMicFx() {
+    if (Live.streams.mic) wireMic(Live.streams.mic);
+    return Boolean(Live.streams.mic);
+  }
   async function attachMic(channelId, constraints) {
     const noise = !S.mixer || S.mixer.noiseRemoval !== false;
     const stream = await navigator.mediaDevices.getUserMedia(constraints || { audio: {
       noiseSuppression: noise, echoCancellation: noise, autoGainControl: noise } });
+    if (channelId === "mic") { wireMic(stream); return stream; }
     const ctx = audioCtx();
     const node = channelNode(channelId);
     if (node.source) try { node.source.disconnect(); } catch (e) {}
-    let src = ctx.createMediaStreamSource(stream);
-    const vc = S.mixer.voiceChanger;
-    if (vc && vc !== "none" && channelId === "mic") src = effectChain(src, vc === "deep" || vc === "chipmunk" ? "radio" : vc);
-    else if (S.mixer.effect !== "none" && channelId === "mic") src = effectChain(src, S.mixer.effect);
+    const src = ctx.createMediaStreamSource(stream);
     src.connect(node.input);
     node.source = src;
     Live.streams[channelId] = stream;
@@ -383,6 +417,34 @@
     const ctx = audioCtx();
     const node = channelNode("fx");
     const t = ctx.currentTime;
+    if (kind === "laughter") {
+      /* ضحك مولّد: دفعات قصيرة نازلة زي «ها ها ها» */
+      for (let i = 0; i < 6; i++) {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        const start = t + i * 0.16, base = 620 - i * 35;
+        o.type = "sawtooth";
+        o.frequency.setValueAtTime(base, start);
+        o.frequency.exponentialRampToValueAtTime(base * 0.62, start + 0.11);
+        const bp = ctx.createBiquadFilter(); bp.type = "bandpass";
+        bp.frequency.value = 1100; bp.Q.value = 1.2;
+        g.gain.setValueAtTime(0.0001, start);
+        g.gain.exponentialRampToValueAtTime(0.32, start + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, start + 0.13);
+        o.connect(bp); bp.connect(g); g.connect(node.input);
+        o.start(start); o.stop(start + 0.15);
+      }
+      return;
+    }
+    if (kind === "gunshot") {
+      const len = ctx.sampleRate * 0.35, buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+      const src = ctx.createBufferSource(); src.buffer = buf;
+      const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 900;
+      const g = ctx.createGain(); g.gain.value = 0.9;
+      src.connect(lp); lp.connect(g); g.connect(node.input); src.start();
+      return;
+    }
     if (kind === "applause" || kind === "cheer") {
       const len = ctx.sampleRate * 1.4, buf = ctx.createBuffer(1, len, ctx.sampleRate);
       const d = buf.getChannelData(0);
@@ -685,49 +747,333 @@
     capCard.append(capRow, pollRow);
     wrap.appendChild(capCard);
 
-    /* الميكسر الاحترافي — كونسول داكن بقنوات رأسية */
-    const mixerCard = el("div", "bb-card bb-console");
-    const consoleHead = el("div", "bb-console-head");
-    consoleHead.appendChild(el("h3", "", "🎚️ الميكسر الاحترافي"));
+    /* الميكسر بشكل كارت صوت البث (LIVE SOUND CARD) زي الجهاز:
+       بكرات معدنية دوّارة + شاشة LED + أزرار مؤثرات ملوّنة + باور أحمر،
+       وكل بكرة وزر مربوطين بوظيفة صوت حقيقية. القنوات الكاملة
+       (فيدرز/EQ/بان/كتم/عزل/بريستات/ملف موسيقى) في قسم «القنوات» تحت. */
+    const mixerCard = el("div", "bb-card bb-console bb-soundcard");
+    for (const ch of S.mixer.channels) ch.eq = ch.eq || { bass: 0, mid: 0, treble: 0 };
+    const micCh = S.mixer.channels.find((c) => c.id === "mic");
+    const musicCh = S.mixer.channels.find((c) => c.id === "music");
+    if (S.mixer.power === undefined) S.mixer.power = true;
+    if (S.mixer.monitor === undefined) S.mixer.monitor = 0.9;
+    if (S.mixer.reverbAmount === undefined) S.mixer.reverbAmount = 0.4;
+    if (S.mixer.mode === undefined) S.mixer.mode = "";
+    const saveMixerSoon = (() => { let t; return () => { clearTimeout(t); t = setTimeout(() => save("mixer", S.mixer), 250); }; })();
+    const faceSync = [];
+    const syncFace = () => faceSync.forEach((f) => f());
+    let syncStrips = () => {};
+    const pct = (v) => Math.round(v * 100) + "%";
+    const db = (v) => (v > 0 ? "+" : "") + Math.round(v) + "dB";
+
+    /* بكرة دوّارة زي الجهاز: سحب رأسي/عجلة فأرة/أسهم كيبورد، والقيمة ظاهرة */
+    function rotaryKnob(opts) {
+      const wrapK = el("div", "bb-rknob" + (opts.big ? " big" : ""));
+      const lab = el("div", "bb-rknob-label");
+      lab.append(document.createTextNode(opts.label + " "));
+      if (opts.tag) lab.appendChild(el("small", "", opts.tag));
+      const dial = el("div", "bb-dial" + (opts.rgb ? " rgb" : ""));
+      dial.tabIndex = 0;
+      dial.setAttribute("role", "slider");
+      dial.setAttribute("aria-label", opts.label);
+      dial.setAttribute("aria-valuemin", opts.min);
+      dial.setAttribute("aria-valuemax", opts.max);
+      dial.title = "اسحب لفوق/لتحت أو استخدم الأسهم — ودوس مرتين للرجوع للافتراضي";
+      const pointer = el("span", "bb-dial-pointer");
+      dial.appendChild(pointer);
+      const val = el("span", "bb-rknob-val");
+      const paint = () => {
+        const v = opts.get(), frac = (v - opts.min) / (opts.max - opts.min);
+        pointer.style.transform = "rotate(" + (-135 + frac * 270) + "deg)";
+        val.textContent = opts.format(v);
+        dial.setAttribute("aria-valuenow", Math.round(v * 100) / 100);
+        dial.setAttribute("aria-valuetext", opts.format(v));
+      };
+      const commit = (v) => {
+        v = Math.min(opts.max, Math.max(opts.min, Math.round(v / opts.step) * opts.step));
+        opts.set(v); paint(); applyMixer(); saveMixerSoon(); syncStrips();
+      };
+      dial.addEventListener("pointerdown", (e) => {
+        e.preventDefault(); dial.focus();
+        const y0 = e.clientY, v0 = opts.get(), range = opts.max - opts.min;
+        const move = (ev) => commit(v0 + (y0 - ev.clientY) / 140 * range);
+        const up = () => {
+          window.removeEventListener("pointermove", move);
+          window.removeEventListener("pointerup", up);
+        };
+        window.addEventListener("pointermove", move);
+        window.addEventListener("pointerup", up);
+      });
+      dial.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        commit(opts.get() + (e.deltaY < 0 ? 1 : -1) * opts.step * 2);
+      }, { passive: false });
+      dial.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowUp" || e.key === "ArrowRight") commit(opts.get() + opts.step);
+        else if (e.key === "ArrowDown" || e.key === "ArrowLeft") commit(opts.get() - opts.step);
+        else if (e.key === "PageUp") commit(opts.get() + opts.step * 5);
+        else if (e.key === "PageDown") commit(opts.get() - opts.step * 5);
+        else if (e.key === "Home") commit(opts.min);
+        else if (e.key === "End") commit(opts.max);
+        else return;
+        e.preventDefault();
+      });
+      dial.addEventListener("dblclick", () => commit(opts.reset));
+      wrapK.append(lab, dial, val);
+      paint();
+      faceSync.push(paint);
+      return wrapK;
+    }
+
+    const face = el("div", "bb-sc-face");
+    /* الصف العلوي: تريبل/ميد/بيز (EQ المايك) + المرافقة + السماع */
+    const topRow = el("div", "bb-sc-top");
+    topRow.append(
+      rotaryKnob({ label: "تريبل", tag: "Treble", min: -12, max: 12, step: 1, reset: 0,
+        get: () => micCh.eq.treble, set: (v) => { micCh.eq.treble = v; }, format: db }),
+      rotaryKnob({ label: "ميد", tag: "Mid", min: -12, max: 12, step: 1, reset: 0,
+        get: () => micCh.eq.mid, set: (v) => { micCh.eq.mid = v; }, format: db }),
+      rotaryKnob({ label: "بيز", tag: "Bass", min: -12, max: 12, step: 1, reset: 0,
+        get: () => micCh.eq.bass, set: (v) => { micCh.eq.bass = v; }, format: db }),
+      rotaryKnob({ label: "المرافقة", tag: "Accompany", min: 0, max: 1.5, step: 0.01, reset: 0.4,
+        get: () => musicCh.gain, set: (v) => { musicCh.gain = v; }, format: pct }),
+      rotaryKnob({ label: "السماع", tag: "Monitor", min: 0, max: 1.5, step: 0.01, reset: 0.9,
+        get: () => Number(S.mixer.monitor ?? 0.9), set: (v) => { S.mixer.monitor = v; }, format: pct }),
+      rotaryKnob({ label: "كمية التأثير", tag: "Echo/Reverb", min: 0, max: 1, step: 0.05, reset: 0.35,
+        get: () => Number(S.mixer.echoAmount ?? 0.35),
+        set: (v) => { S.mixer.echoAmount = v; S.mixer.reverbAmount = v; }, format: pct }),
+    );
+    face.appendChild(topRow);
+
+    /* الصف الأوسط: بكرة المايك الكبيرة بحلقة RGB + BT | شاشة LED | باور + ماستر */
+    const midRow = el("div", "bb-sc-mid");
+    const leftCol = el("div", "bb-sc-side");
+    leftCol.appendChild(rotaryKnob({ label: "المايك", tag: "MIC", big: true, rgb: true,
+      min: 0, max: 1.5, step: 0.01, reset: 0.9,
+      get: () => micCh.gain, set: (v) => { micCh.gain = v; }, format: pct }));
+    const btBtn = el("button", "bb-sc-bt", "BT");
+    btBtn.title = "اختيار مخرج الصوت: سماعة بلوتوث أو أي مخرج تاني";
+    btBtn.setAttribute("aria-label", "اختيار مخرج الصوت بلوتوث");
+    btBtn.addEventListener("click", async () => {
+      try {
+        audioCtx();
+        if (navigator.mediaDevices && navigator.mediaDevices.selectAudioOutput &&
+            Live.ctx.setSinkId) {
+          const dev = await navigator.mediaDevices.selectAudioOutput();
+          await Live.ctx.setSinkId(dev.deviceId);
+          status.textContent = "مخرج الصوت بقى: " + (dev.label || "الجهاز المختار") + " 🎧";
+        } else {
+          status.textContent = "اختيار مخرج صوت (بلوتوث/سماعة) من جوه التطبيق غير مدعوم على الجهاز ده — اختاره من إعدادات صوت النظام وهيشتغل هنا على طول.";
+        }
+      } catch (e) { status.textContent = "ما اخترتش مخرج صوت."; }
+    });
+    leftCol.append(btBtn, el("span", "bb-sc-bt-label", "مخرج الصوت"));
+    midRow.appendChild(leftCol);
+
+    const ledBox = el("div", "bb-sc-led");
+    ledBox.appendChild(el("div", "bb-sc-led-title", "LIVE SOUND CARD · مستويات الصوت"));
+    const ledCols = el("div", "bb-sc-led-cols");
+    const ledMeters = {};
+    for (const [key, label, tag] of [["mic", "المايك", "MIC"], ["guest", "الضيف", "GUEST"],
+      ["music", "المرافقة", "ACCOMPANY"], ["monitor", "السماع", "MONITOR"],
+      ["record", "التسجيل", "RECORD"], ["fx", "المؤثرات", "FX"]]) {
+      const col = el("div", "bb-sc-led-col");
+      const bars = el("div", "bb-sc-led-bars");
+      for (let i = 0; i < 10; i++) bars.appendChild(el("span", i > 7 ? "hot" : i > 5 ? "warn" : ""));
+      col.append(bars, el("span", "bb-sc-led-name", label), el("small", "", tag));
+      ledMeters[key] = bars;
+      ledCols.appendChild(col);
+    }
+    const ledHint = el("div", "bb-sc-led-hint", "شغّل المايك أو الموسيقى عشان المستويات تتحرك");
+    ledBox.append(ledCols, ledHint);
+    midRow.appendChild(ledBox);
+
+    const rightCol = el("div", "bb-sc-side");
+    const powerBtn = el("button", "bb-sc-power");
+    powerBtn.innerHTML = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" ' +
+      'stroke="currentColor" stroke-width="2.4" stroke-linecap="round">' +
+      '<path d="M12 3v8"/><path d="M6.3 6.5a8 8 0 1 0 11.4 0"/></svg>';
+    powerBtn.title = "باور الميكسر: تشغيل/إيقاف خروج الصوت كله";
+    powerBtn.setAttribute("aria-label", "باور الميكسر");
+    const paintPower = () => {
+      const on = S.mixer.power !== false;
+      powerBtn.classList.toggle("on", on);
+      powerBtn.setAttribute("aria-pressed", String(on));
+      mixerCard.classList.toggle("sc-off", !on);
+    };
+    powerBtn.addEventListener("click", async () => {
+      S.mixer.power = !(S.mixer.power !== false);
+      paintPower(); applyMixer();
+      await save("mixer", S.mixer);
+      status.textContent = S.mixer.power
+        ? "الميكسر اشتغل 🔊"
+        : "الميكسر مطفي: خروج الصوت واقف (سماع وتسجيل) لحد ما تشغّل الباور.";
+    });
+    faceSync.push(paintPower);
+    rightCol.append(powerBtn, el("span", "bb-sc-bt-label", "الباور"));
+    rightCol.appendChild(rotaryKnob({ label: "الماستر", tag: "Master", min: 0, max: 1.5,
+      step: 0.01, reset: 0.9, get: () => Number(S.mixer.master ?? 0.9),
+      set: (v) => { S.mixer.master = v; }, format: pct }));
+    midRow.appendChild(rightCol);
+    face.appendChild(midRow);
+
+    /* أزرار المؤثرات الملوّنة زي الجهاز — كلها شغالة فعليًا */
+    const btnGrid = el("div", "bb-sc-buttons");
+    function scButton(label, tag, color, onClick, isActive) {
+      const b = el("button", "bb-sc-btn " + color);
+      b.append(el("span", "", label), el("small", "", tag));
+      b.addEventListener("click", onClick);
+      if (isActive) {
+        const paint = () => {
+          const a = Boolean(isActive());
+          b.classList.toggle("active", a);
+          b.setAttribute("aria-pressed", String(a));
+        };
+        faceSync.push(paint); paint();
+      }
+      btnGrid.appendChild(b);
+      return b;
+    }
+    const afterFxChange = async (msg) => {
+      const live = rewireMicFx();
+      applyMixer(); syncFace(); syncStrips();
+      await save("mixer", S.mixer);
+      status.textContent = msg + (live ? " — اتطبق فورًا على المايك الشغال." : " — هيتطبق لما تشغّل المايك.");
+    };
+    /* أوضاع الجهاز: بريستات EQ + تأثير حقيقية على قناة المايك */
+    const MODES = {
+      primal: { label: "الصوت الأصلي", tag: "Primal Sound", color: "white",
+        apply() { micCh.eq = { bass: 0, mid: 0, treble: 0 };
+          S.mixer.effect = "none"; S.mixer.voiceChanger = "none"; } },
+      pop: { label: "بوب", tag: "POP", color: "green",
+        apply() { micCh.eq = { bass: 2, mid: 2, treble: 4 };
+          S.mixer.effect = "reverb"; S.mixer.reverbAmount = 0.3; S.mixer.voiceChanger = "none"; } },
+      mc: { label: "مذيع", tag: "MC", color: "red",
+        apply() { micCh.eq = { bass: 1, mid: 4, treble: 3 };
+          S.mixer.effect = "echo"; S.mixer.echoAmount = 0.18; S.mixer.voiceChanger = "none"; } },
+      ktv: { label: "كاريوكي", tag: "KTV", color: "orange",
+        apply() { micCh.eq = { bass: 3, mid: 0, treble: 3 };
+          S.mixer.effect = "reverb"; S.mixer.reverbAmount = 0.7;
+          S.mixer.voiceChanger = "none"; musicCh.gain = 0.7; } },
+    };
+    for (const [id, mode] of Object.entries(MODES)) {
+      scButton(mode.label, mode.tag, mode.color, async () => {
+        if (S.mixer.mode === id) { S.mixer.mode = ""; }
+        else { S.mixer.mode = id; mode.apply(); }
+        await afterFxChange("وضع «" + mode.label + "» " +
+          (S.mixer.mode === id ? "اشتغل" : "اتلغى"));
+      }, () => S.mixer.mode === id);
+    }
+    scButton("إزالة ضوضاء", "Denoise", "green", async () => {
+      S.mixer.noiseRemoval = !(S.mixer.noiseRemoval !== false);
+      syncFace(); syncStrips();
+      await save("mixer", S.mixer);
+      status.textContent = S.mixer.noiseRemoval
+        ? "إزالة الضوضاء مفعّلة: بوابة ضوضاء شغالة دلوقتي، وتنقية المايك عند إعادة تشغيله."
+        : "إزالة الضوضاء متوقفة.";
+    }, () => S.mixer.noiseRemoval !== false);
+    scButton("خفض الموسيقى", "Ducking", "blue", async () => {
+      S.mixer.ducking = !S.mixer.ducking;
+      syncFace();
+      await save("mixer", S.mixer);
+      status.textContent = S.mixer.ducking
+        ? "خفض الموسيقى عند الكلام شغال: الموسيقى هتوطى لوحدها وانت بتتكلم (محتاج مايك شغال)."
+        : "خفض الموسيقى عند الكلام اتوقف.";
+    }, () => S.mixer.ducking);
+    const toggleEffect = (fx, label) => async () => {
+      S.mixer.effect = S.mixer.effect === fx ? "none" : fx;
+      S.mixer.mode = "";
+      await afterFxChange("تأثير «" + label + "» " +
+        (S.mixer.effect === fx ? "اشتغل" : "اتوقف"));
+    };
+    scButton("صدى", "Echo", "blue", toggleEffect("echo", "صدى"),
+      () => S.mixer.effect === "echo");
+    scButton("قاعة", "Reverb", "green", toggleEffect("reverb", "قاعة"),
+      () => S.mixer.effect === "reverb");
+    const toggleVoice = (vc, label) => async () => {
+      S.mixer.voiceChanger = S.mixer.voiceChanger === vc ? "none" : vc;
+      S.mixer.mode = "";
+      await afterFxChange("تغيير الصوت «" + label + "» " +
+        (S.mixer.voiceChanger === vc ? "اشتغل" : "اتوقف"));
+    };
+    scButton("صوت عميق", "Deep Voice", "purple", toggleVoice("deep", "عميق"),
+      () => S.mixer.voiceChanger === "deep");
+    scButton("صوت رفيع", "Chipmunk", "purple", toggleVoice("chipmunk", "رفيع"),
+      () => S.mixer.voiceChanger === "chipmunk");
+    scButton("روبوت", "Robot", "red", toggleEffect("robot", "روبوت"),
+      () => S.mixer.effect === "robot");
+    scButton("راديو", "Radio", "orange", toggleEffect("radio", "راديو"),
+      () => S.mixer.effect === "radio");
+    /* ساوندبورد: أصوات مولّدة فعليًا في قناة المؤثرات */
+    for (const [kind, label, tag, color] of [
+      ["laughter", "ضحك", "Laughter", "green"],
+      ["cheer", "هتاف", "Cheer", "green"],
+      ["applause", "تصفيق", "Applause", "orange"],
+      ["ding", "تنبيه", "Ding", "blue"],
+      ["pop", "فرقعة", "Pop FX", "orange"],
+      ["gunshot", "طلقة", "Gunshot", "red"],
+    ]) {
+      scButton(label, tag, color, () => {
+        if (S.mixer.power === false) {
+          status.textContent = "الميكسر مطفي — شغّل الباور الأول.";
+          return;
+        }
+        soundFx(kind);
+      });
+    }
+    face.appendChild(btnGrid);
+    mixerCard.appendChild(face);
+
+    /* القنوات الكاملة والبريستات — من غير ما نخسر أي وظيفة */
+    const channelsBox = el("details", "bb-sc-channels");
+    channelsBox.appendChild(el("summary", "", "🎚️ القنوات والبريستات وملف الموسيقى"));
     const presetRow = el("div", "bb-presets");
     presetRow.appendChild(el("span", "bb-console-label", "بريست:"));
+    const presetBtns = {};
     for (const [pid, preset] of Object.entries(S.mixerPresets || {})) {
-      const b = el("button", "bb-preset" + (S.mixer.preset === pid ? " active" : ""), preset.name);
+      const b = el("button", "bb-preset", preset.name);
+      presetBtns[pid] = b;
       b.addEventListener("click", async () => {
         for (const ch of S.mixer.channels)
           if (preset.gains[ch.id] !== undefined) ch.gain = preset.gains[ch.id];
-        S.mixer.effect = preset.effect; S.mixer.preset = pid;
-        applyMixer(); await save("mixer", S.mixer); renderLive(panel);
+        S.mixer.effect = preset.effect; S.mixer.preset = pid; S.mixer.mode = "";
+        rewireMicFx(); applyMixer(); syncFace(); syncStrips();
+        await save("mixer", S.mixer);
+        status.textContent = "بريست «" + preset.name + "» اتطبق.";
       });
       presetRow.appendChild(b);
     }
-    consoleHead.appendChild(presetRow);
-    mixerCard.appendChild(consoleHead);
+    faceSync.push(() => {
+      for (const [pid, b] of Object.entries(presetBtns))
+        b.classList.toggle("active", S.mixer.preset === pid);
+    });
+    channelsBox.appendChild(presetRow);
     const strips = el("div", "bb-strips");
     const meters = {};
+    const stripRefs = {};
     const knob = (label, value, min, max, step, onInput) => {
       const wrapK = el("label", "bb-knob");
       wrapK.appendChild(el("span", "", label));
       const r = el("input"); r.type = "range"; r.min = min; r.max = max; r.step = step; r.value = value;
       r.addEventListener("input", () => onInput(Number(r.value)));
       wrapK.appendChild(r);
+      wrapK._input = r;
       return wrapK;
     };
-    const saveMixerSoon = (() => { let t; return () => { clearTimeout(t); t = setTimeout(() => save("mixer", S.mixer), 250); }; })();
     for (const ch of S.mixer.channels) {
-      ch.eq = ch.eq || { bass: 0, mid: 0, treble: 0 };
       const strip = el("div", "bb-strip");
       strip.appendChild(el("div", "bb-strip-name", ch.name));
       const vu = el("div", "bb-vu");
       for (let i = 0; i < 12; i++) vu.appendChild(el("span", i > 9 ? "hot" : i > 7 ? "warn" : ""));
       meters[ch.id] = vu;
       strip.appendChild(vu);
-      strip.append(
-        knob("تريبل", ch.eq.treble, -12, 12, 1, (v) => { ch.eq.treble = v; applyMixer(); saveMixerSoon(); }),
-        knob("ميد", ch.eq.mid, -12, 12, 1, (v) => { ch.eq.mid = v; applyMixer(); saveMixerSoon(); }),
-        knob("بيز", ch.eq.bass, -12, 12, 1, (v) => { ch.eq.bass = v; applyMixer(); saveMixerSoon(); }),
-        knob("بان", ch.pan || 0, -1, 1, 0.05, (v) => { ch.pan = v; applyMixer(); saveMixerSoon(); }),
-      );
+      const eqKnobs = {
+        treble: knob("تريبل", ch.eq.treble, -12, 12, 1, (v) => { ch.eq.treble = v; applyMixer(); saveMixerSoon(); syncFace(); }),
+        mid: knob("ميد", ch.eq.mid, -12, 12, 1, (v) => { ch.eq.mid = v; applyMixer(); saveMixerSoon(); syncFace(); }),
+        bass: knob("بيز", ch.eq.bass, -12, 12, 1, (v) => { ch.eq.bass = v; applyMixer(); saveMixerSoon(); syncFace(); }),
+        pan: knob("بان", ch.pan || 0, -1, 1, 0.05, (v) => { ch.pan = v; applyMixer(); saveMixerSoon(); }),
+      };
+      strip.append(eqKnobs.treble, eqKnobs.mid, eqKnobs.bass, eqKnobs.pan);
       const faderWrap = el("div", "bb-fader-wrap");
       const fader = el("input", "bb-fader"); fader.type = "range";
       fader.min = "0"; fader.max = "1.5"; fader.step = "0.01"; fader.value = ch.gain;
@@ -735,7 +1081,7 @@
       const gainVal = el("span", "bb-gain-val", Math.round(ch.gain * 100) + "%");
       fader.addEventListener("input", () => {
         ch.gain = Number(fader.value); gainVal.textContent = Math.round(ch.gain * 100) + "%";
-        applyMixer(); saveMixerSoon();
+        applyMixer(); saveMixerSoon(); syncFace();
       });
       faderWrap.append(fader, gainVal);
       strip.appendChild(faderWrap);
@@ -749,6 +1095,7 @@
       btnRow.append(mute, solo);
       strip.appendChild(btnRow);
       strips.appendChild(strip);
+      stripRefs[ch.id] = { fader, gainVal, eqKnobs };
     }
     /* قناة الماستر */
     const masterStrip = el("div", "bb-strip bb-master");
@@ -765,12 +1112,12 @@
     masterFader.addEventListener("input", () => {
       S.mixer.master = Number(masterFader.value);
       masterVal.textContent = Math.round(S.mixer.master * 100) + "%";
-      applyMixer(); saveMixerSoon();
+      applyMixer(); saveMixerSoon(); syncFace();
     });
     masterWrap.append(masterFader, masterVal);
     masterStrip.appendChild(masterWrap);
     strips.appendChild(masterStrip);
-    mixerCard.appendChild(strips);
+    channelsBox.appendChild(strips);
 
     const fxRow = el("div", "bb-row bb-console-fx");
     fxRow.appendChild(el("label", "", "تأثير الصوت:"));
@@ -778,13 +1125,19 @@
     for (const [v, label] of [["none", "بدون"], ["echo", "صدى"], ["reverb", "قاعة"], ["robot", "روبوت"], ["radio", "راديو"]]) {
       const o = el("option", "", label); o.value = v; o.selected = S.mixer.effect === v; fxSel.appendChild(o);
     }
-    fxSel.addEventListener("change", async () => { S.mixer.effect = fxSel.value; await save("mixer", S.mixer); status.textContent = "التأثير هيتطبق عند إعادة تشغيل المايك."; });
+    fxSel.addEventListener("change", async () => {
+      S.mixer.effect = fxSel.value; S.mixer.mode = "";
+      await afterFxChange("تأثير الصوت اتغيّر");
+    });
     fxRow.appendChild(el("label", "", "تغيير الصوت:"));
     const vcSel = el("select");
     for (const [v, label] of [["none", "طبيعي"], ["deep", "عميق"], ["chipmunk", "رفيع"], ["robot", "روبوت"]]) {
       const o = el("option", "", label); o.value = v; o.selected = S.mixer.voiceChanger === v; vcSel.appendChild(o);
     }
-    vcSel.addEventListener("change", async () => { S.mixer.voiceChanger = vcSel.value; await save("mixer", S.mixer); status.textContent = "تغيير الصوت هيتطبق عند إعادة تشغيل المايك."; });
+    vcSel.addEventListener("change", async () => {
+      S.mixer.voiceChanger = vcSel.value; S.mixer.mode = "";
+      await afterFxChange("تغيير الصوت اتغيّر");
+    });
     const musicFile = el("input"); musicFile.type = "file"; musicFile.accept = "audio/*";
     musicFile.addEventListener("change", async () => {
       const file = musicFile.files[0]; if (!file) return;
@@ -796,13 +1149,14 @@
       }
       Live.musicEl.src = URL.createObjectURL(file);
       await Live.musicEl.play();
-      status.textContent = "الموسيقى شغالة في قناة الموسيقى.";
+      status.textContent = "الموسيقى شغالة في قناة المرافقة.";
     });
     const noiseLab = el("label", "bb-check");
     const noiseChk = el("input"); noiseChk.type = "checkbox";
     noiseChk.checked = S.mixer.noiseRemoval !== false;
     noiseChk.addEventListener("change", async () => {
-      S.mixer.noiseRemoval = noiseChk.checked; await save("mixer", S.mixer);
+      S.mixer.noiseRemoval = noiseChk.checked; syncFace();
+      await save("mixer", S.mixer);
       status.textContent = noiseChk.checked
         ? "إزالة الضوضاء مفعّلة (بوابة ضوضاء + تنقية مايك عند إعادة تشغيله)."
         : "إزالة الضوضاء متوقفة.";
@@ -812,31 +1166,43 @@
     const echoRange = el("input"); echoRange.type = "range";
     echoRange.min = "0"; echoRange.max = "1"; echoRange.step = "0.05";
     echoRange.value = S.mixer.echoAmount ?? 0.35;
-    echoRange.addEventListener("input", async () => {
+    echoRange.addEventListener("input", () => {
       S.mixer.echoAmount = Number(echoRange.value);
-      if (S.mixer.effect !== "echo") { S.mixer.effect = "echo"; fxSel.value = "echo"; }
-      await save("mixer", S.mixer);
-      status.textContent = "Echo " + Math.round(S.mixer.echoAmount * 100) + "% — يتطبق عند إعادة تشغيل المايك.";
+      if (S.mixer.effect !== "echo") { S.mixer.effect = "echo"; S.mixer.mode = ""; rewireMicFx(); }
+      applyMixer(); syncFace(); saveMixerSoon();
+      status.textContent = "Echo " + Math.round(S.mixer.echoAmount * 100) + "%";
     });
     echoLab.appendChild(echoRange);
     fxRow.append(fxSel, vcSel, noiseLab, echoLab, el("label", "", "ملف موسيقى:"), musicFile);
-    mixerCard.appendChild(fxRow);
-    const board = el("div", "bb-soundboard");
-    board.appendChild(el("span", "bb-console-label", "ساوندبورد:"));
-    for (const [kind, label] of [["applause", "👏 تصفيق"], ["cheer", "🎉 هتاف"], ["ding", "🔔 تنبيه"], ["pop", "💥 بوب"]]) {
-      const b = el("button", "bb-pad", label);
-      b.addEventListener("click", () => soundFx(kind));
-      board.appendChild(b);
-    }
-    mixerCard.appendChild(board);
+    channelsBox.appendChild(fxRow);
+    mixerCard.appendChild(channelsBox);
     const analysis = el("p", "hint", "تحليل الصوت: شغّل المايك وهنراقب المستوى والضوضاء.");
     mixerCard.appendChild(analysis);
+    /* مزامنة قسم القنوات مع بكرات وأزرار وجه كارت الصوت */
+    syncStrips = () => {
+      for (const ch of S.mixer.channels) {
+        const refs = stripRefs[ch.id];
+        if (!refs) continue;
+        refs.fader.value = ch.gain;
+        refs.gainVal.textContent = Math.round(ch.gain * 100) + "%";
+        refs.eqKnobs.treble._input.value = ch.eq.treble;
+        refs.eqKnobs.mid._input.value = ch.eq.mid;
+        refs.eqKnobs.bass._input.value = ch.eq.bass;
+      }
+      masterFader.value = S.mixer.master ?? 0.9;
+      masterVal.textContent = Math.round((S.mixer.master ?? 0.9) * 100) + "%";
+      fxSel.value = S.mixer.effect;
+      vcSel.value = S.mixer.voiceChanger;
+      noiseChk.checked = S.mixer.noiseRemoval !== false;
+      echoRange.value = S.mixer.echoAmount ?? 0.35;
+    };
+    syncFace();
     /* الميكسر شاشة منبثقة عائمة داخل الاستوديو: سحب وتكبير وتصغير وإغلاق */
     const mixerPopup = el("div", "bb-mixer-popup");
     mixerPopup.setAttribute("role", "dialog");
-    mixerPopup.setAttribute("aria-label", "الميكسر الاحترافي");
+    mixerPopup.setAttribute("aria-label", "ميكسر كارت صوت البث");
     const popupHead = el("div", "bb-mixer-popup-head");
-    popupHead.appendChild(el("strong", "", "🎚️ الميكسر — اسحبني من هنا"));
+    popupHead.appendChild(el("strong", "", "🎚️ كارت صوت البث — اسحبني من هنا"));
     const popupBtns = el("div", "bb-mixer-popup-btns");
     const minBtn = el("button", "", "—"); minBtn.title = "تصغير";
     const closeBtn = el("button", "", "✕"); closeBtn.title = "إغلاق";
@@ -885,26 +1251,59 @@
       const lit = Math.round(Math.min(1, level) * 12);
       [...vu.children].forEach((seg, i) => seg.classList.toggle("on", i < lit));
     };
+    const paintLed = (bars, level) => {
+      const lit = Math.round(Math.min(1, level) * 10);
+      [...bars.children].forEach((seg, i) => seg.classList.toggle("on", i < lit));
+    };
     const meterTimer = setInterval(() => {
       if (!document.body.contains(panel)) { clearInterval(meterTimer); return; }
+      const powerOn = S.mixer.power !== false;
+      const levels = {};
       for (const ch of S.mixer.channels) {
         const node = Live.channels[ch.id];
-        if (node && meters[ch.id]) paintVu(meters[ch.id], levelOf(node.analyser).rms * 2.2);
+        levels[ch.id] = node && powerOn ? levelOf(node.analyser).rms : 0;
+        if (meters[ch.id]) paintVu(meters[ch.id], levels[ch.id] * 2.2);
       }
       const micNode = Live.channels.mic;
+      const micLevel = micNode ? levelOf(micNode.analyser).rms : 0;
       if (micNode && S.mixer.noiseRemoval !== false) {
-        const micCh = S.mixer.channels.find((c) => c.id === "mic");
-        const micLevel = levelOf(micNode.analyser).rms;
         const anySolo = S.mixer.channels.some((c) => c.solo);
         const base = (micCh.muted || (anySolo && !micCh.solo)) ? 0 : Number(micCh.gain);
         micNode.gain.gain.value = micLevel < 0.012 ? base * 0.15 : base;
       }
-      if (Live.analyser) {
+      /* Ducking: الموسيقى المرافقة توطى لوحدها وانت بتتكلم في المايك */
+      const musicNode = Live.channels.music;
+      if (musicNode && Live.ctx) {
+        const anySolo = S.mixer.channels.some((c) => c.solo);
+        const base = (musicCh.muted || (anySolo && !musicCh.solo)) ? 0 : Number(musicCh.gain);
+        const target = S.mixer.ducking && micLevel > 0.03 ? base * 0.25 : base;
+        musicNode.gain.gain.setTargetAtTime(target, Live.ctx.currentTime, 0.08);
+      }
+      let masterRms = 0;
+      if (Live.analyser && powerOn) {
         const { rms, peak } = levelOf(Live.analyser);
+        masterRms = rms;
         paintVu(meters.master, rms * 2.2);
         analysis.textContent = "تحليل الصوت: المستوى " + Math.round(rms * 100) + "% · الذروة " + Math.round(peak * 100) + "%" +
           (peak > 0.92 ? " ⚠️ الصوت عالي قوي، قلّل المستوى." : rms > 0 && rms < 0.02 ? " ⚠️ الصوت واطي أو ضوضاء خلفية." : " ✅ المستوى كويس.");
+      } else if (!powerOn) {
+        paintVu(meters.master, 0);
+        analysis.textContent = "الميكسر مطفي — دوس زر الباور الأحمر لتشغيل خروج الصوت.";
       }
+      /* شاشة LED زي الجهاز: مستويات حقيقية من محللات القنوات */
+      paintLed(ledMeters.mic, (levels.mic || 0) * 2.2);
+      paintLed(ledMeters.guest, (levels.guest || 0) * 2.2);
+      paintLed(ledMeters.music, (levels.music || 0) * 2.2);
+      paintLed(ledMeters.fx, (levels.fx || 0) * 2.2);
+      paintLed(ledMeters.record, masterRms * 2.2);
+      paintLed(ledMeters.monitor, masterRms * 2.2 * Number(S.mixer.monitor ?? 0.9));
+      const hasSource = Boolean(Live.streams.mic || Live.streams.game ||
+        Live.streams.system || (Live.musicEl && !Live.musicEl.paused));
+      const hint = !powerOn ? "الميكسر مطفي — دوس زر الباور الأحمر"
+        : !hasSource ? "شغّل المايك أو الموسيقى عشان المستويات تتحرك"
+        : S.mixer.ducking ? "خفض الموسيقى عند الكلام شغال"
+        : "المستويات مباشرة من قنوات الميكسر";
+      if (ledHint.textContent !== hint) ledHint.textContent = hint;
     }, 200);
 
     /* التسجيل والمقاطع والضيوف والبث المتعدد */
