@@ -1434,3 +1434,45 @@ select.field { min-height: 36px; }
   z-index:10000;background:#14532d;color:#fff;border-radius:999px;padding:10px 16px;
   display:flex;gap:10px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.4)}
 .sc-update-bar[hidden]{display:none}
+
+/* ---------- تنقّل واضح في كل الشاشات ---------- */
+.nav-actions { display: flex; align-items: center; gap: var(--s2); flex: 0 0 auto; }
+.nav-action {
+  height: 38px; padding: 0 16px; border-radius: var(--radius-sm);
+  border: 1px solid var(--accent); background: var(--accent-soft); color: var(--text);
+  font-size: 14px; font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+.nav-action:hover:not(:disabled) { background: var(--accent); color: #fff; }
+.nav-action:disabled { opacity: 0.4; cursor: not-allowed; }
+.nav-home { background: var(--accent); color: #fff; }
+
+/* ---------- شاشة البث: القائمة تحت البث بعرض الشاشة ---------- */
+body.broadcast-layout { flex-direction: column; }
+body.broadcast-layout .main { order: 1; flex: 1 1 auto; min-height: 0; width: 100%; }
+body.broadcast-layout .sidebar {
+  order: 2; width: 100%; flex: 0 0 auto; flex-direction: row; align-items: center;
+  gap: var(--s3); padding: var(--s2) var(--s4);
+  border-inline-start: 0; border-top: 1px solid var(--line);
+  background: linear-gradient(90deg, #080E28, #05081C);
+}
+body.broadcast-layout .brand { padding: 0; flex: 0 0 auto; }
+body.broadcast-layout .brand small { display: none; }
+body.broadcast-layout nav {
+  flex: 1 1 auto; flex-direction: row; align-items: center; gap: var(--s1);
+  overflow-x: auto; overflow-y: hidden; padding: 2px;
+}
+body.broadcast-layout .nav-group {
+  flex: 0 0 auto; padding: 0 var(--s2); color: var(--muted);
+  font-size: 11px; font-weight: 700; white-space: nowrap;
+}
+body.broadcast-layout nav button { flex: 0 0 auto; height: 38px; white-space: nowrap; }
+body.broadcast-layout nav button.active::after {
+  inset-inline: 10px; top: auto; bottom: 0; width: auto; height: 3px;
+}
+body.broadcast-layout .side-foot { margin: 0; padding: 0; flex: 0 0 auto; white-space: nowrap; }
+body.broadcast-layout #live-studio-panel,
+body.broadcast-layout #live-pro-panel { max-width: none; }
+@media (max-width: 900px) {
+  .nav-action { padding: 0 10px; font-size: 13px; }
+  body.broadcast-layout .brand div, body.broadcast-layout .side-foot { display: none; }
+}

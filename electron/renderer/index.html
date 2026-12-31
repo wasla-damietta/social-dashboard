@@ -21,6 +21,10 @@
 
   <main class="main">
     <header class="topbar">
+      <div class="nav-actions" aria-label="التنقل">
+        <button class="nav-action" id="nav-back" type="button" title="رجوع للشاشة اللي قبلها" disabled>↩ رجوع</button>
+        <button class="nav-action nav-home" id="nav-home" type="button" title="الرجوع للصفحة الرئيسية والقائمة الرئيسية">⌂ القائمة الرئيسية</button>
+      </div>
       <h1 id="page-title">الرئيسية</h1>
       <label class="command-search">
         <span class="sr-only">بحث أو أمر</span>
@@ -127,6 +131,9 @@
     <section class="content" id="meta-panel" hidden></section>
 
     <section class="content" id="linking-panel" hidden></section>
+    <section class="content" id="chat-apps-panel" hidden></section>
+    <section class="content" id="ai-auto-panel" hidden></section>
+    <section class="content" id="live-pro-panel" hidden></section>
 
     <section class="content" id="content">
       <div class="empty-state" id="placeholder">
@@ -170,6 +177,8 @@
   <script src="voice_commands.js"></script>
   <script src="platform_templates.js"></script>
   <script src="update_banner.js"></script>
+  <script src="v52_catalog.js"></script>
+  <script src="v52_live.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 {
   "name": "socialcounter-desktop",
-  "version": "0.1.51",
+  "version": "0.1.52",
   "description": "Social Counter — واجهة Electron مع محرك بايثون محلي",
   "main": "main.js",
   "private": true,
@@ -19,9 +19,9 @@
       "main.js",
       "preload.js",
       "updater.js",
-      "remember_login.js",
       "renderer/**",
       "bookmarks.json",
+      "remember_login.js",
       "adham.png"
     ],
     "extraResources": [
