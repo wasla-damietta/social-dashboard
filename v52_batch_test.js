@@ -10,9 +10,9 @@ t('renders',typeof c.renderChatApps==='function'&&typeof c.renderAiAuto==='funct
 const fs=require('fs');const live=fs.readFileSync('electron/renderer/v52_live.js','utf8');
 t('live layouts',/simple|بسيط/.test(live)&&/vertical|عمودي/.test(live));
 t('mixer untouched event',live.includes('sc-open-mixer'));
-t('no fake stream',live.includes('مفتاح بث'));
+t('real rtmp go-live',live.includes('SCRtmp.start')&&live.includes('مفتاح بث'));
 const pkg=require('./electron/package.json');
-t('version',pkg.version==='0.1.53');
+t('version',pkg.version==='0.1.54');
 t('packaging',pkg.build.files.includes('remember_login.js')&&pkg.build.files.includes('adham.png'));
 const idx=fs.readFileSync('electron/renderer/index.html','utf8');
 const app=fs.readFileSync('electron/renderer/app.js','utf8');

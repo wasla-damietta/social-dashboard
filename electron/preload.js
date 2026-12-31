@@ -52,6 +52,12 @@ contextBridge.exposeInMainWorld("api", {
   latestRelease: () => ipcRenderer.invoke("update:latest"),
   updateInstall: () => ipcRenderer.invoke("update:install"),
   onUpdateState: (handler) => ipcRenderer.on("update:state", (_event, state) => handler(state)),
+  rtmpStatus: () => ipcRenderer.invoke("rtmp:status"),
+  rtmpStart: (meta) => ipcRenderer.invoke("rtmp:start", meta || {}),
+  rtmpChunk: (chunk) => ipcRenderer.invoke("rtmp:chunk", chunk),
+  rtmpStop: () => ipcRenderer.invoke("rtmp:stop"),
+  rtmpInstallFfmpeg: () => ipcRenderer.invoke("rtmp:install-ffmpeg"),
+  onRtmpState: (handler) => ipcRenderer.on("rtmp:state", (_event, state) => handler(state)),
   onBrowserDocument: (handler) => ipcRenderer.on("browser:document", (_event, payload) => handler(payload)),
   onBrowserAuth: (handler) => ipcRenderer.on("browser:auth", (_event, payload) => handler(payload)),
 });

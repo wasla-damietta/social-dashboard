@@ -2,6 +2,7 @@
 const { app, BrowserWindow, Notification, WebContentsView, ipcMain, Menu, Tray, dialog, clipboard, nativeImage, shell, session, safeStorage, desktopCapturer } = require("electron");
 const updater = require("./updater");
 const { createRememberLogin } = require("./remember_login");
+const rtmp = require("./rtmp_broadcast");
 const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const path = require("node:path");
@@ -177,12 +178,144 @@ ipcMain.handle("auth:rememberClear", async (_e, keepUsername) => {
   if (keepUsername) return rememberStore().clearSession();
   return rememberStore().clear();
 });
+/* مسارات للعملية الرئيسية بس: مفاتيح البث الكاملة ما تعدّيش على الواجهة
+ * أبدًا، حتى لو الواجهة طلبت المسار بالاسم عبر القناة العامة. */
+const MAIN_ONLY_SIDECAR_PATHS = new Set(["/big-batch/broadcast-targets"]);
 ipcMain.handle("sidecar:call", async (_e, pathname, method, payload) => {
+  if (MAIN_ONLY_SIDECAR_PATHS.has(String(pathname || "").split("?")[0])) {
+    return { ok: false, code: "main-only",
+             message: "المسار ده للعملية الرئيسية بس — مفاتيح البث مش بتطلع للواجهة." };
+  }
   const options = method === "POST"
     ? { method: "POST", body: JSON.stringify(payload === undefined ? {} : payload) }
     : {};
   return sidecarCall(pathname, options);
 });
+
+/* ---------- v0.1.54: البث الخارجي الفعلي RTMP ----------
+ * الواجهة تبعت قطع MediaRecorder لستريم البرنامج، وهنا بنجيب المنصات
+ * المفعّلة بمفاتيحها من الـ sidecar المصادَق عليه (main-side بس)،
+ * ونشغّل ffmpeg يحوّل H.264/AAC ويبعت FLV بـ tee لكل المنصات.
+ * الحالة الراجعة للواجهة عربية ومن غير أي مفتاح أو رابط كامل. */
+let rtmpSession = null;
+let rtmpFfmpegCache = undefined; // undefined=لسه ما اتفحصش، null=مش موجود
+function rtmpSearchOptions() {
+  return {
+    resourcesPath: process.resourcesPath,
+    appPath: app.getAppPath(),
+    userDataPath: app.getPath("userData"),
+  };
+}
+function rtmpFfmpeg(refresh) {
+  if (refresh || rtmpFfmpegCache === undefined) {
+    rtmpFfmpegCache = rtmp.findFfmpeg(rtmpSearchOptions());
+  }
+  return rtmpFfmpegCache;
+}
+function sendRtmpState(state) {
+  if (win && !win.isDestroyed()) win.webContents.send("rtmp:state", state);
+}
+function rtmpPublicStatus() {
+  const ffmpeg = rtmpFfmpeg(false);
+  return {
+    ok: true,
+    broadcast: rtmpSession ? rtmpSession.publicState()
+      : { state: "idle", live: false, platforms: [] },
+    ffmpeg: ffmpeg
+      ? { found: true, version: ffmpeg.version, source: ffmpeg.source,
+          hasX264: ffmpeg.hasX264, hasAac: ffmpeg.hasAac, hasRtmp: ffmpeg.hasRtmp }
+      : { found: false },
+    canInstallFfmpeg: process.platform === "win32" && !ffmpeg,
+  };
+}
+ipcMain.handle("rtmp:status", async () => rtmpPublicStatus());
+ipcMain.handle("rtmp:install-ffmpeg", async () => {
+  const existing = rtmpFfmpeg(true);
+  if (existing) {
+    return { ok: true, message: "ffmpeg موجود أصلًا (إصدار " + existing.version + ") — ابدأ البث." };
+  }
+  const result = await rtmp.installFfmpeg({
+    userDataPath: app.getPath("userData"),
+    onProgress: (progress) => sendRtmpState({ state: "installing-ffmpeg", ...progress }),
+  });
+  if (result.ok) rtmpFfmpegCache = result.ffmpeg;
+  return { ok: result.ok, code: result.code, message: result.message,
+           ffmpeg: result.ok ? { found: true, version: result.ffmpeg.version,
+                                 source: result.ffmpeg.source } : { found: false } };
+});
+ipcMain.handle("rtmp:start", async (_e, meta) => {
+  if (rtmpSession && rtmpSession.child) {
+    return { ok: false, code: "already-live", message: "فيه بث خارجي شغال بالفعل — وقّفه الأول." };
+  }
+  const info = meta && typeof meta === "object" ? meta : {};
+  if (!info.width || !info.height) {
+    return { ok: false, code: "no-source",
+      message: "مفيش مصدر صورة شغال للبث — شغّل الكاميرا أو شارك الشاشة/اللعبة الأول." };
+  }
+  let targetsResult;
+  try {
+    targetsResult = await sidecarCall("/big-batch/broadcast-targets",
+      { method: "POST", body: "{}" });
+  } catch (error) {
+    return { ok: false, code: "sidecar",
+      message: "المحرك المحلي مش بيرد، فمقدرناش نقرا منصات البث المحفوظة: " + error.message };
+  }
+  if (!targetsResult || !targetsResult.ok) {
+    return { ok: false, code: "targets",
+      message: (targetsResult && targetsResult.message) ||
+        "مقدرناش نقرا منصات البث المحفوظة — اتأكد إنك داخل التطبيق وجرّب تاني." };
+  }
+  const validated = rtmp.validateTargets(targetsResult.targets);
+  if (!validated.ok) return validated;
+  const ffmpeg = rtmpFfmpeg(true);
+  if (!ffmpeg) {
+    return { ok: false, code: "ffmpeg-missing",
+      canInstallFfmpeg: process.platform === "win32",
+      message: rtmp.ffmpegMissingMessage(process.platform) };
+  }
+  if (!ffmpeg.hasX264 || !ffmpeg.hasAac || !ffmpeg.hasRtmp) {
+    return { ok: false, code: "ffmpeg-unusable",
+      message: "ffmpeg الموجود ناقصه " +
+        [!ffmpeg.hasX264 && "ترميز H.264 (libx264)", !ffmpeg.hasAac && "ترميز AAC",
+         !ffmpeg.hasRtmp && "بروتوكول RTMP"].filter(Boolean).join(" و") +
+        " — ثبّت بناءً كاملًا من ffmpeg وخليه في PATH." };
+  }
+  rtmpSession = new rtmp.BroadcastSession({
+    ffmpegPath: ffmpeg.path,
+    targets: validated.targets,
+    meta: { width: info.width, height: info.height,
+            hasAudio: info.hasAudio !== false },
+    onState: sendRtmpState,
+  });
+  const started = rtmpSession.start();
+  if (!started.ok) rtmpSession = null;
+  return started;
+});
+ipcMain.handle("rtmp:chunk", async (_e, chunk) => {
+  if (!rtmpSession) {
+    return { ok: false, code: "not-live", message: "البث الخارجي مش شغال." };
+  }
+  const buffer = Buffer.isBuffer(chunk) ? chunk
+    : chunk instanceof ArrayBuffer ? Buffer.from(chunk)
+    : ArrayBuffer.isView(chunk) ? Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+    : null;
+  if (!buffer) return { ok: false, code: "bad-chunk", message: "قطعة بث غير صالحة." };
+  return rtmpSession.write(buffer);
+});
+ipcMain.handle("rtmp:stop", async () => {
+  if (!rtmpSession) return { ok: true, state: "stopped", live: false,
+                              message: "البث الخارجي مش شغال أصلًا." };
+  const session = rtmpSession;
+  const result = await session.stop();
+  if (rtmpSession === session) rtmpSession = null;
+  return result;
+});
+async function stopRtmpBroadcast() {
+  if (!rtmpSession) return;
+  const session = rtmpSession;
+  rtmpSession = null;
+  try { await session.stop(2500); } catch { /* بنقفل التطبيق */ }
+}
 
 ipcMain.handle("dialog:pickFolder", async () => {
   const result = await dialog.showOpenDialog(win, { properties: ["openDirectory", "createDirectory"] });
@@ -1115,7 +1248,7 @@ function stopSidecar() {
 }
 
 app.on("window-all-closed", () => { if (!backgroundSettings.tray) app.quit(); });
-app.on("before-quit", () => { quitting = true; stopSidecar(); });
+app.on("before-quit", () => { quitting = true; stopRtmpBroadcast(); stopSidecar(); });
 app.on("will-quit", stopSidecar);
 process.on("exit", stopSidecar);
 process.on("SIGINT", () => { stopSidecar(); app.quit(); });

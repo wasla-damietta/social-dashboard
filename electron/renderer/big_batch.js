@@ -2,7 +2,8 @@
    مساعد صوتي بالمصري + إنسان آلي متحرك يتكلم كل شوية + بحث صوتي +
    «اشتغل لوحدك» + استوديو بث (كاميرات/مشاهد/شاشة خضراء/ترجمة فورية/ضيوف/
    مقاطع/مؤثرات وتصويت/تسجيل/تحليل صوت) + ميكسر احترافي + بودكاست +
-   مكتبة أصوات وموسيقى + بث ألعاب وبث متعدد (إعدادات RTMP معلنة بصراحة). */
+   مكتبة أصوات وموسيقى + بث ألعاب وبث متعدد فعلي RTMP عبر ffmpeg
+   في العملية الرئيسية (المفاتيح مش بتوصل الواجهة). */
 (function () {
   const api = window.api;
   let S = null; // state from sidecar
@@ -483,7 +484,8 @@
     wrap.appendChild(el("h2", "", "🎙️ استوديو البث المباشر والميكسر الاحترافي"));
     wrap.appendChild(el("p", "hint",
       "بث ألعاب وشاشة وكاميرات متعددة ومشاهد، شاشة خضراء ذكية، ترجمة فورية، ضيوف، مؤثرات وتصويت، " +
-      "تسجيل ومقاطع تلقائية، وتحليل صوت. البث المتعدد للمنصات بيحتاج مفاتيح RTMP من كل منصة — حالته معلنة بصراحة تحت."));
+      "تسجيل ومقاطع تلقائية، وتحليل صوت. البث الخارجي فعلي: فعّل منصة وحط مفتاحها تحت، " +
+      "شغّل مصدر صورة، ودوس بدء البث — الإرسال بيتم بـ RTMP عبر ffmpeg لكل المنصات المفعّلة."));
 
     /* تخطيط OBS / TikTok Live Studio: مسرح + لوحة جانبية */
     const liveGrid = el("div", "bb-live-grid");
@@ -585,6 +587,7 @@
     chatCard.append(chatFeed, reactRow, chatInputRow);
     sideCol.appendChild(chatCard);
     drawChat();
+    statEls.quality.dir = "ltr";
     statEls.reactions.textContent = String(S.live.reactions || 0);
 
     /* حالة جلسة البث */
@@ -597,33 +600,98 @@
       const ready = enabled.filter((t) => t.status === "ready-to-connect");
       statEls.platforms.textContent = enabled.length + " (" + ready.length + " جاهزة)";
       statEls.quality.textContent = "1280×720 · 30fps";
-      statEls.viewers.textContent = Live.liveOn && ready.length ? "—" : "—";
+      statEls.viewers.textContent = "—"; /* المشاهدون محتاجين ربط حساب المنصة، مش مفتاح البث بس */
       const sec = Live.liveOn ? Math.round((Date.now() - Live.liveStartedAt) / 1000) : 0;
       liveTimer.textContent = fmtDur(sec);
       statEls.duration.textContent = fmtDur(sec);
-      goHint.textContent = ready.length
-        ? "جاهز على: " + ready.map((t) => t.platform).join("، ")
-        : "مفيش منصة جاهزة بمفتاحها لسه — البدء هيبقى وضع تجريبي محلي.";
+      goHint.textContent = Live.liveOn
+        ? "🔴 بيتبعت فعليًا دلوقتي على: " + ready.map((t) => t.platform).join("، ")
+        : ready.length
+          ? "جاهز للبث الفعلي على: " + ready.map((t) => t.platform).join("، ")
+          : "مفيش منصة مفعّلة بمفتاحها لسه — اربط وفعّل منصة من كروت البث تحت.";
     };
     refreshStats();
     const statsTimer = setInterval(() => {
       if (!document.body.contains(panel)) { clearInterval(statsTimer); return; }
       refreshStats();
     }, 1000);
-    goBtn.addEventListener("click", () => {
-      Live.liveOn = !Live.liveOn;
-      Live.liveStartedAt = Live.liveOn ? Date.now() : 0;
-      liveBadge.hidden = !Live.liveOn;
-      goBtn.textContent = Live.liveOn ? "⏹️ إنهاء البث" : "🔴 بدء البث المباشر";
-      goBtn.classList.toggle("on", Live.liveOn);
-      const ready = (S.live.targets || []).filter((t) => t.enabled && t.status === "ready-to-connect");
-      status.textContent = Live.liveOn
-        ? (ready.length
-          ? "جلسة البث بدأت محليًا والمنصات الجاهزة: " + ready.map((t) => t.platform).join("، ") +
-            ". الإرسال الفعلي RTMP محتاج موصّل البث بمفاتيحك."
-          : "وضع تجريبي محلي: المشهد والميكسر والتعليقات شغالين. اربط منصة بمفتاحها من تحت عشان تبث فعليًا.")
-        : "البث انتهى. التسجيل والمقاطع محفوظة في الاستوديو لو سجلت.";
+    /* البث الخارجي الفعلي: ستريم البرنامج = كانفس المشهد (كاميرا/شاشة/
+       لعبة/ضيف + عنوان) + خروج الميكسر، بيتبعت RTMP عبر ffmpeg في
+       العملية الرئيسية للمنصات المفعّلة المحفوظة. الميكسر نفسه مش بيتلمس. */
+    const ffmpegBox = window.SCRtmp ? window.SCRtmp.ffmpegStatusElement(
+      (state) => { if (state.message) status.textContent = state.message; }) : null;
+    if (ffmpegBox) mainCol.appendChild(ffmpegBox);
+    const setLiveUi = (on) => {
+      Live.liveOn = on;
+      Live.liveStartedAt = on ? Date.now() : 0;
+      liveBadge.hidden = !on;
+      goBtn.textContent = on ? "⏹️ إنهاء البث" : "🔴 بدء البث المباشر";
+      goBtn.classList.toggle("on", on);
       refreshStats();
+    };
+    if (window.SCRtmp) {
+      window.SCRtmp.onState((state) => {
+        if (!document.body.contains(panel)) return;
+        if (state.message) status.textContent = state.message;
+        if (state.state === "live" && !Live.liveOn) setLiveUi(true);
+        if ((state.state === "error" || state.state === "stopped") && Live.liveOn) {
+          setLiveUi(false);
+          if (ffmpegBox && ffmpegBox.refresh) ffmpegBox.refresh();
+        }
+        if (state.state === "live" && state.bitrateKbps) {
+          statEls.quality.textContent = "1280×720 · " + (state.fps || 30) +
+            "fps · " + state.bitrateKbps + "kbps";
+        }
+      });
+    }
+    goBtn.addEventListener("click", async () => {
+      if (Live.liveOn || (window.SCRtmp && window.SCRtmp.isLive())) {
+        goBtn.disabled = true;
+        status.textContent = "بنوقف البث الخارجي…";
+        try { await window.SCRtmp.stop(); } catch (e) { /* الحالة هتوصل */ }
+        goBtn.disabled = false;
+        setLiveUi(false);
+        status.textContent = "البث الخارجي انتهى. التسجيل والمقاطع محفوظة في الاستوديو لو سجلت.";
+        return;
+      }
+      const hasSource = [Live.camStream, Live.screenStream, Live.guestStream]
+        .some((stream) => stream && stream.getVideoTracks()
+          .some((t) => t.readyState === "live"));
+      if (!hasSource) {
+        status.textContent = "مفيش مصدر صورة شغال — شغّل الكاميرا أو شارك الشاشة/اللعبة الأول، وبعدين ابدأ البث.";
+        return;
+      }
+      if (!window.SCRtmp) {
+        status.textContent = "البث الخارجي محتاج نسخة التطبيق المكتبية (Electron).";
+        return;
+      }
+      goBtn.disabled = true;
+      status.textContent = "بنبدأ البث الخارجي الفعلي…";
+      try {
+        audioCtx(); /* خروج الميكسر (recordDest) هو صوت البث */
+        const program = canvas.captureStream(30);
+        if (Live.recordDest) {
+          Live.recordDest.stream.getAudioTracks()
+            .forEach((t) => program.addTrack(t));
+        }
+        const result = await window.SCRtmp.start(program, {
+          sourceLabel: "استوديو البث — " + (S.live.scene || "camera"),
+          width: 1280, height: 720,
+          onStatus: (state) => { if (state.message) status.textContent = state.message; },
+        });
+        if (result && result.ok) {
+          setLiveUi(true);
+          status.textContent = result.message ||
+            "بنوصّل بمنصات البث المفعّلة… أول ما يوصل تأكيد الإرسال هيظهر هنا.";
+        } else {
+          status.textContent = (result && result.message) || "البث الخارجي ما بدأش.";
+          if (ffmpegBox && ffmpegBox.refresh) ffmpegBox.refresh();
+        }
+      } catch (e) {
+        status.textContent = "مقدرناش نبدأ البث الخارجي: " + e.message;
+      } finally {
+        goBtn.disabled = false;
+      }
     });
 
     const camVideo = document.createElement("video"); camVideo.muted = true; camVideo.playsInline = true;
@@ -1374,8 +1442,8 @@
     const streamCard = el("div", "bb-card bb-stream");
     streamCard.appendChild(el("h3", "", "📡 ربط منصات البث — بث متعدد في نفس الوقت"));
     streamCard.appendChild(el("p", "hint",
-      "فعّل المنصات اللي هتبث عليها وحط مفتاح البث من كل منصة. المفاتيح بتتحفظ مقنّعة ومش بتظهر بعد الحفظ. " +
-      "البث الفعلي بيحتاج مفتاحك وموصّل RTMP — الحالة معلنة على كل كارت بصراحة."));
+      "فعّل المنصات اللي هتبث عليها وحط مفتاح البث من كل منصة. المفاتيح بتتحفظ مقنّعة ومش بتظهر بعد الحفظ، " +
+      "وزر «بدء البث المباشر» فوق بيبعت فعليًا بـ RTMP لكل المنصات المفعّلة في نفس الوقت."));
     const platGrid = el("div", "bb-plat-grid");
     const savedTarget = (id) => (S.live.targets || []).find((t) => t.platform === id);
     const persistTargets = async () => {

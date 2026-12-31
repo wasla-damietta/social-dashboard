@@ -107,6 +107,22 @@ class BigBatchTest(unittest.TestCase):
         self.assertTrue(targets[0]["streamKeyMasked"].endswith("7777"))
         self.assertFalse(targets[0]["enabled"])
 
+    def test_broadcast_targets_main_only_keys(self):
+        # المفاتيح الكاملة للعملية الرئيسية بس؛ الحالة العامة مقنّعة دايمًا
+        self.api.save_section({"section": "live", "values": {"targets": [
+            {"platform": "youtube", "rtmpUrl": "rtmp://a.rtmp.youtube.com/live2",
+             "streamKey": "yt-secret-1111", "enabled": True},
+            {"platform": "kick", "rtmpUrl": "rtmps://example.com/app",
+             "streamKey": "kick-secret-2222", "enabled": False}]}})
+        public = self.api.state()["state"]["live"]["targets"]
+        self.assertTrue(all("streamKey" not in t for t in public))
+        result = self.api.broadcast_targets()
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["configured"], 2)
+        self.assertEqual(len(result["targets"]), 1)  # المفعّلة بس
+        self.assertEqual(result["targets"][0]["platform"], "youtube")
+        self.assertEqual(result["targets"][0]["streamKey"], "yt-secret-1111")
+
     def test_test_target_states(self):
         import socket
         missing = self.api.test_target({"platform": "tiktok", "rtmpUrl": "", "streamKey": ""})

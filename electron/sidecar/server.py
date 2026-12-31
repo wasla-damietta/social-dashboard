@@ -318,6 +318,7 @@ GET_ROLES = {
     "/connections": "viewer", "/connections/discovery": "viewer",
 }
 POST_ROLES = {
+    "/big-batch/broadcast-targets": "admin",
     "/keys": "admin", "/keys/delete": "admin", "/test": "admin",
     "/settings/downloadDir": "admin", "/backup/create": "admin",
     "/backup/restore": "admin", "/publishers/creds": "admin",
@@ -1057,6 +1058,8 @@ class Handler(BaseHTTPRequestHandler):
                   "/big-batch/clip": big_batch_api.add_clip,
                   "/big-batch/episode": big_batch_api.add_episode,
                   "/big-batch/test-target": big_batch_api.test_target,
+                  # مفاتيح كاملة للعملية الرئيسية بس (main بيمنع الواجهة من المسار ده)
+                  "/big-batch/broadcast-targets": big_batch_api.broadcast_targets,
                   "/assistant/publish/caption": publish_assistant.caption,
                   "/assistant/publish/token": publish_assistant.token_info,
                   "/chat/execute": chat_actions.execute,
