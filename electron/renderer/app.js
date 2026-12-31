@@ -96,6 +96,19 @@ function mountChat(host) {
 window.SCMountChat = mountChat;
 
 let active = "home";
+const navHistory = [];
+const navBackButton = document.getElementById("nav-back");
+const navHomeButton = document.getElementById("nav-home");
+function refreshNavActions() {
+  if (navBackButton) navBackButton.disabled = navHistory.length === 0;
+  if (navHomeButton) navHomeButton.disabled = active === "home";
+}
+if (navBackButton) navBackButton.addEventListener("click", () => {
+  const previous = navHistory.pop();
+  if (previous) select(previous, { fromHistory: true });
+});
+if (navHomeButton) navHomeButton.addEventListener("click", () => select("home"));
+window.SCNavHistory = () => [...navHistory];
 let ctxUrl = "";
 let currentLocalUser = null;
 let authNeedsSetup = false;
@@ -138,9 +151,12 @@ function renderNav() {
   }
 }
 
-async function select(id) {
+async function select(id, options = {}) {
   if (!currentLocalUser) { showAuthGate(); return; }
+  if (!options.fromHistory && active && active !== id) navHistory.push(active);
   active = id;
+  document.body.classList.toggle("broadcast-layout", id === "liveStudio" || id === "livePro");
+  refreshNavActions();
   const section = SECTIONS.find((item) => item.id === id);
   title.textContent = section.label;
   placeholderTitle.textContent = section.label;
@@ -479,6 +495,7 @@ setInterval(refreshApprovals, 30000);
 const params = new URLSearchParams(location.search);
 const startSection = params.get("section") || "home";
 renderNav();
+refreshNavActions();
 
 function roleLabel(role) {
   return { owner: "مالك", admin: "مدير", editor: "محرر", viewer: "مشاهد" }[role] || role || "";
