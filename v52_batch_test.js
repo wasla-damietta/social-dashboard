@@ -1,0 +1,17 @@
+global.window={};global.localStorage={getItem:()=>null,setItem:()=>{}};
+require('./electron/renderer/v52_catalog.js');
+const c=window.SCV52Catalog;let ok=0,fail=0;
+const t=(n,v)=>{v?ok++:(fail++,console.log('FAIL',n))};
+t('plugins>=80',c.PLUGINS.length>=80);t('chat>=14',c.CHAT_APPS.length>=14);
+t('ai>=10',c.AI_TOOLS.length>=10);t('link5',c.LINK_METHODS.length===5);
+t('auto>=8',c.AUTO_PUBLISH.length>=8);
+t('honest',c.PLUGINS.every(p=>['setup','catalog','manual'].includes(p.status)));
+t('renders',typeof c.renderChatApps==='function'&&typeof c.renderAiAuto==='function');
+const fs=require('fs');const live=fs.readFileSync('electron/renderer/v52_live.js','utf8');
+t('live layouts',/simple|بسيط/.test(live)&&/vertical|عمودي/.test(live));
+t('mixer untouched event',live.includes('sc-open-mixer'));
+t('no fake stream',live.includes('مفتاح بث'));
+const pkg=require('./electron/package.json');
+t('version',pkg.version==='0.1.52');
+t('packaging',pkg.build.files.includes('remember_login.js')&&pkg.build.files.includes('adham.png'));
+console.log(`v52 batch: ${ok} passed, ${fail} failed`);process.exit(fail?1:0);

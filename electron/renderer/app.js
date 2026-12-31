@@ -15,6 +15,9 @@ const SECTIONS = [
   { id: "liveStudio", label: "استوديو البث والميكسر", icon: "🎙️", group: "المساعد والبث" },
   { id: "podcast", label: "البودكاست والأصوات", icon: "🎧", group: "المساعد والبث" },
   { id: "linking", label: "ربط المنصات", icon: "⛓", group: "الربط والأدوات" },
+  { id: "chatApps", label: "برامج الشات", icon: "💬", group: "الربط والأدوات" },
+  { id: "aiAuto", label: "أدوات الذكاء والنشر التلقائي", icon: "🤖", group: "الربط والأدوات" },
+  { id: "livePro", label: "واجهات البث الاحترافية", icon: "📺", group: "المساعد والبث" },
   { id: "plugins", label: "البلجينات", icon: "⧉", group: "الربط والأدوات" },
   { id: "providers", label: "المزوّدين", icon: "⚿", group: "الربط والأدوات" },
   { id: "tools", label: "الأدوات", icon: "✦", group: "الربط والأدوات" },
@@ -53,6 +56,9 @@ const controlPanel = document.getElementById("control-panel");
 const pluginsPanel = document.getElementById("plugins-panel");
 const metaPanel = document.getElementById("meta-panel");
 const linkingPanel = document.getElementById("linking-panel");
+const chatAppsPanel = document.getElementById("chat-apps-panel");
+const aiAutoPanel = document.getElementById("ai-auto-panel");
+const liveProPanel = document.getElementById("live-pro-panel");
 const chatShell = document.getElementById("chat-shell");
 const messagesBox = document.getElementById("messages");
 const chatInput = document.getElementById("chat-input");
@@ -161,6 +167,7 @@ async function select(id) {
   const isMeta = id === "meta";
   const isLinking = id === "linking";
   const isPlatforms = id === "platforms";
+  const isChatApps = id === "chatApps"; const isAiAuto = id === "aiAuto"; const isLivePro = id === "livePro";
   shell.hidden = !isBrowser;
   chatPanel.hidden = !isChat;
   providersPanel.hidden = !isProviders;
@@ -183,7 +190,8 @@ async function select(id) {
   metaPanel.hidden = !isMeta;
   linkingPanel.hidden = !isLinking;
   platformsPanel.hidden = !isPlatforms;
-  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isAssistantPublish || isStudio || isMedia || isProStudio || isGames || isVoiceAssistant || isLiveStudio || isPodcast || isHome || isTools || isPlugins || isHub || isControl || isMeta || isLinking || isPlatforms;
+  chatAppsPanel.hidden = !isChatApps; aiAutoPanel.hidden = !isAiAuto; liveProPanel.hidden = !isLivePro;
+  content.hidden = isBrowser || isChat || isProviders || isSettings || isContent || isPublish || isAssistantPublish || isStudio || isMedia || isProStudio || isGames || isVoiceAssistant || isLiveStudio || isPodcast || isHome || isTools || isPlugins || isHub || isControl || isMeta || isLinking || isPlatforms || isChatApps || isAiAuto || isLivePro;
   const rect = shell.getBoundingClientRect();
   window.api.showBrowser(isBrowser, {
     left: Math.round(rect.left),
@@ -213,9 +221,14 @@ async function select(id) {
   if (isTools) window.SCSections.tools(toolsPanel);
   if (isHub) window.SCSections.hub(hubPanel);
   if (isControl) window.SCSections.control(controlPanel);
-  if (isPlugins) window.SCSections.plugins(pluginsPanel);
+  if (isPlugins) { pluginsPanel.innerHTML = '<div id="v52-plugins"></div><div id="v52-plugins-old"></div>';
+    if (window.SCV52Catalog) window.SCV52Catalog.renderCatalog(document.getElementById("v52-plugins"));
+    window.SCSections.plugins(document.getElementById("v52-plugins-old")); }
   if (isMeta) window.SCSections.meta(metaPanel);
   if (isLinking) window.SCSections.linking(linkingPanel);
+  if (isChatApps && window.SCV52Catalog) window.SCV52Catalog.renderChatApps(chatAppsPanel);
+  if (isAiAuto && window.SCV52Catalog) window.SCV52Catalog.renderAiAuto(aiAutoPanel);
+  if (isLivePro && window.SCV52Live) window.SCV52Live.render(liveProPanel);
   if (isBrowser) {
     if (!urlInput.value) urlInput.value = "https://example.com";
     requestAnimationFrame(() => {
@@ -1161,3 +1174,5 @@ if (window.api && window.api.latestRelease) {
     window.api.latestRelease().then(newVersionBanner).catch(() => {});
   }, 5000);
 }
+
+document.addEventListener("sc-open-mixer", () => select("liveStudio"));
