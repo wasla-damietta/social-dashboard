@@ -463,33 +463,48 @@ function createWindow() {
    المستخدم من قائمة المصادر داخل الاستوديو (شاشة/نافذة لعبة). */
 let selectedCaptureSourceId = "";
 function setupMediaPermissions() {
-  const ses = session.defaultSession;
+  const allowed = ["media", "display-capture", "notifications", "speaker-selection"];
   const own = (url) => !url || url.startsWith("file://");
-  ses.setPermissionRequestHandler((wc, permission, callback, details) => {
-    const url = (details && details.requestingUrl) || (wc && wc.getURL()) || "";
-    callback(own(url) && ["media", "display-capture", "notifications"].includes(permission));
-  });
-  ses.setPermissionCheckHandler((wc, permission, requestingOrigin) =>
-    own(requestingOrigin || (wc && wc.getURL())) &&
-    ["media", "display-capture", "notifications"].includes(permission));
-  ses.setDisplayMediaRequestHandler(async (request, callback) => {
-    try {
-      const sources = await desktopCapturer.getSources({
-        types: ["screen", "window"], thumbnailSize: { width: 320, height: 180 },
-        fetchWindowIcons: false,
-      });
-      const picked = sources.find((x) => x.id === selectedCaptureSourceId) ||
-        sources.find((x) => x.id.startsWith("screen:")) || sources[0];
-      if (!picked) { callback({}); return; }
-      callback({ video: picked, audio: "loopback" });
-    } catch (error) { callback({}); }
-  }, { useSystemPicker: process.platform === "win32" });
+  const install = (ses) => {
+    ses.setPermissionRequestHandler((wc, permission, callback, details) => {
+      const url = (details && details.requestingUrl) || (wc && wc.getURL()) || "";
+      callback(own(url) && allowed.includes(permission));
+    });
+    ses.setPermissionCheckHandler((wc, permission, requestingOrigin) =>
+      own(requestingOrigin || (wc && wc.getURL())) && allowed.includes(permission));
+    ses.setDisplayMediaRequestHandler(async (request, callback) => {
+      try {
+        const sources = await desktopCapturer.getSources({
+          types: ["screen", "window"], thumbnailSize: { width: 320, height: 180 },
+          fetchWindowIcons: false,
+        });
+        const picked = sources.find((x) => x.id === selectedCaptureSourceId) ||
+          sources.find((x) => x.id.startsWith("screen:")) || sources[0];
+        if (!picked) { callback({}); return; }
+        const out = {};
+        if (!request || request.video !== false) out.video = picked;
+        /* loopback صوت نظام ويندوز بس، وفقط لو الصفحة طلبت صوت؛
+           طلبه دايمًا كان ممكن يفشل مشاركة الصورة كلها. */
+        if (process.platform === "win32" && request && request.audio) out.audio = "loopback";
+        callback(out);
+      } catch (error) {
+        console.error("display capture failed", error && error.message);
+        callback({});
+      }
+    /* منتقي النظام مدعوم macOS؛ تفعيله على ويندوز كان بلا فايدة/مخاطرة. */
+    }, { useSystemPicker: process.platform === "darwin" });
+  };
+  install(session.defaultSession);
+  install(session.fromPartition(browserPartition));
 }
 ipcMain.handle("capture:sources", async () => {
-  const sources = await desktopCapturer.getSources({
+  let sources;
+  try { sources = await desktopCapturer.getSources({
     types: ["screen", "window"], thumbnailSize: { width: 320, height: 180 },
     fetchWindowIcons: false,
-  });
+  }); } catch (error) {
+    throw new Error("مش قادر أعرض الشاشات والنوافذ: " + (error.message || error));
+  }
   return sources.map((x) => ({ id: x.id, name: x.name,
     kind: x.id.startsWith("screen:") ? "screen" : "window",
     thumbnail: x.thumbnail && !x.thumbnail.isEmpty() ? x.thumbnail.toDataURL() : "" }));

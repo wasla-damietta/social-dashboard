@@ -399,8 +399,8 @@
   }
   async function attachMic(channelId, constraints) {
     const noise = !S.mixer || S.mixer.noiseRemoval !== false;
-    const stream = await navigator.mediaDevices.getUserMedia(constraints || { audio: {
-      noiseSuppression: noise, echoCancellation: noise, autoGainControl: noise } });
+    const stream = constraints ? await navigator.mediaDevices.getUserMedia(constraints)
+      : await window.SCMedia.getMic("");
     if (channelId === "mic") { wireMic(stream); return stream; }
     const ctx = audioCtx();
     const node = channelNode(channelId);
@@ -662,16 +662,20 @@
     cancelAnimationFrame(Live.raf); draw();
 
     const srcRow = el("div", "bb-row");
-    const mkBtn = (label, fn) => { const b = el("button", "", label); b.addEventListener("click", () => fn().catch((e) => { status.textContent = "حصلت مشكلة: " + e.message; })); return b; };
+    const mkBtn = (label, fn) => { const b = el("button", "", label); b.addEventListener("click", () => fn().catch((e) => { status.textContent = window.SCMedia.explain(e, /شاشة|لعبة|نظام/.test(label) ? "screen" : /مايك/.test(label) ? "mic" : "camera"); })); return b; };
     srcRow.append(
       mkBtn("📷 شغّل الكاميرا والمايك", async () => {
-        Live.camStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-        camVideo.srcObject = Live.camStream; await camVideo.play();
-        await attachMic("mic");
-        status.textContent = "الكاميرا والمايك شغالين.";
+        window.SCMedia.stop(Live.camStream); window.SCMedia.stop(Live.streams.mic);
+        const errors = [];
+        try { Live.camStream = await window.SCMedia.getCamera("");
+          camVideo.srcObject = Live.camStream; await camVideo.play();
+        } catch (e) { errors.push(window.SCMedia.explain(e, "camera")); }
+        try { await attachMic("mic"); } catch (e) { errors.push(window.SCMedia.explain(e, "mic")); }
+        status.textContent = errors.length ? errors.join(" ") : "الكاميرا والمايك شغالين.";
       }),
       mkBtn("🖥️ شارك شاشة/لعبة/نافذة", async () => {
-        Live.screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+        window.SCMedia.stop(Live.screenStream);
+        Live.screenStream = await window.SCMedia.getDisplay(window.api, "");
         screenVideo.srcObject = Live.screenStream; await screenVideo.play();
         const hasGameAudio = attachStreamAudio("game", Live.screenStream);
         S.live.scene = "game"; await save("live", S.live);
@@ -680,15 +684,15 @@
           : "مشاركة الشاشة شغالة من غير صوت — فعّل مشاركة الصوت من نافذة الاختيار.";
       }),
       mkBtn("👥 ضيف محلي (كاميرا تانية)", async () => {
-        const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
+        const devices = (await window.SCMedia.listDevices()).cameras;
         const other = devices[1] || devices[0];
-        Live.guestStream = await navigator.mediaDevices.getUserMedia(
-          { video: other ? { deviceId: other.deviceId } : true, audio: false });
+        window.SCMedia.stop(Live.guestStream);
+        Live.guestStream = await window.SCMedia.getCamera(other ? other.deviceId : "");
         guestVideo.srcObject = Live.guestStream; await guestVideo.play();
         status.textContent = devices.length > 1 ? "الضيف المحلي شغال." : "كاميرا واحدة بس متاحة، ظهرت كضيف.";
       }),
       mkBtn("🔊 صوت النظام", async () => {
-        const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+        const stream = await window.SCMedia.getDisplay(window.api, "");
         const ok = attachStreamAudio("system", stream);
         stream.getVideoTracks().forEach((t) => t.stop());
         status.textContent = ok
