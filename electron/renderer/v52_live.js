@@ -13,6 +13,7 @@
   var LS_SCHEDULE = "sc-v52-live-schedule";
   var LS_TRANSITION = "sc-v52-live-transition";
   var LS_SOURCES = "sc-v52-live-sources";
+  var LS_CHAT = "sc-v52-live-chat-visible";
 
   var PLATFORMS = [
     { id: "youtube", name: "يوتيوب", icon: "▶️" },
@@ -53,6 +54,7 @@
     programScene: "استعداد",
     sources: loadJSON(LS_SOURCES, null) || DEFAULT_SOURCES.slice(),
     chatFilter: "all",
+    chatVisible: true,
     chat: [
       { platform: "youtube", user: "مشاهد تجريبي", text: "أهلًا! دي رسالة تجريبية محلية 👋", demo: true },
       { platform: "facebook", user: "متابع تجريبي", text: "الشات الموحّد هيجمع تعليقات المنصات هنا بعد ربط الحسابات.", demo: true },
@@ -62,6 +64,7 @@
     transition: loadJSON(LS_TRANSITION, { type: "Fade", duration: 500 }),
     schedule: loadJSON(LS_SCHEDULE, null)
   };
+  try { S.chatVisible = localStorage.getItem(LS_CHAT) !== "0"; } catch (e) { /* تجاهل */ }
   try {
     var savedLayout = localStorage.getItem(LS_LAYOUT);
     if (["simple", "pro", "vertical"].indexOf(savedLayout) >= 0) S.layout = savedLayout;
@@ -106,7 +109,10 @@
       ".v52l-grid{display:grid;grid-template-columns:220px 1fr 300px;gap:12px;align-items:start}",
       ".v52l-root.v52l-simple .v52l-grid{grid-template-columns:1fr}",
       ".v52l-root.v52l-simple .v52l-advanced{display:none}",
-      ".v52l-root.v52l-vertical .v52l-grid{grid-template-columns:200px minmax(280px,420px) 280px;justify-content:center}",
+".v52l-root.v52l-vertical .v52l-grid{grid-template-columns:200px minmax(280px,420px) 280px;justify-content:center}",
+      ".v52l-root.v52l-chat-hidden .v52l-grid{grid-template-columns:220px 1fr}",
+      ".v52l-root.v52l-chat-hidden.v52l-vertical .v52l-grid{grid-template-columns:200px minmax(280px,420px);justify-content:center}",
+      ".v52l-root.v52l-chat-hidden .v52l-chat-col{display:none}",
       ".v52l-card{background:#181c26;border:1px solid #2a3040;border-radius:12px;padding:11px;margin-bottom:12px}",
       ".v52l-card h4{margin:0 0 9px;font-size:14px}",
       ".v52l-panes{display:grid;grid-template-columns:1fr 1fr;gap:12px}",
@@ -174,7 +180,7 @@
     injectStyles();
     host.textContent = "";
 
-    var root = el("div", "v52l-root v52l-" + S.layout);
+    var root = el("div", "v52l-root v52l-" + S.layout + (S.chatVisible ? "" : " v52l-chat-hidden"));
     root.dir = "rtl";
     root.lang = "ar";
     host.appendChild(root);
@@ -186,6 +192,14 @@
     titleBox.appendChild(el("p", "v52l-sub",
       "واجهات متعددة زي FrameLab — اختار اللي يناسبك، واختيارك بيتحفظ. البث الفعلي محتاج ربط حساب + مفتاح بث."));
     head.appendChild(titleBox);
+    var chatToggle = btn("v52l-btn", S.chatVisible ? "💬 إخفاء الشات" : "💬 إظهار الشات", function () {
+      S.chatVisible = !S.chatVisible;
+      try { localStorage.setItem(LS_CHAT, S.chatVisible ? "1" : "0"); } catch (e) { /* تجاهل */ }
+      render(host);
+    });
+    chatToggle.id = "v52l-chat-toggle";
+    chatToggle.setAttribute("aria-pressed", S.chatVisible ? "true" : "false");
+    head.appendChild(chatToggle);
 
     root.appendChild(head);
 
@@ -499,7 +513,7 @@
     controls.appendChild(status);
 
     /* عمود الشات الموحّد */
-    var chatCol = el("div", "v52l-advanced");
+    var chatCol = el("div", "v52l-advanced v52l-chat-col");
     grid.appendChild(chatCol);
     var chatCard = el("div", "v52l-card");
     chatCard.appendChild(el("h4", "", "💬 الشات الموحّد"));

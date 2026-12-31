@@ -36,8 +36,10 @@
   /* ---------- الصوت: نطق + تعرّف (حسب دعم الجهاز، والكتابة بديل دائم) ---------- */
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   function speak(text) {
-    if (!S || !S.assistant.enabled || S.assistant.muted) return;
+    /* الرد يظهر دايمًا في الفقاعة حتى لو الصوت مكتوم أو المساعد مقفول —
+       الكتم معناه فقاعة بس، مش سكوت تام يبان كأنه مش بيرد */
     avatarSay(text);
+    if (!S || !S.assistant.enabled || S.assistant.muted) return;
     try {
       const u = new SpeechSynthesisUtterance(text);
       const voice = (S.voices || []).find((v) => v.id === S.assistant.voiceId);
@@ -88,9 +90,11 @@
       '<button class="mini" data-act="hide">إخفاء</button></div>';
     document.body.appendChild(avatarBox);
     avatarBubble = $(".bb-bubble", avatarBox);
-    $(".bb-robot", avatarBox).addEventListener("click", () => {
+    $(".bb-robot", avatarBox).addEventListener("click", async () => {
+      if (!S) await load();
       if (window.SCSelectSection) window.SCSelectSection("voiceAssistant");
       speak("أنا سامعك، قول أو اكتب اللي عايزه.");
+      setTimeout(() => { const c = document.getElementById("bb-cmd"); if (c) c.focus(); }, 350);
     });
     avatarBox.addEventListener("click", async (ev) => {
       const act = ev.target.dataset && ev.target.dataset.act;
@@ -125,7 +129,9 @@
 
   /* ---------- تنفيذ الأوامر ---------- */
   async function runCommand(text, out) {
-    const r = await api.sidecarCall("/big-batch/command", "POST", { text });
+    let r = null;
+    try { r = await api.sidecarCall("/big-batch/command", "POST", { text }); }
+    catch (e) { r = { reply: "المحرك لسه بيقوم أو مش بيرد — جرّب تاني بعد ثواني، وأمرك محفوظ هنا: " + text }; }
     const action = r && r.action;
     speak((r && r.reply) || "حاضر.");
     if (out) out.textContent = (r && r.reply) || "";
@@ -143,8 +149,8 @@
         if (input) { input.value = text; input.focus(); }
       }, 300);
     }
-    await api.sidecarCall("/big-batch/autopilot/activity", "POST",
-      { text: "أمر صوتي/مكتوب: " + text, kind: "command" }).catch(() => {});
+    try { await api.sidecarCall("/big-batch/autopilot/activity", "POST",
+      { text: "أمر صوتي/مكتوب: " + text, kind: "command" }); } catch (e) { /* تسجيل النشاط مش لازم يوقف الرد */ }
   }
   async function doSearch(q) {
     const box = document.getElementById("bb-search-results");
@@ -176,6 +182,8 @@
   /* ---------- قسم المساعد الصوتي ---------- */
   async function renderAssistant(panel) {
     await load();
+    if (!S) S = { assistant: { enabled: true, muted: false, periodic: false, intervalMin: 20, voiceId: "" },
+      voices: [], autopilot: { enabled: false, rules: [] } };
     panel.innerHTML = "";
     const wrap = el("div", "bb-wrap");
     wrap.appendChild(el("h2", "", "🤖 المساعد الصوتي والإنسان الآلي"));
