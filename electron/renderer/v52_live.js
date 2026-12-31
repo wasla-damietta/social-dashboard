@@ -14,6 +14,7 @@
   var LS_TRANSITION = "sc-v52-live-transition";
   var LS_SOURCES = "sc-v52-live-sources";
   var LS_CHAT = "sc-v52-live-chat-visible";
+  var LS_PANELS = "sc-v52-live-panels";
 
   var PLATFORMS = [
     { id: "youtube", name: "يوتيوب", icon: "▶️" },
@@ -114,6 +115,10 @@
       ".v52l-root.v52l-chat-hidden .v52l-grid{grid-template-columns:220px 1fr}",
       ".v52l-root.v52l-chat-hidden.v52l-vertical .v52l-grid{grid-template-columns:200px minmax(280px,420px);justify-content:center}",
       ".v52l-root.v52l-chat-hidden .v52l-chat-col{display:none}",
+      ".v52l-card{background:#181c26;position:relative}",
+      ".v52l-drag{cursor:grab;user-select:none}",
+      ".v52l-drag:active{cursor:grabbing}",
+      ".v52l-card.v52l-dragging{opacity:.45;outline:2px dashed #3b82f6}",
       ".v52l-card{background:#181c26;border:1px solid #2a3040;border-radius:12px;padding:11px;margin-bottom:12px}",
       ".v52l-card h4{margin:0 0 9px;font-size:14px}",
       ".v52l-panes{display:grid;grid-template-columns:1fr 1fr;gap:12px}",
@@ -251,7 +256,7 @@
     root.appendChild(grid);
 
     /* عمود المشاهد والمصادر */
-    var sideCol = el("div", "v52l-advanced");
+    var sideCol = el("div", "v52l-advanced"); sideCol.dataset.panelParent = "side";
     grid.appendChild(sideCol);
 
     var scenesCard = el("div", "v52l-card");
@@ -268,7 +273,7 @@
     sideCol.appendChild(sourcesCard);
 
     /* عمود المعاينة والبرنامج */
-    var mainCol = el("div");
+    var mainCol = el("div"); mainCol.dataset.panelParent = "main";
     grid.appendChild(mainCol);
 
     var panes = el("div", "v52l-panes");
@@ -638,7 +643,7 @@
     controls.appendChild(status);
 
     /* عمود الشات الموحّد */
-    var chatCol = el("div", "v52l-advanced v52l-chat-col");
+    var chatCol = el("div", "v52l-advanced v52l-chat-col"); chatCol.dataset.panelParent = "chat";
     grid.appendChild(chatCol);
     var chatCard = el("div", "v52l-card");
     chatCard.appendChild(el("h4", "", "💬 الشات الموحّد"));
@@ -704,7 +709,7 @@
     chatCol.appendChild(chatCard);
 
     /* ---------- جدولة البث الجاي + إدارة المنصات ---------- */
-    var bottom = el("div", "v52l-panes v52l-advanced");
+    var bottom = el("div", "v52l-panes v52l-advanced"); bottom.dataset.panelParent = "bottom";
     bottom.style.marginTop = "12px";
     root.appendChild(bottom);
 
@@ -780,6 +785,65 @@
       platCard.appendChild(row);
     });
     bottom.appendChild(platCard);
+
+    /* لوحات قابلة للسحب وإعادة الترتيب، والترتيب بيتحفظ */
+    var panels = [
+      ["scenes", scenesCard], ["sources", sourcesCard], ["controls", controls],
+      ["chat", chatCard], ["schedule", schedCard], ["platforms", platCard]
+    ];
+    function savePanels() {
+      var data = panels.map(function (pair) {
+        var card = pair[1], parent = card.parentElement;
+        return { id: pair[0], parent: parent ? parent.dataset.panelParent : "",
+          index: parent ? Array.prototype.indexOf.call(parent.children, card) : 0 };
+      });
+      saveJSON(LS_PANELS, data);
+    }
+    panels.forEach(function (pair) {
+      var card = pair[1]; card.dataset.panel = pair[0];
+      var handle = card.querySelector("h4") || card;
+      handle.classList.add("v52l-drag");
+      handle.title = "اسحب اللوحة من هنا لإعادة ترتيبها";
+      handle.addEventListener("mousedown", function () { card.draggable = true; });
+      card.addEventListener("dragstart", function (e) {
+        card.classList.add("v52l-dragging");
+        e.dataTransfer.setData("text/plain", pair[0]);
+        e.dataTransfer.effectAllowed = "move";
+      });
+      card.addEventListener("dragend", function () {
+        card.classList.remove("v52l-dragging"); card.draggable = false;
+      });
+      card.addEventListener("dragover", function (e) { e.preventDefault(); });
+      card.addEventListener("drop", function (e) {
+        e.preventDefault();
+        var id = e.dataTransfer.getData("text/plain");
+        var dragged = null;
+        panels.forEach(function (x) { if (x[0] === id) dragged = x[1]; });
+        if (!dragged || dragged === card) return;
+        var marker = document.createElement("div");
+        dragged.parentElement.insertBefore(marker, dragged);
+        card.parentElement.insertBefore(dragged, card);
+        marker.parentElement.insertBefore(card, marker);
+        marker.remove();
+        savePanels();
+        say("اتعاد ترتيب اللوحات واتحفظ الشكل.");
+      });
+    });
+    (function restorePanels() {
+      var saved = loadJSON(LS_PANELS, null);
+      if (!Array.isArray(saved)) return;
+      var parents = { side: sideCol, main: mainCol, chat: chatCol, bottom: bottom };
+      saved.slice().sort(function (a, b) { return a.index - b.index; }).forEach(function (item) {
+        var found = null;
+        panels.forEach(function (x) { if (x[0] === item.id) found = x[1]; });
+        if (found && parents[item.parent]) parents[item.parent].appendChild(found);
+      });
+    })();
+    var resetPanels = btn("v52l-btn", "↺ إعادة ترتيب اللوحات", function () {
+      try { localStorage.removeItem(LS_PANELS); } catch (e) {}
+      render(host);
+    });
+    head.appendChild(resetPanels);
 
     renderScenes();
     renderSources();

@@ -32,5 +32,7 @@ const M=window.SCMedia;let ok=0,fail=0;const t=(n,v)=>v?ok++:(fail++,console.log
   t('clear start broadcast',live.includes('v52l-start-broadcast')&&live.includes('🔴 بدء البث المباشر')&&live.includes('إنهاء البث'));
   const idx=fs.readFileSync('electron/renderer/index.html','utf8');
   t('helper loaded before broadcast',idx.indexOf('media_access.js')<idx.indexOf('big_batch.js'));
+  t('movable panels saved',live.includes('LS_PANELS')&&live.includes('dragstart')&&live.includes('savePanels'));
+  t('pro framelab parts',live.includes('المعاينة Preview')&&live.includes('البرنامج Program')&&live.includes('المشاهد الجاهزة')&&live.includes('جدولة البث الجاي')&&live.includes('إدارة المنصات'));
   console.log(`media access: ${ok} passed, ${fail} failed`);process.exit(fail?1:0);
 })();
