@@ -12,7 +12,7 @@ t('live layouts',/simple|بسيط/.test(live)&&/vertical|عمودي/.test(live))
 t('mixer untouched event',live.includes('sc-open-mixer'));
 t('no fake stream',live.includes('مفتاح بث'));
 const pkg=require('./electron/package.json');
-t('version',pkg.version==='0.1.52');
+t('version',pkg.version==='0.1.53');
 t('packaging',pkg.build.files.includes('remember_login.js')&&pkg.build.files.includes('adham.png'));
 const idx=fs.readFileSync('electron/renderer/index.html','utf8');
 const app=fs.readFileSync('electron/renderer/app.js','utf8');
@@ -20,4 +20,6 @@ const css=fs.readFileSync('electron/renderer/styles.css','utf8');
 t('back+home buttons every screen',idx.includes('id="nav-back"')&&idx.includes('id="nav-home"')&&idx.includes('القائمة الرئيسية'));
 t('back history',app.includes('navHistory')&&app.includes('fromHistory'));
 t('menu under broadcast',app.includes('broadcast-layout')&&css.includes('body.broadcast-layout .sidebar')&&css.includes('order: 2'));
+t('interface tabs on top',live.includes('role", "tablist"')&&live.includes('aria-selected')&&live.indexOf('root.appendChild(layouts)')<live.indexOf('var chips'));
+t('one interface only',live.includes('data-active-layout')&&live.includes('S.layout = pair[0]'));
 console.log(`v52 batch: ${ok} passed, ${fail} failed`);process.exit(fail?1:0);

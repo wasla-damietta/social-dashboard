@@ -95,9 +95,11 @@
       ".v52l-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:10px}",
       ".v52l-title{font-size:19px;font-weight:800;margin:0}",
       ".v52l-sub{font-size:12px;color:#9aa5ba;margin:2px 0 0}",
-      ".v52l-layouts{display:flex;gap:6px;background:#1b202c;border:1px solid #2a3040;border-radius:10px;padding:4px}",
-      ".v52l-layout-btn{background:transparent;color:#c6cede;border:0;border-radius:7px;padding:7px 14px;cursor:pointer;font-size:13px;font-weight:700}",
-      ".v52l-layout-btn.v52l-on{background:#3b82f6;color:#fff}",
+      /* تبويبات الواجهات فوق شاشة البث: شريط كامل العرض، واجهة واحدة بس ظاهرة */
+      ".v52l-layouts{display:flex;gap:6px;background:#1b202c;border:1px solid #2a3040;border-bottom:3px solid #3b82f6;border-radius:12px 12px 0 0;padding:6px 6px 0;margin-bottom:12px;position:sticky;top:0;z-index:5}",
+      ".v52l-layout-btn{flex:1;background:transparent;color:#c6cede;border:1px solid transparent;border-bottom:0;border-radius:9px 9px 0 0;padding:11px 14px;cursor:pointer;font-size:15px;font-weight:800}",
+      ".v52l-layout-btn:hover{background:#232a3a}",
+      ".v52l-layout-btn.v52l-on{background:#3b82f6;color:#fff;border-color:#3b82f6}",
       ".v52l-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}",
       ".v52l-chip{display:inline-flex;gap:6px;align-items:center;background:#1b202c;border:1px solid #2a3040;border-radius:999px;padding:5px 11px;font-size:12px}",
       ".v52l-chip-status{color:#f5b544;font-weight:700}",
@@ -185,21 +187,28 @@
       "واجهات متعددة زي FrameLab — اختار اللي يناسبك، واختيارك بيتحفظ. البث الفعلي محتاج ربط حساب + مفتاح بث."));
     head.appendChild(titleBox);
 
+    root.appendChild(head);
+
+    /* تبويبات فوق شاشة البث: تختار واجهة واحدة، والباقي مش بيظهر تحتها */
     var layouts = el("div", "v52l-layouts");
-    layouts.setAttribute("role", "group");
-    layouts.setAttribute("aria-label", "اختيار واجهة الاستوديو");
-    [["simple", "بسيط"], ["pro", "احترافي"], ["vertical", "عمودي 📱"]].forEach(function (pair) {
-      var b = btn("v52l-layout-btn" + (S.layout === pair[0] ? " v52l-on" : ""), pair[1], function () {
+    layouts.setAttribute("role", "tablist");
+    layouts.setAttribute("aria-label", "واجهات البث — اختار واجهة واحدة");
+    [["simple", "🟢 بسيط"], ["pro", "📺 احترافي"], ["vertical", "📱 عمودي"]].forEach(function (pair) {
+      var selected = S.layout === pair[0];
+      var b = btn("v52l-layout-btn" + (selected ? " v52l-on" : ""), pair[1], function () {
         if (S.layout === pair[0]) return;
         S.layout = pair[0];
         try { localStorage.setItem(LS_LAYOUT, S.layout); } catch (e) { /* تجاهل */ }
         render(host); /* الستريم محفوظ في الحالة وبيتركّب تاني */
       });
-      b.setAttribute("aria-pressed", S.layout === pair[0] ? "true" : "false");
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", selected ? "true" : "false");
+      b.setAttribute("data-layout", pair[0]);
+      b.id = "v52l-tab-" + pair[0];
       layouts.appendChild(b);
     });
-    head.appendChild(layouts);
-    root.appendChild(head);
+    root.appendChild(layouts);
+    root.setAttribute("data-active-layout", S.layout);
 
     /* ---------- شرائح المنصات (حالة صادقة) ---------- */
     var chips = el("div", "v52l-chips");
