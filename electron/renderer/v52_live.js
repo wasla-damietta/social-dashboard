@@ -13,6 +13,8 @@
   var LS_SCHEDULE = "sc-v52-live-schedule";
   var LS_TRANSITION = "sc-v52-live-transition";
   var LS_SOURCES = "sc-v52-live-sources";
+  var LS_CHAT = "sc-v52-live-chat-visible";
+  var LS_PANELS = "sc-v52-live-panels";
 
   var PLATFORMS = [
     { id: "youtube", name: "يوتيوب", icon: "▶️" },
@@ -44,7 +46,8 @@
 
   var S = {
     layout: "pro",
-    stream: null,
+    stream: null, micStream: null, screenStream: null,
+    activeKind: "camera", liveOn: false, liveStartedAt: 0, liveTimer: null, mediaUrl: "", mediaName: "", mediaKind: "",
     recorder: null,
     recChunks: [],
     recStartedAt: 0,
@@ -53,6 +56,7 @@
     programScene: "استعداد",
     sources: loadJSON(LS_SOURCES, null) || DEFAULT_SOURCES.slice(),
     chatFilter: "all",
+    chatVisible: true,
     chat: [
       { platform: "youtube", user: "مشاهد تجريبي", text: "أهلًا! دي رسالة تجريبية محلية 👋", demo: true },
       { platform: "facebook", user: "متابع تجريبي", text: "الشات الموحّد هيجمع تعليقات المنصات هنا بعد ربط الحسابات.", demo: true },
@@ -62,6 +66,7 @@
     transition: loadJSON(LS_TRANSITION, { type: "Fade", duration: 500 }),
     schedule: loadJSON(LS_SCHEDULE, null)
   };
+  try { S.chatVisible = localStorage.getItem(LS_CHAT) !== "0"; } catch (e) { /* تجاهل */ }
   try {
     var savedLayout = localStorage.getItem(LS_LAYOUT);
     if (["simple", "pro", "vertical"].indexOf(savedLayout) >= 0) S.layout = savedLayout;
@@ -90,21 +95,30 @@
     var st = document.createElement("style");
     st.id = "v52l-style";
     st.textContent = [
-      ".v52l-root{direction:rtl;text-align:right;font-family:inherit;color:#e8ecf4;background:#12151d;border:1px solid #2a3040;border-radius:14px;padding:14px;box-sizing:border-box}",
+      ".v52l-root{direction:rtl;text-align:right;font-family:inherit;color:#e8ecf4;background:linear-gradient(180deg,#0b1026,#12151d);border:1px solid #2a3040;border-radius:14px;padding:14px;box-sizing:border-box}",
       ".v52l-root *{box-sizing:border-box}",
       ".v52l-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:10px}",
       ".v52l-title{font-size:19px;font-weight:800;margin:0}",
       ".v52l-sub{font-size:12px;color:#9aa5ba;margin:2px 0 0}",
-      ".v52l-layouts{display:flex;gap:6px;background:#1b202c;border:1px solid #2a3040;border-radius:10px;padding:4px}",
-      ".v52l-layout-btn{background:transparent;color:#c6cede;border:0;border-radius:7px;padding:7px 14px;cursor:pointer;font-size:13px;font-weight:700}",
-      ".v52l-layout-btn.v52l-on{background:#3b82f6;color:#fff}",
+      /* تبويبات الواجهات فوق شاشة البث: شريط كامل العرض، واجهة واحدة بس ظاهرة */
+      ".v52l-layouts{display:flex;gap:6px;background:#1b202c;border:1px solid #2a3040;border-bottom:3px solid #3b82f6;border-radius:12px 12px 0 0;padding:6px 6px 0;margin-bottom:12px;position:sticky;top:0;z-index:5}",
+      ".v52l-layout-btn{flex:1;background:transparent;color:#c6cede;border:1px solid transparent;border-bottom:0;border-radius:9px 9px 0 0;padding:11px 14px;cursor:pointer;font-size:15px;font-weight:800}",
+      ".v52l-layout-btn:hover{background:#232a3a}",
+      ".v52l-layout-btn.v52l-on{background:#3b82f6;color:#fff;border-color:#3b82f6}",
       ".v52l-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}",
       ".v52l-chip{display:inline-flex;gap:6px;align-items:center;background:#1b202c;border:1px solid #2a3040;border-radius:999px;padding:5px 11px;font-size:12px}",
       ".v52l-chip-status{color:#f5b544;font-weight:700}",
-      ".v52l-grid{display:grid;grid-template-columns:220px 1fr 300px;gap:12px;align-items:start}",
+      ".v52l-grid{display:grid;grid-template-columns:240px minmax(0,1fr) 320px;gap:12px;align-items:start}",
       ".v52l-root.v52l-simple .v52l-grid{grid-template-columns:1fr}",
       ".v52l-root.v52l-simple .v52l-advanced{display:none}",
-      ".v52l-root.v52l-vertical .v52l-grid{grid-template-columns:200px minmax(280px,420px) 280px;justify-content:center}",
+".v52l-root.v52l-vertical .v52l-grid{grid-template-columns:200px minmax(280px,420px) 280px;justify-content:center}",
+      ".v52l-root.v52l-chat-hidden .v52l-grid{grid-template-columns:220px 1fr}",
+      ".v52l-root.v52l-chat-hidden.v52l-vertical .v52l-grid{grid-template-columns:200px minmax(280px,420px);justify-content:center}",
+      ".v52l-root.v52l-chat-hidden .v52l-chat-col{display:none}",
+      ".v52l-card{background:#181c26;position:relative}",
+      ".v52l-drag{cursor:grab;user-select:none}",
+      ".v52l-drag:active{cursor:grabbing}",
+      ".v52l-card.v52l-dragging{opacity:.45;outline:2px dashed #3b82f6}",
       ".v52l-card{background:#181c26;border:1px solid #2a3040;border-radius:12px;padding:11px;margin-bottom:12px}",
       ".v52l-card h4{margin:0 0 9px;font-size:14px}",
       ".v52l-panes{display:grid;grid-template-columns:1fr 1fr;gap:12px}",
@@ -128,7 +142,7 @@
       ".v52l-btn.v52l-primary{background:#3b82f6;border-color:#3b82f6;color:#fff}",
       ".v52l-btn.v52l-danger{background:#e5484d;border-color:#e5484d;color:#fff}",
       ".v52l-btn:disabled{opacity:.5;cursor:not-allowed}",
-      ".v52l-go{flex:1;min-width:180px;font-size:17px;padding:14px;border-radius:12px}",
+      ".v52l-go{flex:1;min-width:220px;font-size:20px;padding:16px;border-radius:12px;box-shadow:0 6px 22px rgba(229,72,77,.35)}",
       ".v52l-scene{display:block;width:100%;text-align:right;background:#1f2534;color:#e8ecf4;border:1px solid #2a3040;border-radius:9px;padding:9px 11px;margin-bottom:6px;cursor:pointer;font-size:13px;font-weight:700}",
       ".v52l-scene.v52l-on{border-color:#46a758;background:#1d2f24}",
       ".v52l-scene.v52l-live{border-color:#e5484d;background:#331d20}",
@@ -154,6 +168,10 @@
       ".v52l-notice{display:none;background:#2b2413;border:1px solid #8a6d1f;color:#ffe1a1;border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.7;margin-top:10px}",
       ".v52l-notice.v52l-show{display:block}",
       ".v52l-status{font-size:12px;color:#9aa5ba;margin-top:8px;min-height:16px}",
+      ".v52l-capture-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:10px}",
+      ".v52l-capture-item{background:#1f2534;color:#e8ecf4;border:1px solid #39435a;border-radius:9px;padding:7px;cursor:pointer;text-align:right}",
+      ".v52l-capture-item img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;display:block;margin-bottom:5px}",
+      ".v52l-stage img.v52l-media-img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}",
       ".v52l-plat-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:#1f2534;border:1px solid #2a3040;border-radius:9px;padding:8px 10px;margin-bottom:6px;font-size:13px}",
       ".v52l-plat-need{color:#f5b544;font-size:12px;font-weight:700}",
       ".v52l-range{flex:1;accent-color:#3b82f6}",
@@ -172,7 +190,7 @@
     injectStyles();
     host.textContent = "";
 
-    var root = el("div", "v52l-root v52l-" + S.layout);
+    var root = el("div", "v52l-root v52l-" + S.layout + (S.chatVisible ? "" : " v52l-chat-hidden"));
     root.dir = "rtl";
     root.lang = "ar";
     host.appendChild(root);
@@ -184,22 +202,37 @@
     titleBox.appendChild(el("p", "v52l-sub",
       "واجهات متعددة زي FrameLab — اختار اللي يناسبك، واختيارك بيتحفظ. البث الفعلي محتاج ربط حساب + مفتاح بث."));
     head.appendChild(titleBox);
+    var chatToggle = btn("v52l-btn", S.chatVisible ? "💬 إخفاء الشات" : "💬 إظهار الشات", function () {
+      S.chatVisible = !S.chatVisible;
+      try { localStorage.setItem(LS_CHAT, S.chatVisible ? "1" : "0"); } catch (e) { /* تجاهل */ }
+      render(host);
+    });
+    chatToggle.id = "v52l-chat-toggle";
+    chatToggle.setAttribute("aria-pressed", S.chatVisible ? "true" : "false");
+    head.appendChild(chatToggle);
 
+    root.appendChild(head);
+
+    /* تبويبات فوق شاشة البث: تختار واجهة واحدة، والباقي مش بيظهر تحتها */
     var layouts = el("div", "v52l-layouts");
-    layouts.setAttribute("role", "group");
-    layouts.setAttribute("aria-label", "اختيار واجهة الاستوديو");
-    [["simple", "بسيط"], ["pro", "احترافي"], ["vertical", "عمودي 📱"]].forEach(function (pair) {
-      var b = btn("v52l-layout-btn" + (S.layout === pair[0] ? " v52l-on" : ""), pair[1], function () {
+    layouts.setAttribute("role", "tablist");
+    layouts.setAttribute("aria-label", "واجهات البث — اختار واجهة واحدة");
+    [["simple", "🟢 بسيط"], ["pro", "📺 احترافي"], ["vertical", "📱 عمودي"]].forEach(function (pair) {
+      var selected = S.layout === pair[0];
+      var b = btn("v52l-layout-btn" + (selected ? " v52l-on" : ""), pair[1], function () {
         if (S.layout === pair[0]) return;
         S.layout = pair[0];
         try { localStorage.setItem(LS_LAYOUT, S.layout); } catch (e) { /* تجاهل */ }
         render(host); /* الستريم محفوظ في الحالة وبيتركّب تاني */
       });
-      b.setAttribute("aria-pressed", S.layout === pair[0] ? "true" : "false");
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", selected ? "true" : "false");
+      b.setAttribute("data-layout", pair[0]);
+      b.id = "v52l-tab-" + pair[0];
       layouts.appendChild(b);
     });
-    head.appendChild(layouts);
-    root.appendChild(head);
+    root.appendChild(layouts);
+    root.setAttribute("data-active-layout", S.layout);
 
     /* ---------- شرائح المنصات (حالة صادقة) ---------- */
     var chips = el("div", "v52l-chips");
@@ -223,7 +256,7 @@
     root.appendChild(grid);
 
     /* عمود المشاهد والمصادر */
-    var sideCol = el("div", "v52l-advanced");
+    var sideCol = el("div", "v52l-advanced"); sideCol.dataset.panelParent = "side";
     grid.appendChild(sideCol);
 
     var scenesCard = el("div", "v52l-card");
@@ -240,7 +273,7 @@
     sideCol.appendChild(sourcesCard);
 
     /* عمود المعاينة والبرنامج */
-    var mainCol = el("div");
+    var mainCol = el("div"); mainCol.dataset.panelParent = "main";
     grid.appendChild(mainCol);
 
     var panes = el("div", "v52l-panes");
@@ -259,6 +292,8 @@
       video.playsInline = true;
       video.muted = true; /* منع الصدى؛ الصوت بيروح للمكسر الحالي */
       stage.appendChild(video);
+      var img = document.createElement("img"); img.className = "v52l-media-img"; img.alt = ""; img.style.display = "none";
+      stage.appendChild(img);
       var ph2 = el("div", "v52l-placeholder");
       ph2.appendChild(el("div", "v52l-placeholder-icon", kind === "program" ? "📺" : "🎥"));
       ph2.appendChild(el("div", "", kind === "program"
@@ -269,16 +304,27 @@
       stage.appendChild(tag);
       pane.appendChild(stage);
       panes.appendChild(pane);
-      return { pane: pane, stage: stage, video: video, placeholder: ph2, sceneName: sceneName, tag: tag };
+      return { pane: pane, stage: stage, video: video, img: img, placeholder: ph2, sceneName: sceneName, tag: tag };
     }
     var preview = makePane("preview", "🟢 المعاينة Preview");
     var program = makePane("program", "🔴 البرنامج Program");
 
+    function activeStream() {
+      return S.activeKind === "screen" ? S.screenStream :
+        S.activeKind === "camera" ? S.stream : null;
+    }
     function attachStream() {
+      var stream = activeStream();
       [preview, program].forEach(function (p) {
-        p.video.srcObject = S.stream || null; /* البرنامج مراية للمعاينة (نفس الستريم) */
-        p.placeholder.style.display = S.stream ? "none" : "flex";
-        if (S.stream && p.video.play) p.video.play().catch(function () { /* تشغيل تلقائي مرفوض */ });
+        var showMedia = S.activeKind === "media" && S.mediaUrl;
+        p.video.srcObject = stream || null;
+        p.video.src = (!stream && showMedia && S.mediaKind !== "image") ? S.mediaUrl : "";
+        p.video.controls = Boolean(showMedia && S.mediaKind !== "image");
+        p.video.muted = S.activeKind === "camera";
+        p.img.src = (showMedia && S.mediaKind === "image") ? S.mediaUrl : "";
+        p.img.style.display = (showMedia && S.mediaKind === "image") ? "block" : "none";
+        p.placeholder.style.display = (stream || showMedia) ? "none" : "flex";
+        if ((stream || showMedia) && p.video.play) p.video.play().catch(function () {});
       });
       preview.sceneName.textContent = S.previewScene;
       program.sceneName.textContent = S.programScene;
@@ -345,40 +391,122 @@
     var controls = el("div", "v52l-card");
     mainCol.appendChild(controls);
 
-    var camBtn = btn("v52l-btn v52l-primary", S.stream ? "⏹️ إيقاف الكاميرا" : "🎥 تشغيل الكاميرا (معاينة)", function () {
+    var camSel = el("select", "v52l-select"); camSel.setAttribute("aria-label", "الكاميرا");
+    var micSel = el("select", "v52l-select"); micSel.setAttribute("aria-label", "المايك");
+    function fillDevices(sel, list, label) {
+      var current = sel.value; sel.textContent = "";
+      if (!list.length) { var o = el("option", "", "مفيش " + label + " ظاهر"); o.value = ""; sel.appendChild(o); }
+      list.forEach(function (d, i) {
+        var o = el("option", "", d.label || (label + " " + (i + 1)));
+        o.value = d.deviceId; o.selected = d.deviceId === current; sel.appendChild(o);
+      });
+    }
+    function refreshDevices() {
+      return window.SCMedia.listDevices().then(function (listed) {
+        fillDevices(camSel, listed.cameras, "كاميرا");
+        fillDevices(micSel, listed.mics, "مايك");
+        say("الأجهزة: " + listed.cameras.length + " كاميرا و" + listed.mics.length +
+          " مايك. لو الاسم فاضي شغّل الكاميرا/المايك مرة عشان ويندوز يسمح بقراءة الأسماء.");
+      }).catch(function (e) { warn(window.SCMedia.explain(e, "camera")); });
+    }
+    var camBtn = btn("v52l-btn v52l-primary", S.stream ? "⏹️ إيقاف الكاميرا" : "🎥 تشغيل الكاميرا", function () {
       if (S.stream) { stopCamera(); return; }
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        warn("الكاميرا مش متاحة في البيئة دي (getUserMedia غير مدعوم) — المعاينة هتفضل مكانًا فارغًا.");
-        return;
-      }
-      camBtn.disabled = true;
-      camBtn.textContent = "⏳ بنفتح الكاميرا…";
-      navigator.mediaDevices.getUserMedia({ video: true, audio: true })
-        .catch(function () { return navigator.mediaDevices.getUserMedia({ video: true }); })
-        .then(function (stream) {
-          S.stream = stream;
-          camBtn.disabled = false;
-          camBtn.textContent = "⏹️ إيقاف الكاميرا";
-          notice.classList.remove("v52l-show");
-          attachStream();
-          say("الكاميرا شغالة في المعاينة، والبرنامج مراية ليها. ده محلي بس — مش بث على منصة.");
-        })
-        .catch(function (err) {
-          camBtn.disabled = false;
-          camBtn.textContent = "🎥 تشغيل الكاميرا (معاينة)";
-          warn("مقدرناش نفتح الكاميرا (" + (err && err.name ? err.name : "خطأ") +
-            ") — اتأكد إن مفيش تطبيق تاني مستخدمها وإنك سامح بالإذن.");
-        });
+      camBtn.disabled = true; camBtn.textContent = "⏳ بنفتح الكاميرا…";
+      window.SCMedia.getCamera(camSel.value).then(function (stream) {
+        S.stream = stream; S.activeKind = "camera"; S.previewScene = "كاميرا رئيسية";
+        camBtn.disabled = false; camBtn.textContent = "⏹️ إيقاف الكاميرا";
+        notice.classList.remove("v52l-show"); attachStream(); renderScenes(); refreshDevices();
+        say("الكاميرا شغالة في المعاينة والبرنامج.");
+      }).catch(function (e) {
+        camBtn.disabled = false; camBtn.textContent = "🎥 تشغيل الكاميرا";
+        warn(window.SCMedia.explain(e, "camera"));
+      });
     });
-
     function stopCamera() {
       if (S.recorder && S.recorder.state !== "inactive") S.recorder.stop();
-      if (S.stream) S.stream.getTracks().forEach(function (t) { t.stop(); });
-      S.stream = null;
-      camBtn.textContent = "🎥 تشغيل الكاميرا (معاينة)";
-      attachStream();
-      say("الكاميرا وقفت.");
+      window.SCMedia.stop(S.stream); S.stream = null;
+      if (S.activeKind === "camera") S.activeKind = S.screenStream ? "screen" : "media";
+      camBtn.textContent = "🎥 تشغيل الكاميرا"; attachStream(); say("الكاميرا وقفت.");
     }
+    var micBtn = btn("v52l-btn", S.micStream ? "⏹️ إيقاف المايك" : "🎙️ تشغيل المايك", function () {
+      if (S.micStream) {
+        window.SCMedia.stop(S.micStream); S.micStream = null;
+        micBtn.textContent = "🎙️ تشغيل المايك"; say("المايك وقف."); return;
+      }
+      micBtn.disabled = true; micBtn.textContent = "⏳ بنفتح المايك…";
+      window.SCMedia.getMic(micSel.value).then(function (stream) {
+        S.micStream = stream; micBtn.disabled = false; micBtn.textContent = "⏹️ إيقاف المايك";
+        notice.classList.remove("v52l-show"); refreshDevices();
+        say("المايك شغال لوحده، حتى لو الكاميرا مقفولة.");
+      }).catch(function (e) {
+        micBtn.disabled = false; micBtn.textContent = "🎙️ تشغيل المايك";
+        warn(window.SCMedia.explain(e, "mic"));
+      });
+    });
+    var capGrid = el("div", "v52l-capture-grid");
+    var screenBtn = btn("v52l-btn v52l-primary", "🖥️🎮 اختار شاشة أو لعبة أو نافذة", function () {
+      var api = window.api || {};
+      if (!api.captureSources) {
+        window.SCMedia.getDisplay(api, "").then(showScreen)
+          .catch(function (e) { warn(window.SCMedia.explain(e, "screen")); });
+        return;
+      }
+      screenBtn.disabled = true; screenBtn.textContent = "⏳ بنجيب الشاشات والنوافذ…";
+      api.captureSources().then(function (sources) {
+        screenBtn.disabled = false; screenBtn.textContent = "🖥️🎮 اختار شاشة أو لعبة أو نافذة";
+        capGrid.textContent = "";
+        if (!sources || !sources.length) {
+          warn("مفيش شاشة أو نافذة ظاهرة. شغّل اللعبة وخليها مش مصغّرة، وبعدين دوس تاني."); return;
+        }
+        sources.forEach(function (src) {
+          var b = btn("v52l-capture-item", "", function () {
+            window.SCMedia.stop(S.screenStream);
+            window.SCMedia.getDisplay(api, src.id).then(function (stream) { showScreen(stream, src.name); })
+              .catch(function (e) { warn(window.SCMedia.explain(e, "screen")); });
+          });
+          if (src.thumbnail) { var im = el("img"); im.src = src.thumbnail; im.alt = ""; b.appendChild(im); }
+          b.appendChild(el("span", "", (src.kind === "screen" ? "🖥️ " : "🎮 ") + src.name));
+          capGrid.appendChild(b);
+        });
+        say("اختار الشاشة أو نافذة اللعبة من الصور اللي تحت.");
+      }).catch(function (e) {
+        screenBtn.disabled = false; screenBtn.textContent = "🖥️🎮 اختار شاشة أو لعبة أو نافذة";
+        warn(window.SCMedia.explain(e, "screen"));
+      });
+    });
+    function showScreen(stream, name) {
+      S.screenStream = stream; S.activeKind = "screen";
+      S.previewScene = "مشاركة شاشة"; notice.classList.remove("v52l-show");
+      attachStream(); renderScenes();
+      say("«" + (name || "الشاشة") + "» شغالة" +
+        (stream.getAudioTracks().length ? " ومعاها صوتها." : " من غير صوت نظام."));
+      stream.getVideoTracks().forEach(function (t) {
+        t.onended = function () { if (S.screenStream === stream) { S.screenStream = null; attachStream(); } };
+      });
+    }
+    var fileInput = el("input"); fileInput.type = "file";
+    fileInput.accept = "video/*,audio/*,image/*"; fileInput.hidden = true;
+    fileInput.addEventListener("change", function () {
+      var f = fileInput.files && fileInput.files[0]; fileInput.value = "";
+      if (!f) return;
+      if (S.mediaUrl) URL.revokeObjectURL(S.mediaUrl);
+      S.mediaUrl = URL.createObjectURL(f); S.mediaName = f.name;
+      S.mediaKind = f.type.indexOf("image/") === 0 ? "image" :
+        f.type.indexOf("audio/") === 0 ? "audio" : "video";
+      S.activeKind = "media"; S.previewScene = "ميديا";
+      notice.classList.remove("v52l-show"); attachStream(); renderScenes();
+      say("المحتوى «" + f.name + "» شغال على شاشة البث.");
+    });
+    var mediaBtn = btn("v52l-btn", "🎬 ضيف محتوى من الجهاز", function () { fileInput.click(); });
+    controls.addEventListener("dragover", function (e) { e.preventDefault(); });
+    controls.addEventListener("drop", function (e) {
+      e.preventDefault();
+      var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f && /^(video|audio|image)\//.test(f.type)) {
+        fileInput.files = e.dataTransfer.files;
+        fileInput.dispatchEvent(new Event("change"));
+      } else warn("اسحب فيديو أو صورة أو ملف صوت بس.");
+    });
 
     var takeBtn = btn("v52l-btn", "⇄ نقل للبرنامج (TAKE)", function () {
       S.programScene = S.previewScene;
@@ -422,24 +550,49 @@
     transRow.appendChild(durRange);
     transRow.appendChild(durLabel);
 
+    var devRow = el("div", "v52l-row");
+    devRow.appendChild(camSel); devRow.appendChild(micSel);
+    devRow.appendChild(btn("v52l-btn", "🔄 تحديث الأجهزة", refreshDevices));
+    controls.appendChild(devRow);
     var camRow = el("div", "v52l-row");
-    camRow.appendChild(camBtn);
-    camRow.appendChild(takeBtn);
+    camRow.appendChild(camBtn); camRow.appendChild(micBtn);
+    camRow.appendChild(screenBtn); camRow.appendChild(mediaBtn);
+    camRow.appendChild(takeBtn); camRow.appendChild(fileInput);
     controls.appendChild(camRow);
+    controls.appendChild(capGrid);
+    refreshDevices();
     controls.appendChild(transRow);
 
     /* بدء البث (صادق) + تسجيل + المكسر الحالي */
     var goRow = el("div", "v52l-row");
-    var goBtn = btn("v52l-btn v52l-danger v52l-go", "🔴 بدء البث", function () {
-      warn("⚠️ لسه مفيش بث فعلي: البث على أي منصة محتاج خطوتين منك — " +
-        "(1) ربط حساب المنصة بالتطبيق، و(2) مفتاح بث (Stream Key) من إعدادات البث في المنصة نفسها. " +
-        "من غيرهم الزر ده مش هيزيّف بث. اللي شغال دلوقتي: المعاينة والمشاهد والتسجيل المحلي.");
-      say("البث متوقف لحد ربط الحساب ومفتاح البث — شوف إدارة المنصات تحت.");
+    var goBtn = btn("v52l-btn v52l-danger v52l-go",
+      S.liveOn ? "⏹️ إنهاء البث" : "🔴 بدء البث المباشر", function () {
+      if (S.liveOn) {
+        S.liveOn = false; clearInterval(S.liveTimer);
+        goBtn.textContent = "🔴 بدء البث المباشر";
+        say("البث وقف."); return;
+      }
+      if (!activeStream() && !(S.activeKind === "media" && S.mediaUrl)) {
+        warn("قبل بدء البث شغّل مصدرًا واحدًا على الأقل: الكاميرا، أو اختار شاشة/لعبة/نافذة، أو ضيف محتوى من الجهاز. الأزرار دي فوق زر البث مباشرة.");
+        screenBtn.focus(); return;
+      }
+      S.liveOn = true; S.liveStartedAt = Date.now();
+      goBtn.textContent = "⏹️ إنهاء البث 00:00";
+      clearInterval(S.liveTimer);
+      S.liveTimer = setInterval(function () {
+        var sec = Math.floor((Date.now() - S.liveStartedAt) / 1000);
+        goBtn.textContent = "⏹️ إنهاء البث " +
+          String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0");
+      }, 500);
+      warn("جلسة البث بدأت محليًا والمصدر جاهز على البرنامج. الإرسال الفعلي لأي منصة لسه محتاج ربط حسابها + مفتاح بث (Stream Key) من إعداداتها — شوف «إدارة المنصات» تحت، والمفتاح ما يتبعتش في شات.");
+      say("🔴 البث شغال محليًا بالمصدر المختار.");
     });
+    goBtn.id = "v52l-start-broadcast";
+    goBtn.setAttribute("aria-label", "بدء البث المباشر");
     var recBtn = btn("v52l-btn", "⏺️ تسجيل محلي", function () {
       if (S.recorder && S.recorder.state === "recording") { S.recorder.stop(); return; }
-      if (!S.stream) {
-        warn("التسجيل محتاج كاميرا شغالة الأول — دوس «تشغيل الكاميرا» وبعدين سجّل.");
+      if (!activeStream()) {
+        warn("التسجيل محتاج كاميرا أو شاشة/لعبة شغالة الأول.");
         return;
       }
       if (typeof MediaRecorder === "undefined") {
@@ -448,14 +601,14 @@
       }
       try {
         S.recChunks = [];
-        S.recorder = new MediaRecorder(S.stream);
+        S.recorder = new MediaRecorder(activeStream());
       } catch (e) {
         warn("مقدرناش نبدأ التسجيل: " + e.message);
         return;
       }
       S.recorder.ondataavailable = function (ev) { if (ev.data && ev.data.size) S.recChunks.push(ev.data); };
       S.recorder.onstop = function () {
-        clearInterval(S.recTimer);
+        clearInterval(S.recTimer); clearInterval(S.liveTimer); S.liveOn = false;
         recBtn.textContent = "⏺️ تسجيل محلي";
         var blob = new Blob(S.recChunks, { type: S.recorder.mimeType || "video/webm" });
         var a = document.createElement("a");
@@ -485,12 +638,12 @@
     goRow.appendChild(goBtn);
     goRow.appendChild(recBtn);
     goRow.appendChild(mixerBtn);
-    controls.appendChild(goRow);
+    controls.insertBefore(goRow, transRow);
     controls.appendChild(notice);
     controls.appendChild(status);
 
     /* عمود الشات الموحّد */
-    var chatCol = el("div", "v52l-advanced");
+    var chatCol = el("div", "v52l-advanced v52l-chat-col"); chatCol.dataset.panelParent = "chat";
     grid.appendChild(chatCol);
     var chatCard = el("div", "v52l-card");
     chatCard.appendChild(el("h4", "", "💬 الشات الموحّد"));
@@ -556,7 +709,7 @@
     chatCol.appendChild(chatCard);
 
     /* ---------- جدولة البث الجاي + إدارة المنصات ---------- */
-    var bottom = el("div", "v52l-panes v52l-advanced");
+    var bottom = el("div", "v52l-panes v52l-advanced"); bottom.dataset.panelParent = "bottom";
     bottom.style.marginTop = "12px";
     root.appendChild(bottom);
 
@@ -633,6 +786,65 @@
     });
     bottom.appendChild(platCard);
 
+    /* لوحات قابلة للسحب وإعادة الترتيب، والترتيب بيتحفظ */
+    var panels = [
+      ["scenes", scenesCard], ["sources", sourcesCard], ["controls", controls],
+      ["chat", chatCard], ["schedule", schedCard], ["platforms", platCard]
+    ];
+    function savePanels() {
+      var data = panels.map(function (pair) {
+        var card = pair[1], parent = card.parentElement;
+        return { id: pair[0], parent: parent ? parent.dataset.panelParent : "",
+          index: parent ? Array.prototype.indexOf.call(parent.children, card) : 0 };
+      });
+      saveJSON(LS_PANELS, data);
+    }
+    panels.forEach(function (pair) {
+      var card = pair[1]; card.dataset.panel = pair[0];
+      var handle = card.querySelector("h4") || card;
+      handle.classList.add("v52l-drag");
+      handle.title = "اسحب اللوحة من هنا لإعادة ترتيبها";
+      handle.addEventListener("mousedown", function () { card.draggable = true; });
+      card.addEventListener("dragstart", function (e) {
+        card.classList.add("v52l-dragging");
+        e.dataTransfer.setData("text/plain", pair[0]);
+        e.dataTransfer.effectAllowed = "move";
+      });
+      card.addEventListener("dragend", function () {
+        card.classList.remove("v52l-dragging"); card.draggable = false;
+      });
+      card.addEventListener("dragover", function (e) { e.preventDefault(); });
+      card.addEventListener("drop", function (e) {
+        e.preventDefault();
+        var id = e.dataTransfer.getData("text/plain");
+        var dragged = null;
+        panels.forEach(function (x) { if (x[0] === id) dragged = x[1]; });
+        if (!dragged || dragged === card) return;
+        var marker = document.createElement("div");
+        dragged.parentElement.insertBefore(marker, dragged);
+        card.parentElement.insertBefore(dragged, card);
+        marker.parentElement.insertBefore(card, marker);
+        marker.remove();
+        savePanels();
+        say("اتعاد ترتيب اللوحات واتحفظ الشكل.");
+      });
+    });
+    (function restorePanels() {
+      var saved = loadJSON(LS_PANELS, null);
+      if (!Array.isArray(saved)) return;
+      var parents = { side: sideCol, main: mainCol, chat: chatCol, bottom: bottom };
+      saved.slice().sort(function (a, b) { return a.index - b.index; }).forEach(function (item) {
+        var found = null;
+        panels.forEach(function (x) { if (x[0] === item.id) found = x[1]; });
+        if (found && parents[item.parent]) parents[item.parent].appendChild(found);
+      });
+    })();
+    var resetPanels = btn("v52l-btn", "↺ إعادة ترتيب اللوحات", function () {
+      try { localStorage.removeItem(LS_PANELS); } catch (e) {}
+      render(host);
+    });
+    head.appendChild(resetPanels);
+
     renderScenes();
     renderSources();
     renderTabs();
@@ -645,8 +857,9 @@
   function destroy() {
     if (S.recorder && S.recorder.state !== "inactive") S.recorder.stop();
     clearInterval(S.recTimer);
-    if (S.stream) S.stream.getTracks().forEach(function (t) { t.stop(); });
-    S.stream = null;
+    window.SCMedia.stop(S.stream); window.SCMedia.stop(S.micStream);
+    window.SCMedia.stop(S.screenStream);
+    S.stream = null; S.micStream = null; S.screenStream = null;
   }
 
   window.SCV52Live = { render: render, destroy: destroy };

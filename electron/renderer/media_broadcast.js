@@ -286,7 +286,8 @@
     const micSel = el("select"); micSel.title = "المايك";
     const refreshDevices = async () => {
       try {
-        const devices = await navigator.mediaDevices.enumerateDevices();
+        const listed = await window.SCMedia.listDevices();
+        const devices = listed.cameras.concat(listed.mics);
         const fill = (sel, kind, saved, fallback) => {
           sel.innerHTML = "";
           const list = devices.filter((d) => d.kind === kind);
@@ -299,7 +300,7 @@
         };
         fill(camSel, "videoinput", cfg.cameraId, "كاميرا");
         fill(micSel, "audioinput", cfg.micId, "مايك");
-      } catch (e) { say("مش قادر أقرأ الأجهزة: " + e.message); }
+      } catch (e) { say(window.SCMedia.explain(e, "camera")); }
     };
     const camBtn = el("button", "primary", "📷 شغّل الكاميرا والمايك");
     camBtn.addEventListener("click", async () => {
@@ -307,18 +308,17 @@
         if (M.camStream) M.camStream.getTracks().forEach((t) => t.stop());
         if (M.micStream) M.micStream.getTracks().forEach((t) => t.stop());
         cfg.cameraId = camSel.value; cfg.micId = micSel.value; saveCfg();
-        M.camStream = await navigator.mediaDevices.getUserMedia({
-          video: cfg.cameraId ? { deviceId: { exact: cfg.cameraId } } : true, audio: false });
-        camVideo.srcObject = M.camStream; await camVideo.play();
-        M.micStream = await navigator.mediaDevices.getUserMedia({
-          audio: cfg.micId ? { deviceId: { exact: cfg.micId } } : true, video: false });
-        attachMicAnalyser(M.micStream);
+        const errors = [];
+        try { M.camStream = await window.SCMedia.getCamera(cfg.cameraId);
+          camVideo.srcObject = M.camStream; await camVideo.play();
+        } catch (e) { errors.push(window.SCMedia.explain(e, "camera")); }
+        try { M.micStream = await window.SCMedia.getMic(cfg.micId);
+          attachMicAnalyser(M.micStream);
+        } catch (e) { errors.push(window.SCMedia.explain(e, "mic")); }
         await refreshDevices();
-        say("الكاميرا والمايك شغالين واتحفظ اختيارك للمرة الجاية.");
-      } catch (e) {
-        say("الكاميرا/المايك ما اشتغلوش: " + e.message +
-            " — اسمح للتطبيق بالكاميرا والمايك من إعدادات ويندوز ← الخصوصية، واقفل أي برنامج تاني مستخدم الكاميرا.");
-      }
+        say(errors.length ? errors.join(" ") :
+          "الكاميرا والمايك شغالين واتحفظ اختيارك للمرة الجاية.");
+      } catch (e) { say(window.SCMedia.explain(e, "camera")); }
     });
     const muteBtn = el("button", "", "🔇 كتم المايك");
     muteBtn.addEventListener("click", () => toggleMute());
@@ -328,7 +328,10 @@
       muteBtn.textContent = M.micMuted ? "🎙️ تشغيل المايك" : "🔇 كتم المايك";
       say(M.micMuted ? "المايك مكتوم." : "المايك شغال.");
     }
-    devRow.append(camSel, micSel, camBtn, muteBtn);
+    const refreshBtn = el("button", "", "🔄 تحديث الأجهزة");
+    refreshBtn.addEventListener("click", async () => { await refreshDevices();
+      say("اتحدثت قائمة الكاميرات والمايكات. لو الاسم فاضي شغّل الكاميرا مرة عشان ويندوز يسمح بقراءة الأسماء."); });
+    devRow.append(camSel, micSel, refreshBtn, camBtn, muteBtn);
     srcCard.appendChild(devRow);
 
     const capRow = el("div", "bb-row");
@@ -346,19 +349,18 @@
           b.appendChild(el("span", "", (s.kind === "screen" ? "🖥️ " : "🎮 ") + s.name));
           b.addEventListener("click", async () => {
             try {
-              await api.captureSelect(s.id);
               if (M.screenStream) M.screenStream.getTracks().forEach((t) => t.stop());
-              M.screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+              M.screenStream = await window.SCMedia.getDisplay(api, s.id);
               screenVideo.srcObject = M.screenStream; await screenVideo.play();
               setScene("game");
               say("«" + s.name + "» شغالة في مشهد اللعبة/الشاشة" +
                   (M.screenStream.getAudioTracks().length ? " ومعاها صوتها." : " من غير صوت نظام."));
-            } catch (e) { say("مشاركة الشاشة/اللعبة فشلت: " + e.message); }
+            } catch (e) { say(window.SCMedia.explain(e, "screen")); }
           });
           capGrid.appendChild(b);
         }
         say("اختار الشاشة أو نافذة اللعبة اللي عايز تبثها.");
-      } catch (e) { say("مش قادر أعرض المصادر: " + e.message); }
+      } catch (e) { say(window.SCMedia.explain(e, "screen")); }
     });
     capRow.appendChild(capBtn);
     srcCard.append(capRow, capGrid);
@@ -400,6 +402,10 @@
       say("اتضافت " + added + " ميديا. دوس على أي واحدة تشتغل فورًا على شاشة البث.");
       if (M.index < 0 && M.items.length) playIndex(0);
     }
+    card.addEventListener("dragover", (e) => e.preventDefault());
+    card.addEventListener("drop", (e) => { e.preventDefault();
+      const files = [...(e.dataTransfer.files || [])].filter((f) => /^(video|audio|image)\//.test(f.type));
+      if (files.length) addFiles(files); else say("اسحب فيديو أو صورة أو ملف صوت بس."); });
     filePicker.addEventListener("change", () => { addFiles([...filePicker.files]); filePicker.value = ""; });
     folderPicker.addEventListener("change", () => { addFiles([...folderPicker.files]); folderPicker.value = ""; });
 
