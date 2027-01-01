@@ -149,7 +149,7 @@
           cardNode.appendChild(guide);
         }
         const actions = el("div", "actions");
-        const go = (section) => document.querySelector('#nav button[data-id="' + section + '"]')?.click();
+        const go = (section) => window.SCSelectSection && window.SCSelectSection(section);
         const connect = el("button", "mini", status === "connected" || status === "configured" ? "إدارة الربط" : "ربط/إعداد");
         connect.addEventListener("click", async () => {
           connect.disabled = true;
@@ -239,7 +239,7 @@
         } else if (result.internalUrl && window.SCOpenUrl) {
           window.SCOpenUrl(result.internalUrl);
         } else if ((result.section || descriptor.section)) {
-          document.querySelector('#nav button[data-id="' + (result.section || descriptor.section) + '"]')?.click();
+          window.SCSelectSection && window.SCSelectSection(result.section || descriptor.section);
         }
       } catch (error) { out.textContent = "تعذر تجهيز الربط: " + error.message; }
       finally { btn.disabled = false; }
@@ -524,10 +524,11 @@
     const head = el("div", "home-head");
     head.appendChild(el("span", "home-ico", "◉"));
     const titles = el("div", "home-titles");
-    titles.appendChild(el("strong", "", "Muse — مدير أدوات الذكاء والمهام"));
-    titles.appendChild(el("span", "muted", "يوزّع المهام على المساعدين والبلجينات والأدوات المربوطة فعلًا في مساحتك"));
+    titles.appendChild(el("strong", "", "المدير العام — تحكم كامل في التطبيق"));
+    titles.appendChild(el("span", "muted", "أوامر صوتية أو كتابية أو برومبت: بث ونشر وربط وبلجينات ومزوّدين ومنصات — والنشر والصرف والحذف بموافقتك"));
     head.appendChild(titles);
     host.appendChild(head);
+    if (window.SCManagerExtras) { try { host.appendChild(window.SCManagerExtras()); } catch (e) {} }
 
     /* مهمة جديدة — الأوركستريتور المحلي */
     const taskCard = el("div", "card task-card");
@@ -854,7 +855,7 @@
       node.appendChild(el("span", "hub-state on", item.id === assistants.active ? "الحالي" : "متاح"));
       node.addEventListener("click", () => {
         if (window.SCOpenAssistant) window.SCOpenAssistant(item.id);
-        else document.querySelector('#nav button[data-id="agents"]')?.click();
+        else window.SCSelectSection && window.SCSelectSection("agents");
       });
       const edge = asstItems.indexOf(item) < Math.ceil(asstItems.length / 2) ? edgeRight : edgeLeft;
       edge.appendChild(node);
@@ -904,7 +905,7 @@
     const head = el("div", "inst-head");
     head.appendChild(el("span", "hub-manager-ico", "◉"));
     const titles = el("div", "inst-titles");
-    titles.appendChild(el("strong", "", "Muse — مدير أدوات الذكاء والمهام"));
+    titles.appendChild(el("strong", "", "المدير العام — تحكم كامل في التطبيق"));
     titles.appendChild(el("span", "muted small", "ياخد طلبك، يخطط، يوزّع على المساعدين، يتابع كل خطوة، ويجمّع النتيجة النهائية"));
     head.appendChild(titles);
     const status = el("span", "chip", "جاهز");
@@ -1103,7 +1104,7 @@
   window.SCOpenClaudeManager = openInstinct;
 
   function openProvider(item) {
-    document.querySelector('#nav button[data-id="providers"]')?.click();
+    window.SCSelectSection && window.SCSelectSection("providers");
     setTimeout(() => {
       const tiles = document.querySelectorAll(".prov-tile");
       for (const tile of tiles) {

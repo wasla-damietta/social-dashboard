@@ -1,7 +1,7 @@
 // واجهة الهيكل: سايدبار + تبديل أقسام + شريط مفضلة للمتصفح الداخلي
 const SECTIONS = [
   { id: "home", label: "الرئيسية", icon: "⌂", group: "الرئيسية" },
-  { id: "hub", label: "Muse — المدير", icon: "✦", group: "مدير Muse" },
+  { id: "hub", label: "المدير العام", icon: "🧠", group: "المدير العام" },
   { id: "agents", label: "قائمة المحادثات", icon: "☰", group: "مدير Muse" },
   { id: "control", label: "لوحة التحكم", icon: "▤", group: "مدير Muse" },
   { id: "content", label: "المحتوى والتقارير", icon: "▤", group: "المحتوى والنشر" },
@@ -10,7 +10,7 @@ const SECTIONS = [
   { id: "assistantPublish", label: "مساعد النشر والأتمتة", icon: "✎", group: "الأتمتة" },
   { id: "media", label: "معرض الصور", icon: "▷", group: "المحتوى والنشر" },
   { id: "proStudio", label: "الاستوديو الاحترافي", icon: "🎬", group: "المحتوى والنشر" },
-  { id: "games", label: "الألعاب والبث", icon: "◈", group: "المحتوى والنشر" },
+  { id: "games", label: "الألعاب وربطها", icon: "◈", group: "المحتوى والنشر" },
   { id: "voiceAssistant", label: "المساعد الصوتي", icon: "🤖", group: "المساعد والبث" },
   { id: "liveStudio", label: "استوديو البث والميكسر", icon: "🎙️", group: "المساعد والبث" },
   { id: "podcast", label: "البودكاست والأصوات", icon: "🎧", group: "المساعد والبث" },
@@ -26,6 +26,19 @@ const SECTIONS = [
   { id: "browser", label: "المتصفح الداخلي للإدارة", icon: "🌐", group: "المتصفح" },
   { id: "settings", label: "الإعدادات", icon: "⚙", group: "الإعدادات" },
 ];
+
+/* إعادة التنظيم v0.1.54: 6 تبويبات رئيسية + المدير العام في القائمة.
+   كل الشاشات القديمة موجودة كتبويبات فرعية فوق، والألعاب داخل تبويب البث. */
+const TABS = [
+  { id: "tab-home", label: "الرئيسية والتحكم", icon: "⌂", sections: ["home", "control", "content", "agents"] },
+  { id: "tab-create", label: "المحتوى والتصميم", icon: "🎨", sections: ["studio", "proStudio", "media", "aiAuto"] },
+  { id: "tab-publish", label: "النشر والأتمتة", icon: "➤", sections: ["publish", "assistantPublish", "platforms"] },
+  { id: "tab-live", label: "البث والألعاب", icon: "📺", sections: ["livePro", "liveStudio", "games", "podcast", "voiceAssistant"] },
+  { id: "tab-link", label: "الربط والبلجينات", icon: "⛓", sections: ["linking", "chatApps", "plugins", "providers"] },
+  { id: "tab-tools", label: "الأدوات والإعدادات", icon: "⚙", sections: ["tools", "meta", "browser", "settings"] },
+];
+const tabOf = (sectionId) => TABS.find((t) => t.sections.includes(sectionId)) || null;
+window.SCTabs = TABS;
 
 const nav = document.getElementById("nav");
 const title = document.getElementById("page-title");
@@ -118,38 +131,45 @@ window.SCSelectSection = (id) => select(id);
 
 function renderNav() {
   nav.innerHTML = "";
-  let lastGroup = "";
-  for (const section of SECTIONS) {
-    if (section.group !== lastGroup) {
-      const label = document.createElement("div");
-      label.className = "nav-group";
-      label.textContent = section.group;
-      nav.appendChild(label);
-      lastGroup = section.group;
-    }
+  const mgr = document.createElement("button");
+  mgr.dataset.id = "hub";
+  mgr.className = "nav-manager" + (active === "hub" ? " active" : "");
+  mgr.innerHTML = '<span class="ico" aria-hidden="true">🧠</span><span>المدير العام</span><span class="nav-manager-dot" title="حالة الاتصالات"></span>';
+  mgr.title = "المدير العام — يتحكم في كل شيء بأوامر صوتية أو كتابية أو برومبت";
+  mgr.addEventListener("click", () => select("hub"));
+  nav.appendChild(mgr);
+  const activeTab = tabOf(active);
+  for (const tab of TABS) {
+    const button = document.createElement("button");
+    button.dataset.tab = tab.id;
+    button.className = "nav-tab" + (activeTab && activeTab.id === tab.id ? " active" : "");
+    button.setAttribute("aria-current", activeTab && activeTab.id === tab.id ? "page" : "false");
+    button.innerHTML = `<span class="ico" aria-hidden="true">${tab.icon}</span><span>${tab.label}</span>`;
+    button.addEventListener("click", () => select(tab.sections[0]));
+    nav.appendChild(button);
+  }
+  renderSubtabs();
+}
+
+function renderSubtabs() {
+  const bar = document.getElementById("subtabs");
+  if (!bar) return;
+  bar.innerHTML = "";
+  const tab = active === "hub" ? null : tabOf(active);
+  bar.hidden = !tab;
+  if (!tab) return;
+  for (const id of tab.sections) {
+    const section = SECTIONS.find((item) => item.id === id);
+    if (!section) continue;
     const button = document.createElement("button");
     button.dataset.id = section.id;
-    button.className = section.id === active ? "active" : "";
-    button.setAttribute("aria-current", section.id === active ? "page" : "false");
-    button.innerHTML = `<span class="ico" aria-hidden="true">${section.icon}</span><span>${section.label}</span>`;
+    button.className = "subtab" + (section.id === active ? " active" : "");
+    button.innerHTML = `<span aria-hidden="true">${section.icon}</span> ${section.label}`;
     button.addEventListener("click", () => select(section.id));
-    nav.appendChild(button);
-    if (section.id === "providers") {
-      const muse = document.createElement("button");
-      muse.dataset.id = "muse-shortcut";
-      muse.innerHTML = '<span class="ico" aria-hidden="true">✦</span><span>Muse</span>';
-      muse.addEventListener("click", async () => {
-        await select("providers");
-        setTimeout(() => {
-          if (!(window.SCShowProvider && window.SCShowProvider("Muse"))) {
-            title.textContent = "المزوّدين — Muse";
-          }
-        }, 60);
-      });
-      nav.appendChild(muse);
-    }
+    bar.appendChild(button);
   }
 }
+window.SCRenderSubtabs = renderSubtabs;
 
 async function select(id, options = {}) {
   if (!currentLocalUser) { showAuthGate(); return; }

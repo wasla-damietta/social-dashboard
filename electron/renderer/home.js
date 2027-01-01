@@ -143,7 +143,7 @@
       current ? (current.displayName || current.username) + " · " + current.role : activeName));
     const manageUsers = el("button", "chip user add", "المستخدمون والإعدادات");
     manageUsers.addEventListener("click", () =>
-      document.querySelector('#nav button[data-id="settings"]')?.click());
+      window.SCSelectSection && window.SCSelectSection("settings"));
     users.appendChild(manageUsers);
     body.appendChild(users);
 
@@ -155,7 +155,7 @@
     statusLine.appendChild(el("span", "", "✦"));
     statusLine.appendChild(el("span", "ok", ready + " مزوّد جاهز · " + need + " محتاج مفتاح"));
     const testAll = el("button", "link", "اختبر الكل");
-    testAll.addEventListener("click", () => document.querySelector('#nav button[data-id="providers"]')?.click());
+    testAll.addEventListener("click", () => window.SCSelectSection && window.SCSelectSection("providers"));
     statusLine.appendChild(testAll);
     body.appendChild(statusLine);
 
@@ -222,7 +222,7 @@
         " · نتائج نشر غير مؤكدة: " + unknown + " · تنبيهات: " + ((alerts.items || []).length)));
       const goHub = el("button", "primary small", "افتح مدير Muse والأتمتة");
       goHub.addEventListener("click", () =>
-        document.querySelector('#nav button[data-id="hub"]')?.click());
+        window.SCSelectSection && window.SCSelectSection("hub"));
       ops.body.appendChild(goHub);
       body.appendChild(ops.box);
     } catch (error) { /* الملخص اختياري */ }
@@ -232,7 +232,7 @@
     for (const row of rows) {
       const circle = dotBadge(row.key, 46, Boolean(row.error));
       circle.title = plat(row.key)[0];
-      circle.addEventListener("click", () => document.querySelector('#nav button[data-id="content"]')?.click());
+      circle.addEventListener("click", () => window.SCSelectSection && window.SCSelectSection("content"));
       circles.appendChild(circle);
     }
     const addCircle = el("button", "circle-add", "＋");
@@ -323,13 +323,13 @@
     assistant.body.appendChild(el("p", "", "اسأل عن أرقامك واحصل على خطة ومنشورات جاهزة."));
     const actions = el("div", "home-actions");
     const ask = el("button", "primary", "اسأل مساعدك");
-    ask.addEventListener("click", () => document.querySelector('#nav button[data-id="agents"]')?.click());
+    ask.addEventListener("click", () => window.SCSelectSection && window.SCSelectSection("agents"));
     const publish = el("button", "primary", "انشر");
-    publish.addEventListener("click", () => document.querySelector('#nav button[data-id="publish"]')?.click());
+    publish.addEventListener("click", () => window.SCSelectSection && window.SCSelectSection("publish"));
     const ideas = el("button", "ghost", "أفكار منشورات");
-    ideas.addEventListener("click", () => document.querySelector('#nav button[data-id="studio"]')?.click());
+    ideas.addEventListener("click", () => window.SCSelectSection && window.SCSelectSection("studio"));
     const tools = el("button", "ghost", "أدوات الذكاء");
-    tools.addEventListener("click", () => document.querySelector('#nav button[data-id="studio"]')?.click());
+    tools.addEventListener("click", () => window.SCSelectSection && window.SCSelectSection("studio"));
     for (const button of [ask, publish, ideas, tools]) actions.appendChild(button);
     assistant.body.appendChild(actions);
     body.appendChild(assistant.box);
@@ -380,7 +380,7 @@
       compare.body.appendChild(bars);
     }
     const full = el("button", "ghost", "التقرير الكامل");
-    full.addEventListener("click", () => document.querySelector('#nav button[data-id="content"]')?.click());
+    full.addEventListener("click", () => window.SCSelectSection && window.SCSelectSection("content"));
     compare.body.appendChild(full);
     body.appendChild(compare.box);
   }

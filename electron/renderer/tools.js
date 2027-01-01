@@ -40,7 +40,7 @@
     text.appendChild(el("span", "muted", "المزوّدين هنا هم مزوّدو الذكاء اللي التطبيق بيتكلم معاهم فعلاً"));
     summary.appendChild(text);
     const go = el("button", "ghost", "روح للمزوّدين");
-    go.addEventListener("click", () => document.querySelector('#nav button[data-id="providers"]')?.click());
+    go.addEventListener("click", () => window.SCSelectSection && window.SCSelectSection("providers"));
     summary.appendChild(go);
     host.appendChild(summary);
 
