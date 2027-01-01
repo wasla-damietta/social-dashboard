@@ -1667,3 +1667,30 @@ body.detached .topbar-actions, body.detached .manager-pill { display:none; }
 .montage-name { flex:0 1 280px; }
 .montage-inspector > strong { display:block; margin-bottom:6px; }
 .montage-canvas { max-height:560px; }
+
+/* SocialVerse-inspired montage skin: design only, editor logic stays Social Counter. */
+.montage { padding:14px; border:1px solid rgba(96,165,250,.35); border-radius:20px;
+  background:radial-gradient(circle at 15% 0%,rgba(124,58,237,.28),transparent 34%),
+  radial-gradient(circle at 90% 8%,rgba(14,165,233,.22),transparent 32%),
+  linear-gradient(145deg,#05081c,#0b1233 55%,#11103a); }
+.montage-top { padding:10px; border:1px solid rgba(96,165,250,.28); border-radius:16px;
+  background:rgba(10,16,48,.78); box-shadow:0 12px 34px rgba(0,0,0,.28); }
+.montage-library,.montage-inspector,.montage-stagebox,.montage-timelinebox {
+  border:1px solid rgba(96,165,250,.30) !important; border-radius:18px !important;
+  background:linear-gradient(160deg,rgba(15,23,64,.94),rgba(8,12,38,.96)) !important;
+  box-shadow:0 14px 36px rgba(0,0,0,.30); }
+.montage-stagebox { background:radial-gradient(circle at 50% 0%,rgba(59,130,246,.20),transparent 45%),
+  linear-gradient(160deg,rgba(15,23,64,.96),rgba(5,8,28,.98)) !important; }
+.montage-canvas { border:1px solid rgba(147,197,253,.45); border-radius:16px;
+  box-shadow:0 18px 48px rgba(0,0,0,.45),0 0 0 4px rgba(59,130,246,.08); }
+.montage-canvas-fit { width:100% !important; max-width:100% !important; }
+.montage-transport { padding:9px; border:1px solid rgba(96,165,250,.24); border-radius:14px;
+  background:rgba(8,13,42,.82); }
+.montage-quick { display:inline-flex; align-items:center; gap:6px; color:var(--muted); font-size:12.5px; }
+.montage-volume { width:86px; accent-color:#38bdf8; }
+.montage-seek { accent-color:#8b5cf6; }
+.montage-rate { width:auto !important; padding:6px 8px; }
+.montage-lane { background-image:repeating-linear-gradient(90deg,rgba(147,197,253,.05) 0 1px,transparent 1px 46px); }
+.montage-clip.video { background:linear-gradient(135deg,#2563eb,#7c3aed); }
+.montage-clip.overlay { background:linear-gradient(135deg,#7c3aed,#db2777); }
+.montage-clip.music,.montage-clip.voice { background:linear-gradient(135deg,#0f766e,#22c55e); }

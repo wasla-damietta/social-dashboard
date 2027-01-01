@@ -319,6 +319,7 @@
     const mediaCache = new Map(); /* id -> {el, kind, ready} */
     const audioCtxRef = { ctx: null, dest: null, gains: new Map() };
     let exporting = false, recording = null;
+    let previewRate = 1, masterVolume = 0.9;
 
     host.innerHTML = "";
     const root = el("div", "montage");
@@ -336,8 +337,19 @@
     const redoBtn = el("button", "mini", "↪ إعادة");
     const saveBtn = el("button", "mini", "💾 احفظ المشروع");
     const newBtn = el("button", "mini", "مشروع جديد");
+    const importBtn = el("button", "mini", "＋ استيراد وسائط");
+    const importInput = el("input", ""); importInput.type = "file"; importInput.multiple = true;
+    importInput.accept = "video/*,image/*,audio/*"; importInput.hidden = true;
+    importBtn.addEventListener("click", () => importInput.click());
+    importInput.addEventListener("change", () => { addFiles(importInput.files); importInput.value = ""; });
+    const fitBtn = el("button", "mini", "⛶ ملاءمة المعاينة");
+    fitBtn.addEventListener("click", () => {
+      canvas.classList.toggle("montage-canvas-fit");
+      setStatus(canvas.classList.contains("montage-canvas-fit")
+        ? "المعاينة بقت ملائمة لعرض منطقة العمل." : "المعاينة رجعت لحجمها العادي.");
+    });
     const exportBtn = el("button", "primary montage-export", "⬇ تصدير MP4");
-    top.append(nameInput, presetSelect, undoBtn, redoBtn, saveBtn, newBtn, exportBtn);
+    top.append(nameInput, presetSelect, importBtn, undoBtn, redoBtn, saveBtn, newBtn, fitBtn, exportBtn, importInput);
     root.appendChild(top);
     const status = el("div", "montage-status",
       "مونتاج كامل هنا: استورد فيديو/صور/صوت، قصّ وقسّم ورتّب على التايم لاين، ضيف نص وملصقات وترجمة وموسيقى وتعليق، وصدّر MP4 — من غير أي برنامج خارجي.");
@@ -365,7 +377,21 @@
     const seek = el("input", "montage-seek"); seek.type = "range"; seek.min = "0"; seek.max = "10"; seek.step = "0.01";
     const splitBtn = el("button", "mini", "✂ قسّم عند المؤشر");
     const coverBtn = el("button", "mini", "🖼 غلاف من الفريم");
-    transport.append(playBtn, stopBtn, timeLabel, seek, splitBtn, coverBtn);
+    const volumeLabel = el("label", "montage-quick", "🔊 الصوت");
+    const volumeInput = el("input", "montage-volume"); volumeInput.type = "range";
+    volumeInput.min = "0"; volumeInput.max = "1"; volumeInput.step = "0.05"; volumeInput.value = "0.9";
+    volumeInput.title = "مستوى صوت المعاينة";
+    volumeInput.addEventListener("input", () => { masterVolume = Number(volumeInput.value) || 0; syncMedia(); });
+    volumeLabel.appendChild(volumeInput);
+    const rateLabel = el("label", "montage-quick", "السرعة");
+    const rateSelect = el("select", "field montage-rate");
+    for (const rate of [0.5, 0.75, 1, 1.25, 1.5, 2]) {
+      const option = el("option", "", rate + "×"); option.value = String(rate); rateSelect.appendChild(option);
+    }
+    rateSelect.value = "1"; rateSelect.title = "سرعة تشغيل المعاينة";
+    rateSelect.addEventListener("change", () => { previewRate = Number(rateSelect.value) || 1; syncMedia(); });
+    rateLabel.appendChild(rateSelect);
+    transport.append(playBtn, stopBtn, timeLabel, seek, volumeLabel, rateLabel, splitBtn, coverBtn);
     stageBox.appendChild(transport);
     const exportProgress = el("div", "montage-progress"); exportProgress.hidden = true;
     const exportBar = el("div", "montage-progress-bar");
@@ -734,8 +760,8 @@
           if (Math.abs(media.currentTime - sourceTime) > 0.35) {
             try { media.currentTime = sourceTime; } catch (error) {}
           }
-          media.playbackRate = clamp(clip.speed || 1, 0.25, 4);
-          gainFor(media, clip.muted ? 0 : (clip.volume === undefined ? 0.9 : clip.volume));
+          media.playbackRate = clamp((clip.speed || 1) * previewRate, 0.1, 8);
+          gainFor(media, (clip.muted ? 0 : (clip.volume === undefined ? 0.9 : clip.volume)) * masterVolume);
           if (playing && media.paused) media.play().catch(() => {});
           if (!playing && !media.paused) media.pause();
         } else if (!media.paused) media.pause();
@@ -759,7 +785,7 @@
           if (fadeIn && local < fadeIn) volume *= local / fadeIn;
           if (fadeOut && audio.duration - local < fadeOut) volume *= Math.max(0, (audio.duration - local) / fadeOut);
           if (audio.kind === "music" && voiceActive && pluginEnabled("ducking")) volume *= 0.32;
-          gainFor(media, volume);
+          gainFor(media, volume * masterVolume);
           if (playing && media.paused) media.play().catch(() => {});
           if (!playing && !media.paused) media.pause();
         } else if (!media.paused) media.pause();
@@ -769,7 +795,7 @@
       if (!playing) return;
       const dt = Math.min(0.1, (now - lastTick) / 1000 || 0);
       lastTick = now;
-      playhead += dt;
+      playhead += dt * previewRate;
       const total = projectDuration(project);
       if (playhead >= total) {
         playhead = total;
