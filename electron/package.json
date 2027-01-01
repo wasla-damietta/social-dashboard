@@ -1,6 +1,6 @@
 {
   "name": "socialcounter-desktop",
-  "version": "0.1.54",
+  "version": "0.1.55",
   "description": "Social Counter — واجهة Electron مع محرك بايثون محلي",
   "main": "main.js",
   "private": true,
@@ -19,6 +19,7 @@
       "main.js",
       "preload.js",
       "rtmp_broadcast.js",
+      "broadcast_ws.js",
       "montage_export.js",
       "updater.js",
       "renderer/**",

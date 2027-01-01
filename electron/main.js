@@ -4,6 +4,8 @@ const updater = require("./updater");
 const { createRememberLogin } = require("./remember_login");
 const rtmp = require("./rtmp_broadcast");
 const montage = require("./montage_export");
+const { createBroadcastWs } = require("./broadcast_ws");
+const broadcastWs = createBroadcastWs();
 const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const path = require("node:path");
@@ -792,6 +794,11 @@ ipcMain.handle("remote:stop", async () => {
   return { ok: true };
 });
 
+ipcMain.handle("ws:start", () => broadcastWs.start());
+ipcMain.handle("ws:poll", () => broadcastWs.poll());
+ipcMain.handle("ws:status", () => broadcastWs.status());
+ipcMain.handle("ws:send", (_e, state) => ({ ok: true, clients: broadcastWs.broadcast(state || {}) }));
+ipcMain.handle("ws:stop", () => broadcastWs.stop());
 ipcMain.handle("bookmarks:list", () => loadBookmarks());
 
 ipcMain.handle("bookmarks:add", (_event, name, url) => {

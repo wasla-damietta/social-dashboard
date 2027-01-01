@@ -299,7 +299,17 @@
       Live.analyser = Live.ctx.createAnalyser(); Live.analyser.fftSize = 2048;
       /* السماع (Monitor) مستقل عن التسجيل: بيتحكم في اللي بتسمعه إنت بس */
       Live.monitor = Live.ctx.createGain(); Live.monitor.gain.value = 0.9;
-      Live.master.connect(Live.analyser); Live.analyser.connect(Live.monitor);
+      /* v0.1.55 مؤثرات الميكسر على مسار الصوت فقط — شكل الميكسر ما اتلمسش:
+         ضاغط صوت + بوابة ضوضاء + محدد ذروة بين الماستر والمحلل */
+      Live.fxComp = Live.ctx.createDynamicsCompressor();
+      Live.fxGate = Live.ctx.createGain();
+      Live.fxLimiter = Live.ctx.createDynamicsCompressor();
+      Live.fxLimiter.threshold.value = -1; Live.fxLimiter.ratio.value = 20;
+      Live.fxLimiter.attack.value = 0.001; Live.fxLimiter.release.value = 0.1;
+      Live.master.connect(Live.fxComp); Live.fxComp.connect(Live.fxGate);
+      Live.fxGate.connect(Live.fxLimiter); Live.fxLimiter.connect(Live.analyser);
+      Live.analyser.connect(Live.monitor);
+      applyMixerFx();
       Live.monitor.connect(Live.ctx.destination);
       Live.recordDest = Live.ctx.createMediaStreamDestination();
       Live.master.connect(Live.recordDest);
@@ -307,6 +317,45 @@
     if (Live.ctx.state === "suspended") Live.ctx.resume();
     return Live.ctx;
   }
+
+  /* v0.1.55: تحكم مؤثرات الميكسر من لوحة إضافات البث */
+  function mixerFxSettings() {
+    try { return Object.assign({ comp: true, gate: false, gateLevel: 0.02, limiter: true, preset: "voice" },
+      JSON.parse(localStorage.getItem("sc-mixer-fx-v55") || "{}")); } catch (e) {
+      return { comp: true, gate: false, gateLevel: 0.02, limiter: true, preset: "voice" }; }
+  }
+  function applyMixerFx() {
+    const fx = mixerFxSettings();
+    if (Live.fxComp) {
+      const c = Live.fxComp;
+      if (fx.preset === "music") { c.threshold.value = -18; c.ratio.value = 3; c.attack.value = 0.01; c.release.value = 0.3; }
+      else if (fx.preset === "game") { c.threshold.value = -14; c.ratio.value = 6; c.attack.value = 0.003; c.release.value = 0.15; }
+      else { c.threshold.value = -20; c.ratio.value = 4; c.attack.value = 0.005; c.release.value = 0.2; }
+      if (!fx.comp) { c.threshold.value = 0; c.ratio.value = 1; }
+    }
+    if (Live.fxLimiter && !fx.limiter) { Live.fxLimiter.threshold.value = 0; Live.fxLimiter.ratio.value = 1; }
+    else if (Live.fxLimiter) { Live.fxLimiter.threshold.value = -1; Live.fxLimiter.ratio.value = 20; }
+    if (Live.fxGateTimer) { clearInterval(Live.fxGateTimer); Live.fxGateTimer = null; }
+    if (Live.fxGate) Live.fxGate.gain.value = 1;
+    if (fx.gate && Live.fxGate && Live.analyser) {
+      const buf = new Float32Array(Live.analyser.fftSize);
+      Live.fxGateTimer = setInterval(() => {
+        Live.analyser.getFloatTimeDomainData(buf);
+        let peak = 0; for (const v of buf) peak = Math.max(peak, Math.abs(v));
+        const target = peak >= Number(fx.gateLevel || 0.02) ? 1 : 0.05;
+        Live.fxGate.gain.setTargetAtTime(target, Live.ctx.currentTime, 0.03);
+      }, 80);
+    }
+    return fx;
+  }
+  window.SCMixerFx = {
+    get: mixerFxSettings,
+    set(patch) {
+      const next = Object.assign(mixerFxSettings(), patch || {});
+      try { localStorage.setItem("sc-mixer-fx-v55", JSON.stringify(next)); } catch (e) {}
+      audioCtx(); return applyMixerFx();
+    },
+  };
   function channelNode(id) {
     const ctx = audioCtx();
     if (!Live.channels[id]) {

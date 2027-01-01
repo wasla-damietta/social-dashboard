@@ -55,7 +55,7 @@ ok(hub.includes("paneMain.appendChild(taskCard)") || hub.includes("paneMain.appe
 ok(manager.includes("SCConnectionMapCard") && manager.includes('SCShowManagerTab("map")'),
    "test-all opens connection map tab");
 ok(hub.includes("scManagerTab"), "manager tab choice saved");
-ok(proStudio.includes("SCMontage.mount") && montage.includes("محرر المونتاج داخل التطبيق"),
+ok(proStudio.includes("SCMontage.mount") && montage.includes("🎬 محرر المونتاج"),
    "full montage editor inside app, not external panel");
 ok(montage.includes("CapCut") && montage.includes("مفيش API عام"),
    "CapCut honest: optional, no public API, manual");
