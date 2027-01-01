@@ -1694,3 +1694,15 @@ body.detached .topbar-actions, body.detached .manager-pill { display:none; }
 .montage-clip.video { background:linear-gradient(135deg,#2563eb,#7c3aed); }
 .montage-clip.overlay { background:linear-gradient(135deg,#7c3aed,#db2777); }
 .montage-clip.music,.montage-clip.voice { background:linear-gradient(135deg,#0f766e,#22c55e); }
+
+/* شريط المونتاج ثابت فوق + رجوع/رئيسية واضحين جوه المحرر */
+.montage-top { position:sticky; top:8px; z-index:30; backdrop-filter:blur(10px);
+  background:linear-gradient(135deg,rgba(14,22,64,.96),rgba(35,16,84,.96)) !important;
+  border:1px solid rgba(147,197,253,.55) !important; }
+.montage-nav-btn { padding:10px 16px; border-radius:12px; font-size:14.5px; font-weight:800;
+  cursor:pointer; color:#fff; border:1px solid rgba(147,197,253,.65);
+  background:rgba(37,99,235,.28); box-shadow:0 6px 18px rgba(0,0,0,.35); }
+.montage-nav-btn:hover { filter:brightness(1.25); transform:translateY(-1px); }
+.montage-home { background:linear-gradient(135deg,#2563eb,#7c3aed); border-color:transparent; }
+.montage-title { font-size:18px; color:#fff; text-shadow:0 2px 12px rgba(124,58,237,.55); }
+.montage-top .mini { padding:9px 13px; border-radius:11px; font-weight:700; }

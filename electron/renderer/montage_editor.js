@@ -327,7 +327,21 @@
 
     /* شريط علوي */
     const top = el("div", "montage-top");
-    top.appendChild(el("strong", "montage-title", "🎬 محرر المونتاج داخل التطبيق"));
+    /* رجوع ورئيسية جوه المونتاج نفسه، واضحين دايمًا مهما نزلت بالسكرول */
+    const backBtn = el("button", "montage-nav-btn montage-back", "↩ رجوع");
+    backBtn.type = "button"; backBtn.title = "رجوع للشاشة اللي قبلها";
+    backBtn.addEventListener("click", () => {
+      if (window.SCNavBack) window.SCNavBack();
+      else if (window.SCSelectSection) window.SCSelectSection("home");
+    });
+    const homeBtn = el("button", "montage-nav-btn montage-home", "⌂ الصفحة الرئيسية");
+    homeBtn.type = "button"; homeBtn.title = "الرجوع للصفحة الرئيسية والقائمة الرئيسية";
+    homeBtn.addEventListener("click", () => {
+      if (window.SCNavHome) window.SCNavHome();
+      else if (window.SCSelectSection) window.SCSelectSection("home");
+    });
+    top.append(backBtn, homeBtn);
+    top.appendChild(el("strong", "montage-title", "🎬 محرر المونتاج"));
     const nameInput = el("input", "field montage-name"); nameInput.value = project.name;
     nameInput.title = "اسم المشروع";
     const presetSelect = el("select", "field");

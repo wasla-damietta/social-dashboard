@@ -110,6 +110,11 @@ if (navBackButton) navBackButton.addEventListener("click", () => {
 });
 if (navHomeButton) navHomeButton.addEventListener("click", () => select("home"));
 window.SCNavHistory = () => [...navHistory];
+window.SCNavBack = () => {
+  const previous = navHistory.pop();
+  select(previous || "home", { fromHistory: true });
+};
+window.SCNavHome = () => select("home");
 let ctxUrl = "";
 let currentLocalUser = null;
 let authNeedsSetup = false;

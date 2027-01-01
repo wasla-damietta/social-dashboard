@@ -32,6 +32,14 @@ check("مكتبة مؤثرات وفلاتر وانتقالات وحركات نص
   assert.ok(Model.STICKERS.length >= 24);
 });
 
+check("رجوع وصفحة رئيسية واضحين جوه شريط المونتاج", () => {
+  const src = fs.readFileSync(path.join(__dirname, "electron/renderer/montage_editor.js"), "utf8");
+  const app = fs.readFileSync(path.join(__dirname, "electron/renderer/app.js"), "utf8");
+  assert.ok(src.includes("↩ رجوع") && src.includes("⌂ الصفحة الرئيسية"));
+  assert.ok(src.includes("window.SCNavBack") && src.includes("window.SCNavHome"));
+  assert.ok(app.includes("window.SCNavBack") && app.includes("window.SCNavHome"));
+});
+
 check("قوالب وبلجينات مونتاج داخل التطبيق", () => {
   assert.ok(Model.MONTAGE_TEMPLATES.length >= 8);
   assert.ok(Model.PLUGINS.length >= 10);
