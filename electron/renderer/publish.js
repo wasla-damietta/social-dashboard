@@ -285,7 +285,7 @@
       if (data.ok && data.share) {
         toast(host, data.message || "اتفتحت صفحة النشر");
         await api.openInBrowser(data.share);
-        window.SCSections && window.SCSections.content && document.querySelector('#nav button[data-id="browser"]')?.click();
+        window.SCSections && window.SCSections.content && window.SCSelectSection && window.SCSelectSection("browser");
       } else if (data.ok) {
         toast(host, data.message || "اتنشر");
         render(host);

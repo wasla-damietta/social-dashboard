@@ -165,7 +165,7 @@
         actions.appendChild(makeDefault);
       } else {
         const add = el("button", "mini", "حط مفتاح");
-        add.addEventListener("click", () => document.querySelector('#nav button[data-id="providers"]')?.click());
+        add.addEventListener("click", () => window.SCSelectSection && window.SCSelectSection("providers"));
         actions.appendChild(add);
       }
       card.appendChild(actions);
@@ -343,11 +343,11 @@
         return;
       }
       if (item.key === "custom_json" || item.group === "custom") {
-        document.querySelector('#nav button[data-id="plugins"]')?.click();
+        window.SCSelectSection && window.SCSelectSection("plugins");
         return;
       }
       if (item.key === "youtube") {
-        document.querySelector('#nav button[data-id="assistantPublish"]')?.click();
+        window.SCSelectSection && window.SCSelectSection("assistantPublish");
         toast(host, "أكمل Google OAuth لرفع يوتيوب من مركز الربط/مساعد النشر");
         return;
       }
@@ -497,7 +497,7 @@
         draft.addEventListener("click", async () => {
           await markRecent(key);
           window.SCPublishPlatform = key;
-          document.querySelector('#nav button[data-id="assistantPublish"]')?.click();
+          window.SCSelectSection && window.SCSelectSection("assistantPublish");
         });
         actions.appendChild(draft);
       }

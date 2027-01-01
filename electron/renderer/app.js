@@ -1,7 +1,7 @@
 // واجهة الهيكل: سايدبار + تبديل أقسام + شريط مفضلة للمتصفح الداخلي
 const SECTIONS = [
   { id: "home", label: "الرئيسية", icon: "⌂", group: "الرئيسية" },
-  { id: "hub", label: "Muse — المدير", icon: "✦", group: "مدير Muse" },
+  { id: "hub", label: "المدير العام", icon: "🧠", group: "المدير العام" },
   { id: "agents", label: "قائمة المحادثات", icon: "☰", group: "مدير Muse" },
   { id: "control", label: "لوحة التحكم", icon: "▤", group: "مدير Muse" },
   { id: "content", label: "المحتوى والتقارير", icon: "▤", group: "المحتوى والنشر" },
@@ -26,6 +26,7 @@ const SECTIONS = [
   { id: "browser", label: "المتصفح الداخلي للإدارة", icon: "🌐", group: "المتصفح" },
   { id: "settings", label: "الإعدادات", icon: "⚙", group: "الإعدادات" },
 ];
+
 
 const nav = document.getElementById("nav");
 const title = document.getElementById("page-title");
@@ -109,6 +110,11 @@ if (navBackButton) navBackButton.addEventListener("click", () => {
 });
 if (navHomeButton) navHomeButton.addEventListener("click", () => select("home"));
 window.SCNavHistory = () => [...navHistory];
+window.SCNavBack = () => {
+  const previous = navHistory.pop();
+  select(previous || "home", { fromHistory: true });
+};
+window.SCNavHome = () => select("home");
 let ctxUrl = "";
 let currentLocalUser = null;
 let authNeedsSetup = false;
@@ -116,28 +122,254 @@ let appBooted = false;
 window.SCCurrentUser = () => currentLocalUser;
 window.SCSelectSection = (id) => select(id);
 
+/* القائمة زي ما هي (مجموعات أصلية) + ترتيب يدوي اختياري بالسحب بيتحفظ،
+   وفصل أي قسم في نافذة منفصلة تنفع على شاشة تانية. */
+const NAV_ORDER_KEY = "scNavOrder";
+let navArrange = false;
+let navDragId = "";
+function savedNavOrder() {
+  try {
+    const ids = JSON.parse(localStorage.getItem(NAV_ORDER_KEY) || "[]");
+    const known = SECTIONS.map((x) => x.id);
+    const clean = (Array.isArray(ids) ? ids : []).filter((id) => known.includes(id));
+    return clean.length ? [...clean, ...known.filter((id) => !clean.includes(id))] : null;
+  } catch (error) { return null; }
+}
+function orderedSections() {
+  const order = savedNavOrder();
+  if (!order) return SECTIONS;
+  return order.map((id) => SECTIONS.find((x) => x.id === id)).filter(Boolean);
+}
+function saveNavOrder(ids) {
+  try { localStorage.setItem(NAV_ORDER_KEY, JSON.stringify(ids)); } catch (error) {}
+}
+window.SCNavOrder = () => orderedSections().map((x) => x.id);
+
+/* سحب قسم من القائمة وإفلاته على مجموعة/تبويب: ينقله للمجموعة دي ويتحفظ.
+   وممكن تعمل مجموعة جديدة وتسحب لها أي أقسام. */
+const NAV_GROUPS_KEY = "scNavGroups";
+const NAV_CUSTOM_GROUPS_KEY = "scNavCustomGroups";
+function savedNavGroups() {
+  try {
+    const data = JSON.parse(localStorage.getItem(NAV_GROUPS_KEY) || "{}");
+    return data && typeof data === "object" && !Array.isArray(data) ? data : {};
+  } catch (error) { return {}; }
+}
+function customNavGroups() {
+  try {
+    const data = JSON.parse(localStorage.getItem(NAV_CUSTOM_GROUPS_KEY) || "[]");
+    return Array.isArray(data) ? data.filter((x) => typeof x === "string" && x.trim()) : [];
+  } catch (error) { return []; }
+}
+function effectiveGroup(section) {
+  return savedNavGroups()[section.id] || section.group;
+}
+window.SCNavGroupOf = (id) => {
+  const section = SECTIONS.find((x) => x.id === id);
+  return section ? effectiveGroup(section) : "";
+};
+function moveSectionToGroup(sectionId, group) {
+  if (!sectionId || !group) return;
+  const groups = savedNavGroups();
+  groups[sectionId] = group;
+  try { localStorage.setItem(NAV_GROUPS_KEY, JSON.stringify(groups)); } catch (error) {}
+  /* حطه في آخر مجموعته الجديدة عشان القائمة تفضل مجمّعة */
+  const ids = orderedSections().map((x) => x.id).filter((id) => id !== sectionId);
+  let insertAt = ids.length;
+  for (let i = ids.length - 1; i >= 0; i -= 1) {
+    const other = SECTIONS.find((x) => x.id === ids[i]);
+    if (other && effectiveGroup(other) === group) { insertAt = i + 1; break; }
+  }
+  ids.splice(insertAt, 0, sectionId);
+  saveNavOrder(ids);
+  renderNav();
+}
+window.SCMoveSectionToGroup = moveSectionToGroup;
+
+async function detachSection(section, point) {
+  if (!window.api || !window.api.detachSection) return;
+  try { await window.api.detachSection(section.id, section.label, point || null); }
+  catch (error) { console.error("detach", error); }
+}
+window.SCDetachSection = (id) => {
+  const section = SECTIONS.find((x) => x.id === id);
+  if (section) return detachSection(section);
+};
+
 function renderNav() {
   nav.innerHTML = "";
-  let lastGroup = "";
-  for (const section of SECTIONS) {
-    if (section.group !== lastGroup) {
-      const label = document.createElement("div");
-      label.className = "nav-group";
-      label.textContent = section.group;
-      nav.appendChild(label);
-      lastGroup = section.group;
+  const tools = document.createElement("div");
+  tools.className = "nav-tools";
+  const arrangeBtn = document.createElement("button");
+  arrangeBtn.type = "button";
+  arrangeBtn.className = "nav-tool" + (navArrange ? " on" : "");
+  arrangeBtn.textContent = navArrange ? "✓ خلصت الترتيب" : "↕ رتّب القائمة يدويًا";
+  arrangeBtn.title = "اسحب أي قسم فوق/تحت عشان ترتبه زي ما تحب، والترتيب بيتحفظ";
+  arrangeBtn.addEventListener("click", () => { navArrange = !navArrange; renderNav(); });
+  tools.appendChild(arrangeBtn);
+  if (navArrange) {
+    const newGroupBtn = document.createElement("button");
+    newGroupBtn.type = "button";
+    newGroupBtn.className = "nav-tool";
+    newGroupBtn.textContent = "＋ مجموعة جديدة";
+    newGroupBtn.title = "اعمل مجموعة/تبويب جديد واسحب له أي أقسام من القائمة";
+    newGroupBtn.addEventListener("click", async () => {
+      const name = window.SCAsk
+        ? await window.SCAsk("اسم المجموعة الجديدة", { placeholder: "مثال: شغلي اليومي" })
+        : prompt("اسم المجموعة الجديدة");
+      if (!name || !name.trim()) return;
+      const groups = customNavGroups();
+      if (!groups.includes(name.trim())) groups.push(name.trim());
+      try { localStorage.setItem(NAV_CUSTOM_GROUPS_KEY, JSON.stringify(groups)); } catch (error) {}
+      renderNav();
+    });
+    tools.appendChild(newGroupBtn);
+  }
+  if (savedNavOrder() || Object.keys(savedNavGroups()).length || customNavGroups().length) {
+    const resetBtn = document.createElement("button");
+    resetBtn.type = "button";
+    resetBtn.className = "nav-tool";
+    resetBtn.textContent = "↺ الأصلي";
+    resetBtn.title = "ارجع لترتيب القائمة الأصلي بالمجموعات";
+    resetBtn.addEventListener("click", () => {
+      try {
+        localStorage.removeItem(NAV_ORDER_KEY);
+        localStorage.removeItem(NAV_GROUPS_KEY);
+        localStorage.removeItem(NAV_CUSTOM_GROUPS_KEY);
+      } catch (error) {}
+      renderNav();
+    });
+    tools.appendChild(resetBtn);
+  }
+  nav.appendChild(tools);
+  if (navArrange) {
+    const hint = document.createElement("div");
+    hint.className = "nav-arrange-hint";
+    hint.textContent = "اسحب القسم لمكانه، أو افلته على اسم مجموعة/تبويب عشان ينضم لها، أو استخدم ↑ ↓ — بيتحفظ لوحده. واسحبه برّه النافذة أو دوس ⧉ عشان يفتح على شاشة تانية.";
+    nav.appendChild(hint);
+  }
+  const groupLabel = (group) => {
+    const label = document.createElement("div");
+    label.className = "nav-group" + (navArrange ? " nav-group-drop" : "");
+    label.dataset.group = group;
+    label.textContent = group + (navArrange ? "  ⬇ افلت هنا" : "");
+    if (navArrange) {
+      label.addEventListener("dragover", (event) => {
+        if (!navDragId) return;
+        event.preventDefault();
+        label.classList.add("drop-over");
+      });
+      label.addEventListener("dragleave", () => label.classList.remove("drop-over"));
+      label.addEventListener("drop", (event) => {
+        event.preventDefault();
+        label.classList.remove("drop-over");
+        const id = navDragId || (event.dataTransfer && event.dataTransfer.getData("text/plain"));
+        navDragId = "";
+        moveSectionToGroup(id, group);
+      });
     }
+    nav.appendChild(label);
+    return label;
+  };
+  let lastGroup = "";
+  for (const section of orderedSections()) {
+    const group = effectiveGroup(section);
+    if (group !== lastGroup) {
+      groupLabel(group);
+      lastGroup = group;
+    }
+    const row = document.createElement("div");
+    row.className = "nav-row" + (navArrange ? " arranging" : "");
+    row.dataset.id = section.id;
+    row.draggable = true;
+    row.title = navArrange ? "اسحب للترتيب، أو اسحب برّه النافذة للفصل على شاشة تانية"
+                           : "اسحب برّه النافذة عشان يفتح في نافذة منفصلة";
     const button = document.createElement("button");
     button.dataset.id = section.id;
-    button.className = section.id === active ? "active" : "";
+    button.className = "nav-main" + (section.id === active ? " active" : "");
     button.setAttribute("aria-current", section.id === active ? "page" : "false");
-    button.innerHTML = `<span class="ico" aria-hidden="true">${section.icon}</span><span>${section.label}</span>`;
-    button.addEventListener("click", () => select(section.id));
-    nav.appendChild(button);
+    button.innerHTML = `<span class="ico" aria-hidden="true">${section.icon}</span><span class="nav-label">${section.label}</span>` +
+      (section.id === "hub" ? '<span class="nav-manager-dot" title="حالة الاتصالات"></span>' : "");
+    button.addEventListener("click", () => { if (!navArrange) select(section.id); });
+    row.appendChild(button);
+    if (navArrange) {
+      const move = (dir) => {
+        const ids = orderedSections().map((x) => x.id);
+        const i = ids.indexOf(section.id);
+        const j = i + dir;
+        if (j < 0 || j >= ids.length) return;
+        [ids[i], ids[j]] = [ids[j], ids[i]];
+        saveNavOrder(ids);
+        renderNav();
+      };
+      for (const [txt, dir, ttl] of [["↑", -1, "طلّع فوق"], ["↓", 1, "نزّل تحت"]]) {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "nav-mini"; b.textContent = txt; b.title = ttl;
+        b.addEventListener("click", () => move(dir));
+        row.appendChild(b);
+      }
+    }
+    const detachBtn = document.createElement("button");
+    detachBtn.type = "button";
+    detachBtn.className = "nav-mini nav-detach";
+    detachBtn.textContent = "⧉";
+    detachBtn.title = "افتح «" + section.label + "» في نافذة منفصلة (شاشة تانية لو موجودة)";
+    detachBtn.setAttribute("aria-label", detachBtn.title);
+    detachBtn.addEventListener("click", (event) => { event.stopPropagation(); detachSection(section); });
+    row.appendChild(detachBtn);
+
+    row.addEventListener("dragstart", (event) => {
+      navDragId = section.id;
+      row.classList.add("dragging");
+      try {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", section.id);
+      } catch (error) {}
+    });
+    row.addEventListener("dragover", (event) => {
+      if (!navArrange || !navDragId || navDragId === section.id) return;
+      event.preventDefault();
+      const rect = row.getBoundingClientRect();
+      const horizontal = document.body.classList.contains("broadcast-layout");
+      const after = horizontal
+        ? (document.documentElement.dir === "rtl" ? event.clientX < rect.left + rect.width / 2
+                                                 : event.clientX > rect.left + rect.width / 2)
+        : event.clientY > rect.top + rect.height / 2;
+      const dragged = nav.querySelector(`.nav-row[data-id="${navDragId}"]`);
+      if (!dragged) return;
+      if (after) row.after(dragged); else row.before(dragged);
+    });
+    row.addEventListener("drop", (event) => event.preventDefault());
+    row.addEventListener("dragend", (event) => {
+      row.classList.remove("dragging");
+      const outside = event.screenX < window.screenX || event.screenY < window.screenY ||
+        event.screenX > window.screenX + window.outerWidth ||
+        event.screenY > window.screenY + window.outerHeight;
+      if (outside && (event.screenX || event.screenY)) {
+        detachSection(section, { x: event.screenX, y: event.screenY });
+      } else if (navArrange) {
+        const ids = [...nav.querySelectorAll(".nav-row")].map((n) => n.dataset.id);
+        saveNavOrder(ids);
+        /* لو اتسحب جوه منطقة مجموعة تانية ينضم لها */
+        const i = ids.indexOf(section.id);
+        const neighbour = SECTIONS.find((x) => x.id === (ids[i - 1] || ids[i + 1]));
+        if (neighbour && effectiveGroup(neighbour) !== effectiveGroup(section)) {
+          const groups = savedNavGroups();
+          groups[section.id] = effectiveGroup(neighbour);
+          try { localStorage.setItem(NAV_GROUPS_KEY, JSON.stringify(groups)); } catch (error) {}
+        }
+        renderNav();
+      }
+      navDragId = "";
+    });
+    nav.appendChild(row);
     if (section.id === "providers") {
+      const museRow = document.createElement("div");
+      museRow.className = "nav-row";
       const muse = document.createElement("button");
       muse.dataset.id = "muse-shortcut";
-      muse.innerHTML = '<span class="ico" aria-hidden="true">✦</span><span>Muse</span>';
+      muse.className = "nav-main";
+      muse.innerHTML = '<span class="ico" aria-hidden="true">✦</span><span class="nav-label">Muse</span>';
       muse.addEventListener("click", async () => {
         await select("providers");
         setTimeout(() => {
@@ -146,8 +378,14 @@ function renderNav() {
           }
         }, 60);
       });
-      nav.appendChild(muse);
+      museRow.appendChild(muse);
+      nav.appendChild(museRow);
     }
+  }
+  if (navArrange) {
+    const present = new Set(orderedSections().map((x) => effectiveGroup(x)));
+    for (const group of customNavGroups())
+      if (!present.has(group)) groupLabel(group);
   }
 }
 
@@ -493,6 +731,8 @@ if (approvalsPill) approvalsPill.addEventListener("click", () => select("hub"));
 setInterval(refreshApprovals, 30000);
 
 const params = new URLSearchParams(location.search);
+const IS_DETACHED = params.get("detached") === "1";
+if (IS_DETACHED) document.body.classList.add("detached");
 const startSection = params.get("section") || "home";
 renderNav();
 refreshNavActions();
@@ -820,6 +1060,7 @@ setInterval(() => { if (currentLocalUser) refreshHealth(); }, 5000);
 const seenAlerts = new Set();
 
 async function runDueSchedules() {
+  if (IS_DETACHED) return; /* النافذة الرئيسية بس تنفّذ الجدولة عشان ما تتكررش */
   if (!currentLocalUser || currentLocalUser.role === "viewer") return;
   try {
     const result = await window.api.sidecarCall("/assistant/publish/run-due", "POST", {});
@@ -834,7 +1075,7 @@ async function runDueSchedules() {
 }
 
 async function loadAlerts() {
-  if (!currentLocalUser) return;
+  if (IS_DETACHED || !currentLocalUser) return;
   try {
     const data = await window.api.sidecarCall("/chat/alerts", "GET");
     for (const item of (data && data.items) || []) {

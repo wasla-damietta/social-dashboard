@@ -149,7 +149,7 @@
           cardNode.appendChild(guide);
         }
         const actions = el("div", "actions");
-        const go = (section) => document.querySelector('#nav button[data-id="' + section + '"]')?.click();
+        const go = (section) => window.SCSelectSection && window.SCSelectSection(section);
         const connect = el("button", "mini", status === "connected" || status === "configured" ? "إدارة الربط" : "ربط/إعداد");
         connect.addEventListener("click", async () => {
           connect.disabled = true;
@@ -239,7 +239,7 @@
         } else if (result.internalUrl && window.SCOpenUrl) {
           window.SCOpenUrl(result.internalUrl);
         } else if ((result.section || descriptor.section)) {
-          document.querySelector('#nav button[data-id="' + (result.section || descriptor.section) + '"]')?.click();
+          window.SCSelectSection && window.SCSelectSection(result.section || descriptor.section);
         }
       } catch (error) { out.textContent = "تعذر تجهيز الربط: " + error.message; }
       finally { btn.disabled = false; }
@@ -524,10 +524,52 @@
     const head = el("div", "home-head");
     head.appendChild(el("span", "home-ico", "◉"));
     const titles = el("div", "home-titles");
-    titles.appendChild(el("strong", "", "Muse — مدير أدوات الذكاء والمهام"));
-    titles.appendChild(el("span", "muted", "يوزّع المهام على المساعدين والبلجينات والأدوات المربوطة فعلًا في مساحتك"));
+    titles.appendChild(el("strong", "", "المدير العام — تحكم كامل في التطبيق"));
+    titles.appendChild(el("span", "muted", "أوامر صوتية أو كتابية أو برومبت: بث ونشر وربط وبلجينات ومزوّدين ومنصات — والنشر والصرف والحذف بموافقتك"));
     head.appendChild(titles);
     host.appendChild(head);
+    /* تبويبات جوه صفحة المدير: المحتوى الموجود زي ما هو + خريطة الاتصال */
+    const tabBar = el("div", "manager-tabs");
+    tabBar.setAttribute("role", "tablist");
+    const paneMain = el("div", "manager-pane");
+    const paneMap = el("div", "manager-pane");
+    paneMap.hidden = true;
+    const tabDefs = [
+      { id: "main", label: "🧠 المدير العام" },
+      { id: "map", label: "🟢 خريطة الاتصال" },
+    ];
+    const tabBtns = {};
+    const showManagerTab = (id) => {
+      const activeTab = id === "map" ? "map" : "main";
+      paneMain.hidden = activeTab !== "main";
+      paneMap.hidden = activeTab !== "map";
+      for (const def of tabDefs) {
+        tabBtns[def.id].className = "manager-tab" + (def.id === activeTab ? " active" : "");
+        tabBtns[def.id].setAttribute("aria-selected", def.id === activeTab ? "true" : "false");
+      }
+      try { localStorage.setItem("scManagerTab", activeTab); } catch (error) {}
+      if (activeTab === "main") requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+    };
+    for (const def of tabDefs) {
+      const btn = el("button", "manager-tab", def.label);
+      btn.type = "button";
+      btn.setAttribute("role", "tab");
+      btn.dataset.tab = def.id;
+      btn.addEventListener("click", () => showManagerTab(def.id));
+      tabBtns[def.id] = btn;
+      tabBar.appendChild(btn);
+    }
+    host.appendChild(tabBar);
+    host.appendChild(paneMain);
+    host.appendChild(paneMap);
+    if (window.SCConnectionMapCard) {
+      try { paneMap.appendChild(window.SCConnectionMapCard()); } catch (e) {}
+    }
+    window.SCShowManagerTab = showManagerTab;
+    let savedTab = "main";
+    try { savedTab = localStorage.getItem("scManagerTab") || "main"; } catch (error) {}
+    showManagerTab(savedTab);
+    if (window.SCManagerExtras) { try { paneMain.appendChild(window.SCManagerExtras()); } catch (e) {} }
 
     /* مهمة جديدة — الأوركستريتور المحلي */
     const taskCard = el("div", "card task-card");
@@ -545,13 +587,13 @@
     const taskList = el("div", "task-list");
     taskBody.appendChild(taskList);
     taskCard.appendChild(taskBody);
-    host.appendChild(taskCard);
-    try { host.appendChild(await registryCard()); }
-    catch (error) { host.appendChild(el("p", "empty", "تعذّر تحميل مركز البلجينات والأدوات: " + error.message)); }
-    try { host.appendChild(await connectionCard()); } catch (error) { /* optional */ }
-    try { host.appendChild(await automationCard()); } catch (error) { /* optional */ }
-    try { host.appendChild(await replyCard()); } catch (error) { /* optional */ }
-    try { host.appendChild(await modulesCard()); } catch (error) { /* optional */ }
+    paneMain.appendChild(taskCard);
+    try { paneMain.appendChild(await registryCard()); }
+    catch (error) { paneMain.appendChild(el("p", "empty", "تعذّر تحميل مركز البلجينات والأدوات: " + error.message)); }
+    try { paneMain.appendChild(await connectionCard()); } catch (error) { /* optional */ }
+    try { paneMain.appendChild(await automationCard()); } catch (error) { /* optional */ }
+    try { paneMain.appendChild(await replyCard()); } catch (error) { /* optional */ }
+    try { paneMain.appendChild(await modulesCard()); } catch (error) { /* optional */ }
 
     const map = el("div", "hub-map");
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -579,7 +621,7 @@
     map.append(manager, mid);
 
     const nodes = [];
-    host.appendChild(map);
+    paneMain.appendChild(map);
 
     const loading = el("p", "empty", "بجيب المزوّدين والمساعدين…");
     left.appendChild(loading);
@@ -639,7 +681,7 @@
     const statsBody = el("div", "card-body");
     statsCard.appendChild(statsBody);
     bottom.appendChild(statsCard);
-    host.appendChild(bottom);
+    paneMain.appendChild(bottom);
 
     /* الذاكرة المشتركة ومساحة العمل */
     const memoryCard = el("div", "card");
@@ -661,7 +703,7 @@
     const fileList = el("div", "task-list");
     memBody.append(memList, fileList);
     memoryCard.appendChild(memBody);
-    host.appendChild(memoryCard);
+    paneMain.appendChild(memoryCard);
 
     const drawMemory = async (query) => {
       const [found, workspace] = await Promise.all([
@@ -711,7 +753,7 @@
     asstCard.appendChild(asstHead);
     const asstBody = el("div", "card-body");
     asstCard.appendChild(asstBody);
-    host.appendChild(asstCard);
+    paneMain.appendChild(asstCard);
 
     const drawAssistants = async () => {
       const data = await api.sidecarCall("/assistants", "GET");
@@ -854,7 +896,7 @@
       node.appendChild(el("span", "hub-state on", item.id === assistants.active ? "الحالي" : "متاح"));
       node.addEventListener("click", () => {
         if (window.SCOpenAssistant) window.SCOpenAssistant(item.id);
-        else document.querySelector('#nav button[data-id="agents"]')?.click();
+        else window.SCSelectSection && window.SCSelectSection("agents");
       });
       const edge = asstItems.indexOf(item) < Math.ceil(asstItems.length / 2) ? edgeRight : edgeLeft;
       edge.appendChild(node);
@@ -904,7 +946,7 @@
     const head = el("div", "inst-head");
     head.appendChild(el("span", "hub-manager-ico", "◉"));
     const titles = el("div", "inst-titles");
-    titles.appendChild(el("strong", "", "Muse — مدير أدوات الذكاء والمهام"));
+    titles.appendChild(el("strong", "", "المدير العام — تحكم كامل في التطبيق"));
     titles.appendChild(el("span", "muted small", "ياخد طلبك، يخطط، يوزّع على المساعدين، يتابع كل خطوة، ويجمّع النتيجة النهائية"));
     head.appendChild(titles);
     const status = el("span", "chip", "جاهز");
@@ -1103,7 +1145,7 @@
   window.SCOpenClaudeManager = openInstinct;
 
   function openProvider(item) {
-    document.querySelector('#nav button[data-id="providers"]')?.click();
+    window.SCSelectSection && window.SCSelectSection("providers");
     setTimeout(() => {
       const tiles = document.querySelectorAll(".prov-tile");
       for (const tile of tiles) {
@@ -1116,7 +1158,7 @@
   window.SCSections.hub = function (host) {
     render(host).catch((error) => {
       host.innerHTML = "";
-      host.appendChild(el("p", "empty", "تعذّر تحميل Muse المدير: " + error.message));
+      paneMain.appendChild(el("p", "empty", "تعذّر تحميل Muse المدير: " + error.message));
     });
   };
 })();

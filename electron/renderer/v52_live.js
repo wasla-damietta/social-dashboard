@@ -1,9 +1,9 @@
 /* v52 — Live Studio بواجهات متعددة (مستوحاة من FrameLab):
-   بسيط / احترافي / عمودي. حدود صريحة: ده تجهيز محلي للبث —
-   المعاينة والتسجيل والمشاهد والمصادر شغالة على الجهاز، لكن
-   البث الفعلي لأي منصة محتاج ربط حساب + مفتاح بث (Stream Key)
-   من المنصة نفسها، فزر «بدء البث» مش بيزيّف بث. الشات هنا
-   تجريبي محلي ومُعلَّم «تجريبي» لحد ما الحسابات تتربط.
+   بسيط / احترافي / عمودي. من v0.1.54 زر «بدء البث» بيبعت فعليًا:
+   ستريم البرنامج (الكاميرا والمايك) بيروح للعملية الرئيسية، وهي
+   تشغّل ffmpeg وتبعت RTMP للمنصات المفعّلة المحفوظة بمفاتيحها
+   (المفاتيح مش بتوصل الواجهة دي). الشات هنا تجريبي محلي ومُعلَّم
+   «تجريبي» لحد ما حسابات المنصات تتربط للتعليقات.
    المكسر مش جزء من الملف ده ومش بيتلمس: الزر بيبعت حدث
    'sc-open-mixer' والمكسر الحالي هو اللي يفتح لو محمّل. */
 (function () {
@@ -200,7 +200,7 @@
     var titleBox = el("div");
     titleBox.appendChild(el("h3", "v52l-title", "🔴 استوديو البث المباشر"));
     titleBox.appendChild(el("p", "v52l-sub",
-      "واجهات متعددة زي FrameLab — اختار اللي يناسبك، واختيارك بيتحفظ. البث الفعلي محتاج ربط حساب + مفتاح بث."));
+      "واجهات متعددة زي FrameLab — اختار اللي يناسبك، واختيارك بيتحفظ. البث الخارجي فعلي للمنصات المفعّلة بمفتاح بث محفوظ."));
     head.appendChild(titleBox);
     var chatToggle = btn("v52l-btn", S.chatVisible ? "💬 إخفاء الشات" : "💬 إظهار الشات", function () {
       S.chatVisible = !S.chatVisible;
@@ -236,13 +236,34 @@
 
     /* ---------- شرائح المنصات (حالة صادقة) ---------- */
     var chips = el("div", "v52l-chips");
+    var chipStatus = {};
     PLATFORMS.forEach(function (p) {
       var chip = el("span", "v52l-chip");
       chip.appendChild(el("span", "", p.icon + " " + p.name));
-      chip.appendChild(el("span", "v52l-chip-status", "⚪ يحتاج إعداد"));
+      chipStatus[p.id] = el("span", "v52l-chip-status", "⚪ بنتحقق من الربط…");
+      chip.appendChild(chipStatus[p.id]);
       chips.appendChild(chip);
     });
     root.appendChild(chips);
+    /* حالة الربط الحقيقية من الإعدادات المحفوظة (مقنّعة، من غير مفاتيح) */
+    var platRowStatus = {};
+    function refreshPlatformStatus() {
+      if (!window.api || !window.api.sidecarCall) return;
+      window.api.sidecarCall("/big-batch", "GET").then(function (r) {
+        var targets = (r && r.ok && r.state && r.state.live &&
+          r.state.live.targets) || [];
+        PLATFORMS.forEach(function (p) {
+          var t = null;
+          targets.forEach(function (x) { if (x.platform === p.id) t = x; });
+          var text = !t ? "⚪ يحتاج إعداد: مفتاح بث"
+            : t.status !== "ready-to-connect" ? "🟡 محتاج رابط + مفتاح بث"
+            : t.enabled ? "🟢 مفعّلة وجاهزة للبث الفعلي"
+            : "⚪ مربوطة بس مش مفعّلة";
+          if (chipStatus[p.id]) chipStatus[p.id].textContent = text;
+          if (platRowStatus[p.id]) platRowStatus[p.id].textContent = text;
+        });
+      }).catch(function () { /* المحرك لسه بيقوم */ });
+    }
 
     var notice = el("div", "v52l-notice");
     notice.setAttribute("role", "alert");
@@ -423,6 +444,7 @@
       });
     });
     function stopCamera() {
+      if (window.SCRtmp && window.SCRtmp.isLive()) window.SCRtmp.stop();
       if (S.recorder && S.recorder.state !== "inactive") S.recorder.stop();
       window.SCMedia.stop(S.stream); S.stream = null;
       if (S.activeKind === "camera") S.activeKind = S.screenStream ? "screen" : "media";
@@ -563,32 +585,90 @@
     refreshDevices();
     controls.appendChild(transRow);
 
-    /* بدء البث (صادق) + تسجيل + المكسر الحالي */
+    /* بدء البث الخارجي الفعلي + تسجيل + المكسر الحالي */
     var goRow = el("div", "v52l-row");
-    var goBtn = btn("v52l-btn v52l-danger v52l-go",
-      S.liveOn ? "⏹️ إنهاء البث" : "🔴 بدء البث المباشر", function () {
-      if (S.liveOn) {
-        S.liveOn = false; clearInterval(S.liveTimer);
+    var broadcasting = false;
+    function setBroadcastUi(on) {
+      broadcasting = on;
+      S.liveOn = on;
+      if (on) {
+        S.liveStartedAt = Date.now();
+        clearInterval(S.liveTimer);
+        S.liveTimer = setInterval(function () {
+          var sec = Math.floor((Date.now() - S.liveStartedAt) / 1000);
+          goBtn.textContent = "⏹️ إنهاء البث " +
+            String(Math.floor(sec / 60)).padStart(2, "0") + ":" +
+            String(sec % 60).padStart(2, "0");
+        }, 500);
+      } else {
+        clearInterval(S.liveTimer);
         goBtn.textContent = "🔴 بدء البث المباشر";
-        say("البث وقف."); return;
       }
-      if (!activeStream() && !(S.activeKind === "media" && S.mediaUrl)) {
-        warn("قبل بدء البث شغّل مصدرًا واحدًا على الأقل: الكاميرا، أو اختار شاشة/لعبة/نافذة، أو ضيف محتوى من الجهاز. الأزرار دي فوق زر البث مباشرة.");
-        screenBtn.focus(); return;
+    }
+    var goBtn = btn("v52l-btn v52l-danger v52l-go", "🔴 بدء البث المباشر", async function () {
+      if (broadcasting || (window.SCRtmp && window.SCRtmp.isLive())) {
+        goBtn.disabled = true;
+        say("بنوقف البث الخارجي…");
+        try { await window.SCRtmp.stop(); } catch (e) { /* الحالة هتوصل */ }
+        goBtn.disabled = false;
+        setBroadcastUi(false);
+        say("البث الخارجي وقف.");
+        return;
       }
-      S.liveOn = true; S.liveStartedAt = Date.now();
-      goBtn.textContent = "⏹️ إنهاء البث 00:00";
-      clearInterval(S.liveTimer);
-      S.liveTimer = setInterval(function () {
-        var sec = Math.floor((Date.now() - S.liveStartedAt) / 1000);
-        goBtn.textContent = "⏹️ إنهاء البث " +
-          String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0");
-      }, 500);
-      warn("جلسة البث بدأت محليًا والمصدر جاهز على البرنامج. الإرسال الفعلي لأي منصة لسه محتاج ربط حسابها + مفتاح بث (Stream Key) من إعداداتها — شوف «إدارة المنصات» تحت، والمفتاح ما يتبعتش في شات.");
-      say("🔴 البث شغال محليًا بالمصدر المختار.");
+      var source = activeStream();
+      if (!source && S.activeKind === "media" && S.mediaUrl &&
+          program.video.captureStream) {
+        try { source = program.video.captureStream(); } catch (e) { source = null; }
+      }
+      if (!source) {
+        warn("مفيش مصدر صورة شغال — شغّل الكاميرا أو اختار شاشة/لعبة/نافذة أو ضيف ميديا الأول، وبعدين ابدأ البث. " +
+          "البث بيروح للمنصات المفعّلة بمفتاح بث محفوظ من استوديو البث (كروت ربط منصات البث).");
+        return;
+      }
+      if (S.micStream && !source.getAudioTracks().length) {
+        source = new MediaStream(source.getVideoTracks()
+          .concat(S.micStream.getAudioTracks()));
+      }
+      if (!window.SCRtmp) {
+        warn("البث الخارجي محتاج نسخة التطبيق المكتبية (Electron) عشان ffmpeg يشتغل.");
+        return;
+      }
+      goBtn.disabled = true;
+      notice.classList.remove("v52l-show");
+      say("بنبدأ البث الخارجي الفعلي…");
+      try {
+        var result = await window.SCRtmp.start(source, {
+          sourceLabel: "واجهات البث الاحترافية — " + S.programScene,
+          onStatus: function (state) { if (state.message) say(state.message); },
+        });
+        if (result && result.ok) {
+          setBroadcastUi(true);
+          say(result.message || "بنوصّل بمنصات البث المفعّلة…");
+        } else {
+          warn((result && result.message) || "البث الخارجي ما بدأش.");
+          if (ffmpegBox && ffmpegBox.refresh) ffmpegBox.refresh();
+        }
+      } catch (e) {
+        warn("مقدرناش نبدأ البث الخارجي: " + e.message);
+      } finally {
+        goBtn.disabled = false;
+      }
     });
     goBtn.id = "v52l-start-broadcast";
     goBtn.setAttribute("aria-label", "بدء البث المباشر");
+    var ffmpegBox = window.SCRtmp ? window.SCRtmp.ffmpegStatusElement(
+      function (state) { if (state.message) say(state.message); }) : null;
+    if (window.SCRtmp) {
+      window.SCRtmp.onState(function (state) {
+        if (!document.body.contains(root)) return;
+        if (state.message) say(state.message);
+        if (state.state === "live") setBroadcastUi(true);
+        if (state.state === "error" || state.state === "stopped") {
+          setBroadcastUi(false);
+          refreshPlatformStatus();
+        }
+      });
+    }
     var recBtn = btn("v52l-btn", "⏺️ تسجيل محلي", function () {
       if (S.recorder && S.recorder.state === "recording") { S.recorder.stop(); return; }
       if (!activeStream()) {
@@ -639,6 +719,7 @@
     goRow.appendChild(recBtn);
     goRow.appendChild(mixerBtn);
     controls.insertBefore(goRow, transRow);
+    if (ffmpegBox) controls.appendChild(ffmpegBox);
     controls.appendChild(notice);
     controls.appendChild(status);
 
@@ -776,11 +857,12 @@
     PLATFORMS.forEach(function (p) {
       var row = el("div", "v52l-plat-row");
       row.appendChild(el("span", "", p.icon + " " + p.name));
-      row.appendChild(el("span", "v52l-plat-need", "⚪ يحتاج إعداد: ربط حساب + مفتاح بث"));
+      platRowStatus[p.id] = el("span", "v52l-plat-need", "⚪ بنتحقق من الربط…");
+      row.appendChild(platRowStatus[p.id]);
       row.appendChild(btn("v52l-btn", "إعداد", function () {
         warn("إعداد " + p.name + ": افتح إعدادات البث المباشر في حسابك على " + p.name +
-          " وانسخ مفتاح البث (Stream Key)، واربط الحساب من قسم ربط المنصات في التطبيق. " +
-          "المفتاح سرّي — ما تبعتهوش في شات ولا تشاركه مع حد. لحد ما الخطوتين يخلصوا، المنصة دي مش هتستقبل بث.");
+          " وانسخ مفتاح البث (Stream Key)، وحطه وفعّل المنصة من كروت «ربط منصات البث» في استوديو البث والميكسر. " +
+          "المفتاح سرّي — ما تبعتهوش في شات ولا تشاركه مع حد. بعد الحفظ والتفعيل، زر «بدء البث» هيبعت لها فعليًا.");
       }));
       platCard.appendChild(row);
     });
@@ -850,11 +932,13 @@
     renderTabs();
     renderChat();
     renderSaved();
+    refreshPlatformStatus();
     attachStream();
     if (S.stream) say("الكاميرا لسه شغالة من الواجهة اللي قبلها.");
   }
 
   function destroy() {
+    if (window.SCRtmp && window.SCRtmp.isLive()) window.SCRtmp.stop();
     if (S.recorder && S.recorder.state !== "inactive") S.recorder.stop();
     clearInterval(S.recTimer);
     window.SCMedia.stop(S.stream); window.SCMedia.stop(S.micStream);

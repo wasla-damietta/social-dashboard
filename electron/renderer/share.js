@@ -47,7 +47,7 @@
       assistantCard.addEventListener("click", () => {
         window.SCPublishShare = { media: item.path || "", label: item.title || file || "" };
         overlay.remove();
-        document.querySelector('#nav button[data-id="assistantPublish"]')?.click();
+        window.SCSelectSection && window.SCSelectSection("assistantPublish");
       });
       grid.appendChild(assistantCard);
     }
@@ -66,7 +66,7 @@
           publisher: publisher.key,
         };
         overlay.remove();
-        document.querySelector('#nav button[data-id="publish"]')?.click();
+        window.SCSelectSection && window.SCSelectSection("publish");
       });
       grid.appendChild(card);
     }

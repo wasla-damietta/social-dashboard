@@ -1,6 +1,7 @@
 /* الاستوديو الاحترافي: ملفات خارجية من الحاسوب (منتقي/سحب/لصق)، تنظيم
    بالصفحة والمشروع، معاينة، وتصدير صور بمقاسات المنصات مع نص عربي وعلامة.
-   الفيديو: معاينة وحفظ نقاط قص فقط — مفيش إعادة ترميز، وده معلن في الواجهة. */
+   والمونتاج الكامل (تايم لاين/قص/انتقالات/نص/ترجمة/صوت/تصدير MP4)
+   داخل التطبيق في montage_editor.js — من غير أي برنامج خارجي. */
 (function () {
   const api = window.api;
   const ACCEPT = "image/*,video/*,audio/*,.pdf,.txt,.md,.csv,.json,.docx,.xlsx,.pptx";
@@ -264,7 +265,7 @@
           id: item.id, trimStart: start.value === "" ? 0 : Number(start.value),
           trimEnd: end.value === "" ? 0 : Number(end.value),
         });
-        toast(result.ok ? "اتحفظت نقاط القص (من غير إعادة ترميز)" : result.message, !result.ok);
+        toast(result.ok ? "اتحفظت نقاط القص — المونتاج والتصدير من المحرر فوق" : result.message, !result.ok);
       });
       trim.append(start, end, saveTrim);
       box.appendChild(trim);
@@ -290,7 +291,7 @@
     head.appendChild(el("p", "hint",
       "حط ملفات خارجية من حاسوبك بالمنتقي أو السحب والإفلات أو اللصق: صور وفيديو وصوت ومستندات. "
       + "كل ملف بيتنسخ لمساحتك المعزولة، وبيتنظم بالصفحة والمشروع مع علامات الحقوق وملصق AI. "
-      + "تصدير الصور بمقاسات المنصات بيتنفذ فعليًا؛ الفيديو معاينة ونقاط قص بس من غير إعادة ترميز."));
+      + "تحت هتلاقي محرر مونتاج كامل داخل التطبيق بتصدير MP4، وتصدير الصور بمقاسات المنصات."));
     host.appendChild(head);
 
     const toastBox = el("div", "gallery-toast");
@@ -317,6 +318,20 @@
     const search = el("input", "field"); search.placeholder = "ابحث بالاسم";
     bar.append(add, picker, pageFilter, projectFilter, kindFilter, search);
     host.appendChild(bar);
+
+    /* محرر المونتاج الكامل داخل التطبيق — بديل الاعتماد على CapCut:
+       تايم لاين وقص وانتقالات ونص وملصقات وترجمة وموسيقى وتعليق
+       ومكتبات خطوط ومؤثرات وقوالب وبلجينات وتصدير MP4 فعلي. */
+    const montageHost = el("div", "montage-host");
+    host.appendChild(montageHost);
+    if (window.SCMontage) {
+      window.SCMontage.mount(montageHost, {
+        toast,
+        refreshStudio: () => load(),
+      });
+    } else {
+      montageHost.appendChild(el("p", "empty", "محرر المونتاج ما اتحمّلش — حدّث التطبيق."));
+    }
 
     const logoPanel = el("div", "pro-logo-panel");
     logoPanel.appendChild(el("strong", "", "لوجو المستخدم / الصفحة"));

@@ -1,7 +1,9 @@
 // Social Counter — واجهة Electron. المتصفح الداخلي كروم حقيقي (WebContentsView).
-const { app, BrowserWindow, Notification, WebContentsView, ipcMain, Menu, Tray, dialog, clipboard, nativeImage, shell, session, safeStorage, desktopCapturer } = require("electron");
+const { app, BrowserWindow, Notification, WebContentsView, ipcMain, Menu, Tray, dialog, clipboard, nativeImage, shell, session, safeStorage, desktopCapturer, screen } = require("electron");
 const updater = require("./updater");
 const { createRememberLogin } = require("./remember_login");
+const rtmp = require("./rtmp_broadcast");
+const montage = require("./montage_export");
 const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const path = require("node:path");
@@ -14,6 +16,8 @@ const BROWSER_BAR_HEIGHT = 92; // شريط العنوان + شريط المفض�
 
 let win = null;
 let view = null;
+let browserHost = null; /* النافذة اللي شايلة المتصفح الداخلي (رئيسية أو منفصلة) */
+const detachedWindows = new Set();
 let viewVisible = false;
 let lastBox = null;
 let sidecar = null;
@@ -145,7 +149,8 @@ ipcMain.handle("auth:setSession", async (_e, token, user) => {
     browserUserKey = nextKey;
     browserPartition = nextPartition;
     if (view) {
-      try { win.contentView.removeChildView(view); } catch (error) { /* ignore */ }
+      try { (browserHost || win).contentView.removeChildView(view); } catch (error) { /* ignore */ }
+      browserHost = null;
       try { view.webContents.close(); } catch (error) { /* ignore */ }
       view = null;
       viewVisible = false;
@@ -177,12 +182,182 @@ ipcMain.handle("auth:rememberClear", async (_e, keepUsername) => {
   if (keepUsername) return rememberStore().clearSession();
   return rememberStore().clear();
 });
+/* مسارات للعملية الرئيسية بس: مفاتيح البث الكاملة ما تعدّيش على الواجهة
+ * أبدًا، حتى لو الواجهة طلبت المسار بالاسم عبر القناة العامة. */
+const MAIN_ONLY_SIDECAR_PATHS = new Set(["/big-batch/broadcast-targets"]);
 ipcMain.handle("sidecar:call", async (_e, pathname, method, payload) => {
+  if (MAIN_ONLY_SIDECAR_PATHS.has(String(pathname || "").split("?")[0])) {
+    return { ok: false, code: "main-only",
+             message: "المسار ده للعملية الرئيسية بس — مفاتيح البث مش بتطلع للواجهة." };
+  }
   const options = method === "POST"
     ? { method: "POST", body: JSON.stringify(payload === undefined ? {} : payload) }
     : {};
   return sidecarCall(pathname, options);
 });
+
+/* ---------- v0.1.54: البث الخارجي الفعلي RTMP ----------
+ * الواجهة تبعت قطع MediaRecorder لستريم البرنامج، وهنا بنجيب المنصات
+ * المفعّلة بمفاتيحها من الـ sidecar المصادَق عليه (main-side بس)،
+ * ونشغّل ffmpeg يحوّل H.264/AAC ويبعت FLV بـ tee لكل المنصات.
+ * الحالة الراجعة للواجهة عربية ومن غير أي مفتاح أو رابط كامل. */
+let rtmpSession = null;
+let rtmpFfmpegCache = undefined; // undefined=لسه ما اتفحصش، null=مش موجود
+function rtmpSearchOptions() {
+  return {
+    resourcesPath: process.resourcesPath,
+    appPath: app.getAppPath(),
+    userDataPath: app.getPath("userData"),
+  };
+}
+function rtmpFfmpeg(refresh) {
+  if (refresh || rtmpFfmpegCache === undefined) {
+    rtmpFfmpegCache = rtmp.findFfmpeg(rtmpSearchOptions());
+  }
+  return rtmpFfmpegCache;
+}
+function sendRtmpState(state) {
+  if (win && !win.isDestroyed()) win.webContents.send("rtmp:state", state);
+}
+function rtmpPublicStatus() {
+  const ffmpeg = rtmpFfmpeg(false);
+  return {
+    ok: true,
+    broadcast: rtmpSession ? rtmpSession.publicState()
+      : { state: "idle", live: false, platforms: [] },
+    ffmpeg: ffmpeg
+      ? { found: true, version: ffmpeg.version, source: ffmpeg.source,
+          hasX264: ffmpeg.hasX264, hasAac: ffmpeg.hasAac, hasRtmp: ffmpeg.hasRtmp }
+      : { found: false },
+    canInstallFfmpeg: process.platform === "win32" && !ffmpeg,
+  };
+}
+ipcMain.handle("rtmp:status", async () => rtmpPublicStatus());
+ipcMain.handle("rtmp:install-ffmpeg", async () => {
+  const existing = rtmpFfmpeg(true);
+  if (existing) {
+    return { ok: true, message: "ffmpeg موجود أصلًا (إصدار " + existing.version + ") — ابدأ البث." };
+  }
+  const result = await rtmp.installFfmpeg({
+    userDataPath: app.getPath("userData"),
+    onProgress: (progress) => sendRtmpState({ state: "installing-ffmpeg", ...progress }),
+  });
+  if (result.ok) rtmpFfmpegCache = result.ffmpeg;
+  return { ok: result.ok, code: result.code, message: result.message,
+           ffmpeg: result.ok ? { found: true, version: result.ffmpeg.version,
+                                 source: result.ffmpeg.source } : { found: false } };
+});
+ipcMain.handle("rtmp:start", async (_e, meta) => {
+  if (rtmpSession && rtmpSession.child) {
+    return { ok: false, code: "already-live", message: "فيه بث خارجي شغال بالفعل — وقّفه الأول." };
+  }
+  const info = meta && typeof meta === "object" ? meta : {};
+  if (!info.width || !info.height) {
+    return { ok: false, code: "no-source",
+      message: "مفيش مصدر صورة شغال للبث — شغّل الكاميرا أو شارك الشاشة/اللعبة الأول." };
+  }
+  let targetsResult;
+  try {
+    targetsResult = await sidecarCall("/big-batch/broadcast-targets",
+      { method: "POST", body: "{}" });
+  } catch (error) {
+    return { ok: false, code: "sidecar",
+      message: "المحرك المحلي مش بيرد، فمقدرناش نقرا منصات البث المحفوظة: " + error.message };
+  }
+  if (!targetsResult || !targetsResult.ok) {
+    return { ok: false, code: "targets",
+      message: (targetsResult && targetsResult.message) ||
+        "مقدرناش نقرا منصات البث المحفوظة — اتأكد إنك داخل التطبيق وجرّب تاني." };
+  }
+  const validated = rtmp.validateTargets(targetsResult.targets);
+  if (!validated.ok) return validated;
+  const ffmpeg = rtmpFfmpeg(true);
+  if (!ffmpeg) {
+    return { ok: false, code: "ffmpeg-missing",
+      canInstallFfmpeg: process.platform === "win32",
+      message: rtmp.ffmpegMissingMessage(process.platform) };
+  }
+  if (!ffmpeg.hasX264 || !ffmpeg.hasAac || !ffmpeg.hasRtmp) {
+    return { ok: false, code: "ffmpeg-unusable",
+      message: "ffmpeg الموجود ناقصه " +
+        [!ffmpeg.hasX264 && "ترميز H.264 (libx264)", !ffmpeg.hasAac && "ترميز AAC",
+         !ffmpeg.hasRtmp && "بروتوكول RTMP"].filter(Boolean).join(" و") +
+        " — ثبّت بناءً كاملًا من ffmpeg وخليه في PATH." };
+  }
+  rtmpSession = new rtmp.BroadcastSession({
+    ffmpegPath: ffmpeg.path,
+    targets: validated.targets,
+    meta: { width: info.width, height: info.height,
+            hasAudio: info.hasAudio !== false },
+    onState: sendRtmpState,
+  });
+  const started = rtmpSession.start();
+  if (!started.ok) rtmpSession = null;
+  return started;
+});
+ipcMain.handle("rtmp:chunk", async (_e, chunk) => {
+  if (!rtmpSession) {
+    return { ok: false, code: "not-live", message: "البث الخارجي مش شغال." };
+  }
+  const buffer = Buffer.isBuffer(chunk) ? chunk
+    : chunk instanceof ArrayBuffer ? Buffer.from(chunk)
+    : ArrayBuffer.isView(chunk) ? Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+    : null;
+  if (!buffer) return { ok: false, code: "bad-chunk", message: "قطعة بث غير صالحة." };
+  return rtmpSession.write(buffer);
+});
+ipcMain.handle("rtmp:stop", async () => {
+  if (!rtmpSession) return { ok: true, state: "stopped", live: false,
+                              message: "البث الخارجي مش شغال أصلًا." };
+  const session = rtmpSession;
+  const result = await session.stop();
+  if (rtmpSession === session) rtmpSession = null;
+  return result;
+});
+/* ---------- تصدير المونتاج MP4 داخل التطبيق ---------- */
+let montageSession = null;
+ipcMain.handle("montage:export-status", async () => {
+  const ffmpeg = rtmpFfmpeg(false);
+  return { ok: true, ffmpeg: ffmpeg ? { found: true, version: ffmpeg.version, hasX264: ffmpeg.hasX264, hasAac: ffmpeg.hasAac } : { found: false },
+           canInstallFfmpeg: process.platform === "win32" && !ffmpeg };
+});
+ipcMain.handle("montage:export-start", async (_e, meta) => {
+  if (montageSession) return { ok: false, message: "فيه تصدير شغال بالفعل — استناه يخلص." };
+  const ffmpeg = rtmpFfmpeg(true);
+  if (!ffmpeg) return { ok: false, code: "ffmpeg-missing", canInstallFfmpeg: process.platform === "win32",
+    message: rtmp.ffmpegMissingMessage(process.platform) };
+  if (!ffmpeg.hasX264 || !ffmpeg.hasAac) return { ok: false, code: "ffmpeg-unusable",
+    message: "ffmpeg الموجود ناقصه ترميز H.264 أو AAC — ثبّت بناءً كاملًا." };
+  montageSession = new montage.MontageExportSession({
+    ffmpegPath: ffmpeg.path,
+    directory: path.join(app.getPath("userData"), "montage-exports"),
+    meta: meta && typeof meta === "object" ? meta : {},
+  });
+  const started = montageSession.start();
+  if (!started.ok) montageSession = null;
+  return started;
+});
+ipcMain.handle("montage:export-chunk", async (_e, chunk) => {
+  if (!montageSession) return { ok: false, message: "جلسة التصدير مش شغالة." };
+  return montageSession.write(chunk);
+});
+ipcMain.handle("montage:export-finish", async () => {
+  if (!montageSession) return { ok: false, message: "جلسة التصدير مش شغالة." };
+  const session = montageSession; montageSession = null;
+  return session.finish();
+});
+ipcMain.handle("montage:export-abort", async () => {
+  if (!montageSession) return { ok: true };
+  const session = montageSession; montageSession = null;
+  return session.abort();
+});
+
+async function stopRtmpBroadcast() {
+  if (!rtmpSession) return;
+  const session = rtmpSession;
+  rtmpSession = null;
+  try { await session.stop(2500); } catch { /* بنقفل التطبيق */ }
+}
 
 ipcMain.handle("dialog:pickFolder", async () => {
   const result = await dialog.showOpenDialog(win, { properties: ["openDirectory", "createDirectory"] });
@@ -212,7 +387,7 @@ const EXTERNAL_HOST_SUFFIXES = [
   "telegram.org", "t.me", "discord.com", "bsky.app", "mastodon.social",
   "openai.com", "anthropic.com", "ai.google.dev", "groq.com", "mistral.ai",
   "cohere.com", "deepseek.com", "x.ai", "huggingface.co", "replicate.com",
-  "stability.ai", "elevenlabs.io", "runwayml.com", "canva.com", "vidiq.com",
+  "stability.ai", "elevenlabs.io", "runwayml.com", "canva.com", "capcut.com", "vidiq.com",
   "adobe.com", "cloudflare.com", "openrouter.ai", "together.ai",
   "fireworks.ai", "perplexity.ai", "character.ai", "leonardo.ai",
   "ideogram.ai", "play.ht", "pollinations.ai", "ollama.com", "lmstudio.ai",
@@ -370,8 +545,9 @@ function createBrowserView() {
       const text = await view.webContents.executeJavaScript(
         "(document.body ? document.body.innerText : (document.documentElement ? document.documentElement.textContent : '')) || ''", true);
       layoutBrowser(false);
-      if (win && !win.isDestroyed()) {
-        win.webContents.send("browser:document", { url: (info && info.url) || "", type,
+      const host = browserHost && !browserHost.isDestroyed() ? browserHost : win;
+      if (host && !host.isDestroyed()) {
+        host.webContents.send("browser:document", { url: (info && info.url) || "", type,
           text: String(text || "").slice(0, 200000) });
       }
     } catch (error) {
@@ -380,8 +556,9 @@ function createBrowserView() {
   });
   view.webContents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
     if (!isMainFrame) return;
-    if (win && !win.isDestroyed()) {
-      win.webContents.send("browser:document", { url: url || "", type: "failed",
+    const host = browserHost && !browserHost.isDestroyed() ? browserHost : win;
+    if (host && !host.isDestroyed()) {
+      host.webContents.send("browser:document", { url: url || "", type: "failed",
         text: description + " (" + code + ")" });
     }
   });
@@ -401,7 +578,8 @@ function createBrowserView() {
   view.webContents.on("will-redirect", interceptAuth);
   view.webContents.on("did-start-navigation", (_event, url, _inPlace, isMainFrame) => {
     if (isMainFrame === false || authProvider(url)) return;
-    if (win && !win.isDestroyed()) win.webContents.send("browser:auth", { clear: true });
+    const host = browserHost && !browserHost.isDestroyed() ? browserHost : win;
+    if (host && !host.isDestroyed()) host.webContents.send("browser:auth", { clear: true });
   });
   view.webContents.on("did-finish-load", () => {
     try {
@@ -410,19 +588,29 @@ function createBrowserView() {
       // مش حرج
     }
   });
-  if (win) win.contentView.addChildView(view);  // لازم يتضاف للنافذة وإلا مش بيترسم
+  browserHost = browserHost && !browserHost.isDestroyed() ? browserHost : win;
+  if (browserHost) browserHost.contentView.addChildView(view);  // لازم يتضاف لنافذة وإلا مش بيترسم
   return view;
 }
 
-function layoutBrowser(visible, box) {
-  if (!win || !view) return;
+function layoutBrowser(visible, box, host) {
+  if (!view) return;
+  if (host && !host.isDestroyed() && host !== browserHost) {
+    if (browserHost && !browserHost.isDestroyed()) {
+      try { browserHost.contentView.removeChildView(view); } catch (error) { /* ignore */ }
+    }
+    browserHost = host;
+    browserHost.contentView.addChildView(view);
+  }
+  const target = browserHost && !browserHost.isDestroyed() ? browserHost : win;
+  if (!target || target.isDestroyed()) return;
   viewVisible = visible;
   if (box) lastBox = box;
   if (!visible) {
     view.setBounds({ x: 0, y: 0, width: 0, height: 0 });
     return;
   }
-  const [width, height] = win.getContentSize();
+  const [width, height] = target.getContentSize();
   const rect = box || {};
   const left = Number.isFinite(rect.left) ? rect.left : 0;
   const offset = Number.isFinite(rect.top) ? rect.top : BROWSER_BAR_HEIGHT;
@@ -453,6 +641,59 @@ function createWindow() {
     view = null;
   });
 }
+
+/* فصل قسم في نافذة منفصلة تنفع تتحط على شاشة تانية:
+   بالسحب لبرّه النافذة بتفتح عند نقطة الإفلات، وبزر ⧉ بتفتح على
+   الشاشة اللي مش عليها النافذة الحالية لو فيه شاشة تانية. */
+const DETACHABLE_SECTIONS = ["home", "hub", "agents", "control", "content", "studio",
+  "publish", "assistantPublish", "media", "proStudio", "games", "voiceAssistant",
+  "liveStudio", "podcast", "linking", "chatApps", "aiAuto", "livePro", "plugins",
+  "providers", "tools", "meta", "platforms", "browser", "settings"];
+ipcMain.handle("window:detach", (event, sectionId, label, point) => {
+  const id = String(sectionId || "");
+  if (!DETACHABLE_SECTIONS.includes(id)) return { ok: false, message: "قسم غير معروف" };
+  const sender = BrowserWindow.fromWebContents(event.sender) || win;
+  const width = 1100, height = 780;
+  let x, y, onSecondDisplay = false;
+  if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
+    const area = screen.getDisplayNearestPoint({ x: point.x, y: point.y }).workArea;
+    x = Math.min(Math.max(Math.round(point.x - width / 2), area.x), area.x + Math.max(0, area.width - width));
+    y = Math.min(Math.max(Math.round(point.y - 40), area.y), area.y + Math.max(0, area.height - height));
+    onSecondDisplay = screen.getAllDisplays().length > 1 &&
+      screen.getDisplayNearestPoint({ x: point.x, y: point.y }).id !== screen.getPrimaryDisplay().id;
+  } else {
+    const displays = screen.getAllDisplays();
+    const senderBounds = sender && !sender.isDestroyed() ? sender.getBounds() : null;
+    const senderDisplay = senderBounds
+      ? screen.getDisplayNearestPoint({ x: senderBounds.x + senderBounds.width / 2,
+                                        y: senderBounds.y + senderBounds.height / 2 })
+      : screen.getPrimaryDisplay();
+    const other = displays.find((d) => d.id !== senderDisplay.id);
+    if (other) {
+      onSecondDisplay = true;
+      x = other.workArea.x + Math.max(0, Math.round((other.workArea.width - width) / 2));
+      y = other.workArea.y + Math.max(0, Math.round((other.workArea.height - height) / 2));
+    } else if (senderBounds) {
+      x = senderBounds.x + 40; y = senderBounds.y + 40;
+    }
+  }
+  const child = new BrowserWindow({
+    width, height, x, y, minWidth: 720, minHeight: 520,
+    backgroundColor: "#070B2A",
+    title: "Social Counter — " + String(label || id).slice(0, 60),
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true },
+  });
+  detachedWindows.add(child);
+  child.loadFile(path.join(__dirname, "renderer", "index.html"),
+                 { query: { section: id, detached: "1" } });
+  child.on("resize", () => { if (browserHost === child) layoutBrowser(viewVisible); });
+  child.on("closed", () => {
+    detachedWindows.delete(child);
+    if (browserHost === child) { browserHost = win; layoutBrowser(false); }
+  });
+  return { ok: true, section: id, onSecondDisplay,
+           displays: screen.getAllDisplays().length };
+});
 
 
 /* ---------- v0.1.50: كاميرا/لعبة/شاشة + ريموت موبايل ----------
@@ -839,9 +1080,10 @@ ipcMain.handle("report:export", async (_event, payload) => {
   return { ok: false, message: "نوع تصدير مش معروف" };
 });
 
-ipcMain.on("browser:show", (_event, visible, box) => {
-  if (visible && !view) createBrowserView();
-  layoutBrowser(visible, box);
+ipcMain.on("browser:show", (event, visible, box) => {
+  const host = BrowserWindow.fromWebContents(event.sender) || win;
+  if (visible && !view) { browserHost = host; createBrowserView(); }
+  layoutBrowser(visible, box, visible ? host : null);
 });
 
 /* ── التحديث التلقائي: يفحص، ينزّل في الخلفية، ويثبّت بعد نسخة احتياطية ── */
@@ -1115,7 +1357,7 @@ function stopSidecar() {
 }
 
 app.on("window-all-closed", () => { if (!backgroundSettings.tray) app.quit(); });
-app.on("before-quit", () => { quitting = true; stopSidecar(); });
+app.on("before-quit", () => { quitting = true; stopRtmpBroadcast(); stopSidecar(); });
 app.on("will-quit", stopSidecar);
 process.on("exit", stopSidecar);
 process.on("SIGINT", () => { stopSidecar(); app.quit(); });

@@ -81,7 +81,7 @@
         strip.appendChild(chip);
       }
       const add = el("button", "link", "أضف مزوّد");
-      add.addEventListener("click", () => document.querySelector('#nav button[data-id="providers"]')?.click());
+      add.addEventListener("click", () => window.SCSelectSection && window.SCSelectSection("providers"));
       strip.appendChild(add);
     };
     renderStrip();
@@ -258,7 +258,7 @@
     }
     const actions = el("div", "add-row");
     const open = el("button", "ghost small", "افتح في المكتبة");
-    open.addEventListener("click", () => document.querySelector('#nav button[data-id="media"]')?.click());
+    open.addEventListener("click", () => window.SCSelectSection && window.SCSelectSection("media"));
     actions.appendChild(open);
     const share = el("button", "primary small", "شير على منصة");
     share.addEventListener("click", () => window.SCShareTo && window.SCShareTo({

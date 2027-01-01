@@ -161,7 +161,7 @@
       empty.appendChild(el("strong", "", "المعرض فاضي"));
       empty.appendChild(el("p", "", "أي صورة تولّدها من استوديو التوليد بتتحفظ هنا باسم من البرومبت + التاريخ."));
       const go = el("button", "ghost", "روح للاستوديو");
-      go.addEventListener("click", () => document.querySelector('#nav button[data-id="studio"]')?.click());
+      go.addEventListener("click", () => window.SCSelectSection && window.SCSelectSection("studio"));
       empty.appendChild(go);
       host.appendChild(empty);
       return;
