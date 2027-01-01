@@ -9,6 +9,7 @@ const preload = fs.readFileSync("electron/preload.js", "utf8");
 const css = fs.readFileSync("electron/renderer/styles.css", "utf8");
 const hub = fs.readFileSync("electron/renderer/hub.js", "utf8");
 const proStudio = fs.readFileSync("electron/renderer/pro_studio.js", "utf8");
+const montage = fs.readFileSync("electron/renderer/montage_editor.js", "utf8");
 const catalog = fs.readFileSync("electron/renderer/v52_catalog.js", "utf8");
 let pass = 0;
 const ok = (cond, name) => { assert(cond, name); pass += 1; console.log("ok -", name); };
@@ -54,13 +55,17 @@ ok(hub.includes("paneMain.appendChild(taskCard)") || hub.includes("paneMain.appe
 ok(manager.includes("SCConnectionMapCard") && manager.includes('SCShowManagerTab("map")'),
    "test-all opens connection map tab");
 ok(hub.includes("scManagerTab"), "manager tab choice saved");
-ok(proStudio.includes("CapCut") && proStudio.includes("مفيش API عام"),
-   "CapCut honest: no public API, manual");
-ok(proStudio.includes("Canva مربوطة بحسابك عند Muse") && proStudio.includes("مفيش ربط Canva مباشر"),
-   "Canva honest: connected at Muse, manual inside app");
-ok(proStudio.includes("https://www.canva.com/") && proStudio.includes("https://www.capcut.com/") &&
-   proStudio.includes("استورد نتيجة CapCut") && proStudio.includes("استورد نتيجة Canva"),
-   "open/export/import flow for both editors");
+ok(proStudio.includes("SCMontage.mount") && montage.includes("محرر المونتاج داخل التطبيق"),
+   "full montage editor inside app, not external panel");
+ok(montage.includes("CapCut") && montage.includes("مفيش API عام"),
+   "CapCut honest: optional, no public API, manual");
+ok(montage.includes("مربوطة عند Muse") && montage.includes("المونتاج نفسه داخل التطبيق"),
+   "Canva honest: connected at Muse, montage inside app");
+ok(montage.includes("https://www.canva.com/") && montage.includes("https://www.capcut.com/") &&
+   montage.includes("استورد النتيجة هنا"),
+   "optional external open/import flow for both editors");
+ok(montage.includes("مكتبة") || montage.includes("FONTS") && montage.includes("EFFECTS"),
+   "font and effects libraries inside editor");
 ok(main.includes('"capcut.com"') && main.includes('"canva.com"'), "external open allowlist both");
 ok(catalog.includes('id: "capcut"') && catalog.includes('status: "manual"'),
    "catalog lists CapCut manual");

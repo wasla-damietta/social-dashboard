@@ -3,6 +3,7 @@ const { app, BrowserWindow, Notification, WebContentsView, ipcMain, Menu, Tray, 
 const updater = require("./updater");
 const { createRememberLogin } = require("./remember_login");
 const rtmp = require("./rtmp_broadcast");
+const montage = require("./montage_export");
 const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const path = require("node:path");
@@ -313,6 +314,44 @@ ipcMain.handle("rtmp:stop", async () => {
   if (rtmpSession === session) rtmpSession = null;
   return result;
 });
+/* ---------- تصدير المونتاج MP4 داخل التطبيق ---------- */
+let montageSession = null;
+ipcMain.handle("montage:export-status", async () => {
+  const ffmpeg = rtmpFfmpeg(false);
+  return { ok: true, ffmpeg: ffmpeg ? { found: true, version: ffmpeg.version, hasX264: ffmpeg.hasX264, hasAac: ffmpeg.hasAac } : { found: false },
+           canInstallFfmpeg: process.platform === "win32" && !ffmpeg };
+});
+ipcMain.handle("montage:export-start", async (_e, meta) => {
+  if (montageSession) return { ok: false, message: "فيه تصدير شغال بالفعل — استناه يخلص." };
+  const ffmpeg = rtmpFfmpeg(true);
+  if (!ffmpeg) return { ok: false, code: "ffmpeg-missing", canInstallFfmpeg: process.platform === "win32",
+    message: rtmp.ffmpegMissingMessage(process.platform) };
+  if (!ffmpeg.hasX264 || !ffmpeg.hasAac) return { ok: false, code: "ffmpeg-unusable",
+    message: "ffmpeg الموجود ناقصه ترميز H.264 أو AAC — ثبّت بناءً كاملًا." };
+  montageSession = new montage.MontageExportSession({
+    ffmpegPath: ffmpeg.path,
+    directory: path.join(app.getPath("userData"), "montage-exports"),
+    meta: meta && typeof meta === "object" ? meta : {},
+  });
+  const started = montageSession.start();
+  if (!started.ok) montageSession = null;
+  return started;
+});
+ipcMain.handle("montage:export-chunk", async (_e, chunk) => {
+  if (!montageSession) return { ok: false, message: "جلسة التصدير مش شغالة." };
+  return montageSession.write(chunk);
+});
+ipcMain.handle("montage:export-finish", async () => {
+  if (!montageSession) return { ok: false, message: "جلسة التصدير مش شغالة." };
+  const session = montageSession; montageSession = null;
+  return session.finish();
+});
+ipcMain.handle("montage:export-abort", async () => {
+  if (!montageSession) return { ok: true };
+  const session = montageSession; montageSession = null;
+  return session.abort();
+});
+
 async function stopRtmpBroadcast() {
   if (!rtmpSession) return;
   const session = rtmpSession;

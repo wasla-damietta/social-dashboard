@@ -1,6 +1,7 @@
 /* الاستوديو الاحترافي: ملفات خارجية من الحاسوب (منتقي/سحب/لصق)، تنظيم
    بالصفحة والمشروع، معاينة، وتصدير صور بمقاسات المنصات مع نص عربي وعلامة.
-   الفيديو: معاينة وحفظ نقاط قص فقط — مفيش إعادة ترميز، وده معلن في الواجهة. */
+   والمونتاج الكامل (تايم لاين/قص/انتقالات/نص/ترجمة/صوت/تصدير MP4)
+   داخل التطبيق في montage_editor.js — من غير أي برنامج خارجي. */
 (function () {
   const api = window.api;
   const ACCEPT = "image/*,video/*,audio/*,.pdf,.txt,.md,.csv,.json,.docx,.xlsx,.pptx";
@@ -264,7 +265,7 @@
           id: item.id, trimStart: start.value === "" ? 0 : Number(start.value),
           trimEnd: end.value === "" ? 0 : Number(end.value),
         });
-        toast(result.ok ? "اتحفظت نقاط القص (من غير إعادة ترميز)" : result.message, !result.ok);
+        toast(result.ok ? "اتحفظت نقاط القص — المونتاج والتصدير من المحرر فوق" : result.message, !result.ok);
       });
       trim.append(start, end, saveTrim);
       box.appendChild(trim);
@@ -290,7 +291,7 @@
     head.appendChild(el("p", "hint",
       "حط ملفات خارجية من حاسوبك بالمنتقي أو السحب والإفلات أو اللصق: صور وفيديو وصوت ومستندات. "
       + "كل ملف بيتنسخ لمساحتك المعزولة، وبيتنظم بالصفحة والمشروع مع علامات الحقوق وملصق AI. "
-      + "تصدير الصور بمقاسات المنصات بيتنفذ فعليًا؛ الفيديو معاينة ونقاط قص بس من غير إعادة ترميز."));
+      + "تحت هتلاقي محرر مونتاج كامل داخل التطبيق بتصدير MP4، وتصدير الصور بمقاسات المنصات."));
     host.appendChild(head);
 
     const toastBox = el("div", "gallery-toast");
@@ -318,49 +319,19 @@
     bar.append(add, picker, pageFilter, projectFilter, kindFilter, search);
     host.appendChild(bar);
 
-    /* المونتاج والتصميم الخارجي: CapCut وCanva بصدق.
-       Canva مربوطة عند Muse (مش جوه التطبيق) — من هنا فتح/تصدير/استيراد يدوي.
-       CapCut مفيهوش API عام للربط — يدوي بالكامل: افتح، عدّل، صدّر، استورد هنا. */
-    const extPanel = el("div", "pro-ext-panel");
-    extPanel.appendChild(el("strong", "", "🎬 المونتاج والتصميم الخارجي — CapCut وCanva"));
-    const extGrid = el("div", "pro-ext-grid");
-    const extCard = (title, status, desc, url, importLabel, accept) => {
-      const box = el("div", "pro-ext-card");
-      const head = el("div", "pro-ext-head");
-      head.appendChild(el("strong", "", title));
-      head.appendChild(el("span", "chip small", status));
-      box.appendChild(head);
-      box.appendChild(el("p", "hint", desc));
-      const row = el("div", "actions");
-      const openOut = el("button", "primary small", "افتح في المتصفح الخارجي");
-      openOut.addEventListener("click", async () => {
-        const r = api.openExternal ? await api.openExternal(url, "editor") : null;
-        toast(r && r.ok ? "اتفتح " + title + " في متصفحك الخارجي — سجّل دخولك هناك وارجع هنا للاستيراد."
-                        : "مش قادر أفتحه خارجيًا: " + ((r && r.message) || "غير متاح"), !(r && r.ok));
+    /* محرر المونتاج الكامل داخل التطبيق — بديل الاعتماد على CapCut:
+       تايم لاين وقص وانتقالات ونص وملصقات وترجمة وموسيقى وتعليق
+       ومكتبات خطوط ومؤثرات وقوالب وبلجينات وتصدير MP4 فعلي. */
+    const montageHost = el("div", "montage-host");
+    host.appendChild(montageHost);
+    if (window.SCMontage) {
+      window.SCMontage.mount(montageHost, {
+        toast,
+        refreshStudio: () => load(),
       });
-      const openIn = el("button", "mini", "افتح جوه التطبيق");
-      openIn.addEventListener("click", () => { if (window.SCOpenUrl) window.SCOpenUrl(url); });
-      const imp = document.createElement("input");
-      imp.type = "file"; imp.multiple = true; imp.accept = accept; imp.hidden = true;
-      const impBtn = el("button", "mini", importLabel);
-      impBtn.addEventListener("click", () => imp.click());
-      imp.addEventListener("change", () => { importFiles(imp.files); imp.value = ""; });
-      row.append(openOut, openIn, impBtn, imp);
-      box.appendChild(row);
-      return box;
-    };
-    extGrid.appendChild(extCard("Canva — تصميم", "مربوطة عند Muse · يدوي جوه التطبيق",
-      "Canva مربوطة بحسابك عند Muse لإنشاء التصاميم وتعديلها وتصديرها من الشات. " +
-      "جوه التطبيق هنا مفيش ربط Canva مباشر: صدّر صورتك/فيديوك من الاستوديو وارفعه في محرر Canva يدويًا، " +
-      "وبعد ما تنزّل النتيجة استوردها هنا للنشر. الدخول وكلمة المرور في متصفحك الخارجي بس.",
-      "https://www.canva.com/", "⬇ استورد نتيجة Canva", "image/*,video/*,.pdf"));
-    extGrid.appendChild(extCard("CapCut — مونتاج", "يدوي — مفيش API عام",
-      "CapCut مفيهوش API عام يربطه بالتطبيق، فالمونتاج يدوي: افتح CapCut ويب أو برنامجه، " +
-      "استورد ملفاتك من الاستوديو، عدّل وصدّر MP4، وبعدين استورد النتيجة هنا عشان تنشرها. " +
-      "مفيش تحكم تلقائي في مشاريع CapCut من التطبيق.",
-      "https://www.capcut.com/", "⬇ استورد نتيجة CapCut (MP4)", "video/*,image/*"));
-    extPanel.appendChild(extGrid);
-    host.appendChild(extPanel);
+    } else {
+      montageHost.appendChild(el("p", "empty", "محرر المونتاج ما اتحمّلش — حدّث التطبيق."));
+    }
 
     const logoPanel = el("div", "pro-logo-panel");
     logoPanel.appendChild(el("strong", "", "لوجو المستخدم / الصفحة"));

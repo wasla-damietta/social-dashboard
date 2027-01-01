@@ -19,6 +19,7 @@
       "main.js",
       "preload.js",
       "rtmp_broadcast.js",
+      "montage_export.js",
       "updater.js",
       "renderer/**",
       "bookmarks.json",
