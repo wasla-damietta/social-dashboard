@@ -1,5 +1,5 @@
 // Social Counter — واجهة Electron. المتصفح الداخلي كروم حقيقي (WebContentsView).
-const { app, BrowserWindow, Notification, WebContentsView, ipcMain, Menu, Tray, dialog, clipboard, nativeImage, shell, session, safeStorage, desktopCapturer } = require("electron");
+const { app, BrowserWindow, Notification, WebContentsView, ipcMain, Menu, Tray, dialog, clipboard, nativeImage, shell, session, safeStorage, desktopCapturer, screen } = require("electron");
 const updater = require("./updater");
 const { createRememberLogin } = require("./remember_login");
 const rtmp = require("./rtmp_broadcast");
@@ -15,6 +15,8 @@ const BROWSER_BAR_HEIGHT = 92; // شريط العنوان + شريط المفض�
 
 let win = null;
 let view = null;
+let browserHost = null; /* النافذة اللي شايلة المتصفح الداخلي (رئيسية أو منفصلة) */
+const detachedWindows = new Set();
 let viewVisible = false;
 let lastBox = null;
 let sidecar = null;
@@ -146,7 +148,8 @@ ipcMain.handle("auth:setSession", async (_e, token, user) => {
     browserUserKey = nextKey;
     browserPartition = nextPartition;
     if (view) {
-      try { win.contentView.removeChildView(view); } catch (error) { /* ignore */ }
+      try { (browserHost || win).contentView.removeChildView(view); } catch (error) { /* ignore */ }
+      browserHost = null;
       try { view.webContents.close(); } catch (error) { /* ignore */ }
       view = null;
       viewVisible = false;
@@ -345,7 +348,7 @@ const EXTERNAL_HOST_SUFFIXES = [
   "telegram.org", "t.me", "discord.com", "bsky.app", "mastodon.social",
   "openai.com", "anthropic.com", "ai.google.dev", "groq.com", "mistral.ai",
   "cohere.com", "deepseek.com", "x.ai", "huggingface.co", "replicate.com",
-  "stability.ai", "elevenlabs.io", "runwayml.com", "canva.com", "vidiq.com",
+  "stability.ai", "elevenlabs.io", "runwayml.com", "canva.com", "capcut.com", "vidiq.com",
   "adobe.com", "cloudflare.com", "openrouter.ai", "together.ai",
   "fireworks.ai", "perplexity.ai", "character.ai", "leonardo.ai",
   "ideogram.ai", "play.ht", "pollinations.ai", "ollama.com", "lmstudio.ai",
@@ -503,8 +506,9 @@ function createBrowserView() {
       const text = await view.webContents.executeJavaScript(
         "(document.body ? document.body.innerText : (document.documentElement ? document.documentElement.textContent : '')) || ''", true);
       layoutBrowser(false);
-      if (win && !win.isDestroyed()) {
-        win.webContents.send("browser:document", { url: (info && info.url) || "", type,
+      const host = browserHost && !browserHost.isDestroyed() ? browserHost : win;
+      if (host && !host.isDestroyed()) {
+        host.webContents.send("browser:document", { url: (info && info.url) || "", type,
           text: String(text || "").slice(0, 200000) });
       }
     } catch (error) {
@@ -513,8 +517,9 @@ function createBrowserView() {
   });
   view.webContents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
     if (!isMainFrame) return;
-    if (win && !win.isDestroyed()) {
-      win.webContents.send("browser:document", { url: url || "", type: "failed",
+    const host = browserHost && !browserHost.isDestroyed() ? browserHost : win;
+    if (host && !host.isDestroyed()) {
+      host.webContents.send("browser:document", { url: url || "", type: "failed",
         text: description + " (" + code + ")" });
     }
   });
@@ -534,7 +539,8 @@ function createBrowserView() {
   view.webContents.on("will-redirect", interceptAuth);
   view.webContents.on("did-start-navigation", (_event, url, _inPlace, isMainFrame) => {
     if (isMainFrame === false || authProvider(url)) return;
-    if (win && !win.isDestroyed()) win.webContents.send("browser:auth", { clear: true });
+    const host = browserHost && !browserHost.isDestroyed() ? browserHost : win;
+    if (host && !host.isDestroyed()) host.webContents.send("browser:auth", { clear: true });
   });
   view.webContents.on("did-finish-load", () => {
     try {
@@ -543,19 +549,29 @@ function createBrowserView() {
       // مش حرج
     }
   });
-  if (win) win.contentView.addChildView(view);  // لازم يتضاف للنافذة وإلا مش بيترسم
+  browserHost = browserHost && !browserHost.isDestroyed() ? browserHost : win;
+  if (browserHost) browserHost.contentView.addChildView(view);  // لازم يتضاف لنافذة وإلا مش بيترسم
   return view;
 }
 
-function layoutBrowser(visible, box) {
-  if (!win || !view) return;
+function layoutBrowser(visible, box, host) {
+  if (!view) return;
+  if (host && !host.isDestroyed() && host !== browserHost) {
+    if (browserHost && !browserHost.isDestroyed()) {
+      try { browserHost.contentView.removeChildView(view); } catch (error) { /* ignore */ }
+    }
+    browserHost = host;
+    browserHost.contentView.addChildView(view);
+  }
+  const target = browserHost && !browserHost.isDestroyed() ? browserHost : win;
+  if (!target || target.isDestroyed()) return;
   viewVisible = visible;
   if (box) lastBox = box;
   if (!visible) {
     view.setBounds({ x: 0, y: 0, width: 0, height: 0 });
     return;
   }
-  const [width, height] = win.getContentSize();
+  const [width, height] = target.getContentSize();
   const rect = box || {};
   const left = Number.isFinite(rect.left) ? rect.left : 0;
   const offset = Number.isFinite(rect.top) ? rect.top : BROWSER_BAR_HEIGHT;
@@ -586,6 +602,59 @@ function createWindow() {
     view = null;
   });
 }
+
+/* فصل قسم في نافذة منفصلة تنفع تتحط على شاشة تانية:
+   بالسحب لبرّه النافذة بتفتح عند نقطة الإفلات، وبزر ⧉ بتفتح على
+   الشاشة اللي مش عليها النافذة الحالية لو فيه شاشة تانية. */
+const DETACHABLE_SECTIONS = ["home", "hub", "agents", "control", "content", "studio",
+  "publish", "assistantPublish", "media", "proStudio", "games", "voiceAssistant",
+  "liveStudio", "podcast", "linking", "chatApps", "aiAuto", "livePro", "plugins",
+  "providers", "tools", "meta", "platforms", "browser", "settings"];
+ipcMain.handle("window:detach", (event, sectionId, label, point) => {
+  const id = String(sectionId || "");
+  if (!DETACHABLE_SECTIONS.includes(id)) return { ok: false, message: "قسم غير معروف" };
+  const sender = BrowserWindow.fromWebContents(event.sender) || win;
+  const width = 1100, height = 780;
+  let x, y, onSecondDisplay = false;
+  if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
+    const area = screen.getDisplayNearestPoint({ x: point.x, y: point.y }).workArea;
+    x = Math.min(Math.max(Math.round(point.x - width / 2), area.x), area.x + Math.max(0, area.width - width));
+    y = Math.min(Math.max(Math.round(point.y - 40), area.y), area.y + Math.max(0, area.height - height));
+    onSecondDisplay = screen.getAllDisplays().length > 1 &&
+      screen.getDisplayNearestPoint({ x: point.x, y: point.y }).id !== screen.getPrimaryDisplay().id;
+  } else {
+    const displays = screen.getAllDisplays();
+    const senderBounds = sender && !sender.isDestroyed() ? sender.getBounds() : null;
+    const senderDisplay = senderBounds
+      ? screen.getDisplayNearestPoint({ x: senderBounds.x + senderBounds.width / 2,
+                                        y: senderBounds.y + senderBounds.height / 2 })
+      : screen.getPrimaryDisplay();
+    const other = displays.find((d) => d.id !== senderDisplay.id);
+    if (other) {
+      onSecondDisplay = true;
+      x = other.workArea.x + Math.max(0, Math.round((other.workArea.width - width) / 2));
+      y = other.workArea.y + Math.max(0, Math.round((other.workArea.height - height) / 2));
+    } else if (senderBounds) {
+      x = senderBounds.x + 40; y = senderBounds.y + 40;
+    }
+  }
+  const child = new BrowserWindow({
+    width, height, x, y, minWidth: 720, minHeight: 520,
+    backgroundColor: "#070B2A",
+    title: "Social Counter — " + String(label || id).slice(0, 60),
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true },
+  });
+  detachedWindows.add(child);
+  child.loadFile(path.join(__dirname, "renderer", "index.html"),
+                 { query: { section: id, detached: "1" } });
+  child.on("resize", () => { if (browserHost === child) layoutBrowser(viewVisible); });
+  child.on("closed", () => {
+    detachedWindows.delete(child);
+    if (browserHost === child) { browserHost = win; layoutBrowser(false); }
+  });
+  return { ok: true, section: id, onSecondDisplay,
+           displays: screen.getAllDisplays().length };
+});
 
 
 /* ---------- v0.1.50: كاميرا/لعبة/شاشة + ريموت موبايل ----------
@@ -972,9 +1041,10 @@ ipcMain.handle("report:export", async (_event, payload) => {
   return { ok: false, message: "نوع تصدير مش معروف" };
 });
 
-ipcMain.on("browser:show", (_event, visible, box) => {
-  if (visible && !view) createBrowserView();
-  layoutBrowser(visible, box);
+ipcMain.on("browser:show", (event, visible, box) => {
+  const host = BrowserWindow.fromWebContents(event.sender) || win;
+  if (visible && !view) { browserHost = host; createBrowserView(); }
+  layoutBrowser(visible, box, visible ? host : null);
 });
 
 /* ── التحديث التلقائي: يفحص، ينزّل في الخلفية، ويثبّت بعد نسخة احتياطية ── */

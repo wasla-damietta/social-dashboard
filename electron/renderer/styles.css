@@ -1477,30 +1477,55 @@ body.broadcast-layout #live-pro-panel { max-width: none; }
   body.broadcast-layout .brand div, body.broadcast-layout .side-foot { display: none; }
 }
 
-/* ===== v0.1.54 إعادة التنظيم: 6 تبويبات + مدير عام (SocialVerse) — الميكسر ما اتلمسش ===== */
-.sidebar { width: 216px; flex-basis: 216px; background: linear-gradient(180deg,#0A1030,#05081C); }
-.nav-manager { display:flex; align-items:center; gap:8px; width:100%; padding:12px; margin-bottom:10px;
-  border:1px solid rgba(122,59,255,.65); border-radius:14px; cursor:pointer; color:var(--text);
-  background:linear-gradient(135deg,rgba(46,123,255,.28),rgba(122,59,255,.34));
-  box-shadow:0 0 18px rgba(122,59,255,.35); font:inherit; font-weight:700; }
-.nav-manager.active { outline:2px solid var(--accent); }
-.nav-manager-dot { margin-inline-start:auto; width:10px; height:10px; border-radius:50%; background:#F2B01E; }
+/* ===== v0.1.54: القائمة زي ما هي + ترتيب يدوي + فصل لنافذة/شاشة تانية + مدير عام — الميكسر ما اتلمسش ===== */
+.nav-tools { display:flex; gap:6px; padding:2px var(--s1) 6px; flex-wrap:wrap; }
+.nav-tool { border:1px dashed var(--line); background:transparent; color:var(--muted);
+  border-radius:999px; padding:5px 12px; cursor:pointer; font:inherit; font-size:12.5px; }
+.nav-tool:hover { color:var(--text); border-color:var(--accent); }
+.nav-tool.on { color:#fff; border-style:solid; border-color:transparent;
+  background:linear-gradient(135deg,var(--accent),#7A3BFF); }
+.nav-group-drop { border:1px dashed transparent; border-radius:8px; }
+.nav-group-drop.drop-over { border-color:var(--accent); background:var(--accent-soft); color:var(--text); }
+.nav-arrange-hint { color:var(--muted); font-size:12px; line-height:1.7; padding:0 var(--s2) 6px; }
+.nav-row { display:flex; align-items:center; gap:2px; border-radius:var(--radius-sm); }
+.nav-row .nav-main { flex:1; min-width:0; }
+.nav-row.arranging .nav-main { padding:0 6px; gap:6px; }
+.nav-row .nav-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.nav-row.arranging { outline:1px dashed var(--line); outline-offset:-1px; cursor:grab; }
+.nav-row.dragging { opacity:.45; }
+.nav-mini { flex:0 0 auto; width:22px; height:30px; padding:0; border:0; border-radius:8px;
+  background:transparent; color:var(--muted); cursor:pointer; font:inherit; font-size:14px; }
+.nav-mini:hover { background:rgba(255,255,255,.07); color:var(--text); }
+.nav-detach { opacity:0; }
+.nav-row:hover .nav-detach, .nav-row:focus-within .nav-detach, .nav-row.arranging .nav-detach { opacity:1; }
+.nav-manager-dot { margin-inline-start:auto; width:10px; height:10px; border-radius:50%; background:#F2B01E; flex:0 0 auto; }
 .nav-manager-dot.green { background:#22C58A; box-shadow:0 0 8px #22C58A; }
 .nav-manager-dot.red { background:#F2545B; box-shadow:0 0 8px #F2545B; }
 .nav-manager-dot.yellow { background:#F2B01E; box-shadow:0 0 8px #F2B01E; }
-.nav-tab { font-weight:600; border-radius:12px; }
+body.broadcast-layout .nav-tools { flex:0 0 auto; padding:0; }
+body.broadcast-layout .nav-arrange-hint { display:none; }
+body.broadcast-layout .nav-row { flex:0 0 auto; }
+body.detached .sidebar { display:none; }
+body.detached .nav-actions, body.detached .command-search,
+body.detached .topbar-actions, body.detached .manager-pill { display:none; }
 .manager-pill { border:1px solid rgba(122,59,255,.7); color:var(--text); cursor:pointer; font:inherit;
   font-weight:700; padding:8px 18px; border-radius:999px;
   background:linear-gradient(135deg,rgba(46,123,255,.35),rgba(122,59,255,.45));
   box-shadow:0 0 16px rgba(122,59,255,.4); white-space:nowrap; }
-.subtabs { display:flex; flex-direction:row; gap:8px; flex-wrap:wrap; padding:10px 16px 0; overflow:visible; }
-.subtabs .subtab { height:auto; flex:0 0 auto; }
-.subtab { border:1px solid var(--line); background:var(--surface-2); color:var(--muted);
-  border-radius:999px; padding:7px 14px; cursor:pointer; font:inherit; font-size:13.5px; }
-.subtab:hover { color:var(--text); border-color:var(--accent); }
-.subtab.active { color:#fff; border-color:transparent;
-  background:linear-gradient(135deg,var(--accent),#7A3BFF); box-shadow:0 4px 14px rgba(46,123,255,.4); }
-body.broadcast-layout .nav-manager { width:auto; margin-bottom:0; }
+.pro-ext-panel { border:1px solid var(--line); border-radius:14px; padding:14px; margin:12px 0;
+  background:rgba(17,26,68,.45); }
+.pro-ext-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:12px; margin-top:10px; }
+.pro-ext-card { border:1px solid var(--line-soft); border-radius:12px; padding:12px; background:rgba(5,8,28,.55); }
+.pro-ext-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.manager-tabs { display:flex; gap:6px; flex-wrap:wrap; margin:12px 0; padding:6px;
+  border:1px solid var(--line); border-radius:14px; background:rgba(17,26,68,.45); }
+.manager-tab { flex:1; min-width:180px; border:1px solid transparent; background:transparent;
+  color:var(--muted); border-radius:10px; padding:11px 14px; cursor:pointer;
+  font:inherit; font-size:15px; font-weight:800; }
+.manager-tab:hover { color:var(--text); background:rgba(255,255,255,.05); }
+.manager-tab.active { color:#fff; background:linear-gradient(135deg,var(--accent),#7A3BFF);
+  box-shadow:0 4px 14px rgba(46,123,255,.4); }
+.manager-pane[hidden] { display:none; }
 .manager-command-card { border-color:rgba(122,59,255,.55); box-shadow:0 0 22px rgba(122,59,255,.22); }
 .manager-command-row { display:flex; gap:8px; }
 .manager-command-input { flex:1; }
@@ -1528,5 +1553,4 @@ body.broadcast-layout .nav-manager { width:auto; margin-bottom:0; }
 .conn-state { flex:1; }
 .conn-map-bar { align-items:center; flex-wrap:wrap; }
 .conn-search { flex:1; min-width:200px; }
-@media (max-width: 900px) { .manager-pill { display:none; } .sidebar { width:76px; flex-basis:76px; }
-  .nav-manager span:nth-child(2), .nav-tab span:nth-child(2) { display:none; } }
+@media (max-width: 900px) { .manager-pill { display:none; } }

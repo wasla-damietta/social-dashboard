@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld("api", {
   copyText: (value) => ipcRenderer.invoke("media:copyText", value),
   copyImage: (filePath) => ipcRenderer.invoke("media:copyImage", filePath),
   showInFolder: (filePath) => ipcRenderer.invoke("media:showInFolder", filePath),
+  detachSection: (section, label, point) => ipcRenderer.invoke("window:detach", section, label, point || null),
   captureSources: () => ipcRenderer.invoke("capture:sources"),
   captureSelect: (id) => ipcRenderer.invoke("capture:select", id || ""),
   remoteStart: () => ipcRenderer.invoke("remote:start"),
