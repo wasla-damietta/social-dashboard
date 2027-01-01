@@ -1,4 +1,4 @@
-/* اختبارات البث الخارجي RTMP v0.1.54.
+/* اختبارات البث الخارجي RTMP v0.1.55.
  * وحدات: التحقق/الهروب/التنقية/العثور على ffmpeg.
  * تكامل (لو ffmpeg موجود): مصدر WebM صناعي → BroadcastSession →
  * خادم RTMP محلي (ffmpeg -listen) → ملف FLV يتحقق منه بـ ffprobe
@@ -98,7 +98,7 @@ t("missing ffmpeg message is Arabic and honest", () => {
 });
 t("packaging: engine in build.files, renderer helper loaded, version", () => {
   const pkg = require("./electron/package.json");
-  assert(pkg.version === "0.1.54");
+  assert(pkg.version === "0.1.55");
   assert(pkg.build.files.includes("rtmp_broadcast.js"));
   const idx = fs.readFileSync("electron/renderer/index.html", "utf8");
   assert(idx.indexOf("rtmp_broadcast.js") < idx.indexOf("big_batch.js"));

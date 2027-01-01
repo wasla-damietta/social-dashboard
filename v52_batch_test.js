@@ -12,7 +12,7 @@ t('live layouts',/simple|بسيط/.test(live)&&/vertical|عمودي/.test(live))
 t('mixer untouched event',live.includes('sc-open-mixer'));
 t('real rtmp go-live',live.includes('SCRtmp.start')&&live.includes('مفتاح بث'));
 const pkg=require('./electron/package.json');
-t('version',pkg.version==='0.1.54');
+t('version',pkg.version==='0.1.55');
 t('packaging',pkg.build.files.includes('remember_login.js')&&pkg.build.files.includes('adham.png'));
 const idx=fs.readFileSync('electron/renderer/index.html','utf8');
 const app=fs.readFileSync('electron/renderer/app.js','utf8');
