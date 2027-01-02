@@ -95,7 +95,7 @@ jobs:
           ls -la dist/*.exe
           test -f dist/win-unpacked/resources/sidecar/sidecar.exe
           test -f dist/win-unpacked/resources/app.asar
-          grep -c 'GATE_DISABLED = True' sidecar/local_auth.py
+          grep -c 'def personal_session' sidecar/local_auth.py
           echo "artifacts ok"
 
       - name: Publish the Windows builds to the release
