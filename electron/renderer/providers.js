@@ -167,7 +167,7 @@
         info.appendChild(el("strong", "", item.name));
         const hasKeys = (item.keys || []).length;
         const status = el("span", "prov-status" + (hasKeys ? " on" : ""));
-        status.textContent = hasKeys ? "✓ متصل · " + item.kind : "غير مربوط · " + item.kind;
+        status.textContent = hasKeys ? "✓ متصل · " + item.kind : "محتاج مفتاح · " + item.kind;
         info.appendChild(status);
         tile.appendChild(info);
         tile.addEventListener("click", () => openTile(host, item));
@@ -219,6 +219,11 @@
       meta.appendChild(open);
     }
     body.appendChild(meta);
+    if (!(item.keys || []).length) {
+      body.appendChild(el("p", "warn small",
+        "⚠️ محتاج مفتاح " + item.name +
+        (item.site ? " — اعمله من موقع المزوّد وارجع الصقه هنا." : " — الصقه هنا بعد ما تعمله.")));
+    }
     for (const saved of item.keys || []) {
       const row = el("div", "row");
       row.appendChild(el("span", "shape", saved.shape));
